@@ -1,5 +1,8 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { motion } from 'framer-motion';
 import { Reminder } from '../../../types';
+import KineticCard from '../../../components/shared/KineticCard';
+import SwipeableCard from '../../../components/shared/SwipeableCard';
 import { auth } from '../../../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { ReminderService } from '../../../modules/reminder/reminder.service';
@@ -24,7 +27,9 @@ import {
   Filter as FilterIcon,
   Bell,
   AlertTriangle,
-  Pencil
+  Pencil,
+  MoreHorizontal,
+  Eye
 } from 'lucide-react';
 import { NotificationService } from '../../../modules/notification/notification.service';
 
@@ -67,7 +72,10 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [isAgendaOpen, setIsAgendaOpen] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const filterRef = React.useRef<HTMLDivElement>(null);
+  const [activeCardMenuId, setActiveCardMenuId] = useState<string | null>(null);
+  const [swipedId, setSwipedId] = useState<string | null>(null);
+  const filterRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   // Close filter dropdown on click outside
   useEffect(() => {
@@ -155,10 +163,10 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
     const diffTime = dueDate.getTime() - now.getTime();
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
-    if (diffDays < 0) return { text: "Atrasado", color: "text-rose-600 bg-rose-50 border-rose-100" };
-    if (diffDays === 0) return { text: "Hoje", color: "text-emerald-600 bg-emerald-50 border-emerald-100" };
-    if (diffDays === 1) return { text: "Amanhã", color: "text-blue-600 bg-blue-50 border-blue-100" };
-    if (diffDays <= 3) return { text: `em ${diffDays} dias`, color: "text-amber-500 bg-amber-50 border-amber-100" };
+    if (diffDays < 0) return { text: "Atrasado", color: "text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/15 border-rose-200/70 dark:border-rose-400/25" };
+    if (diffDays === 0) return { text: "Hoje", color: "text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200/70 dark:border-emerald-400/25" };
+    if (diffDays === 1) return { text: "Amanhã", color: "text-blue-600 dark:text-blue-300 bg-blue-50 dark:bg-blue-500/15 border-blue-200/70 dark:border-blue-400/25" };
+    if (diffDays <= 3) return { text: `em ${diffDays} dias`, color: "text-amber-600 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/15 border-amber-200/70 dark:border-amber-400/25" };
     return null;
   };
 
@@ -340,38 +348,35 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
 
   return (
     <div className={`w-full lg:w-[315px] flex flex-col liquid-glass rounded-[24px] overflow-hidden shadow-2xl relative border border-white/40 dark:border-white/10 group ${className || 'h-auto lg:h-[380px]'}`}>
-      {/* Decorative Accent */}
-      <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 via-[#006c55] to-emerald-500 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-
       {/* Header */}
-      <div className="flex flex-col px-4 pt-4 pb-1.5 flex-shrink-0 z-10">
-        <div className="flex items-center justify-between mb-1.5">
+      <div className="flex flex-col px-3 pt-3 pb-2 flex-shrink-0 z-10">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex flex-col">
             <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight leading-none">Lembretes</h2>
-            <span className="text-[11px] uppercase tracking-[0.2em] font-black text-[#006c55] mt-0.5">
+            <span className="text-[10px] uppercase tracking-[0.2em] font-black text-[#006c55] dark:text-emerald-400 mt-0.5">
               organização acadêmica
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {/* Type Filter Dropdown */}
             <div className="relative" ref={filterRef}>
               <button
                 onClick={() => setIsFilterOpen(!isFilterOpen)}
-                className={`w-9 h-9 flex items-center justify-center rounded-full transition-all ${isFilterOpen ?
-                  'bg-[#006c55] text-white shadow-lg shadow-[#006c55]/20' :
-                  'bg-white/60 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 border border-white/90 dark:border-white/10 shadow-sm'
+                className={`w-8 h-8 flex items-center justify-center rounded-full transition-all ${isFilterOpen ?
+                  'bg-[#006c55] text-white shadow-lg shadow-[#006c55]/25' :
+                  'bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 border border-slate-200/80 dark:border-white/15 shadow-sm'
                   } active:scale-95`}
                 title="Filtrar"
               >
-                <FilterIcon size={18} />
+                <FilterIcon size={16} />
               </button>
 
               {/* Dropdown Menu */}
               {isFilterOpen && (
-                <div className="absolute right-0 top-full mt-2 w-48 bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl border border-white/40 dark:border-white/10 rounded-2xl shadow-2xl z-50 py-2 animate-in fade-in slide-in-from-top-2 duration-200">
-                  <div className="px-4 py-2 border-b border-slate-100 dark:border-slate-700">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">Tipo de Lembrete</span>
+                <div className="absolute right-0 top-full mt-1.5 w-44 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-white/15 rounded-2xl shadow-2xl z-50 py-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
+                  <div className="px-3 py-1.5 border-b border-slate-100 dark:border-white/10">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Tipo de Lembrete</span>
                   </div>
                   {typeFilters.map((filter) => {
                     const Icon = filter.icon;
@@ -387,9 +392,9 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                           setActiveFilter(filter.id as any);
                           setIsFilterOpen(false);
                         }}
-                        className={`w-full flex items-center justify-between px-4 py-2 text-left transition-colors ${isActive ?
-                          `${filter.bg} ${filter.color} font-bold` :
-                          'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        className={`w-full flex items-center justify-between px-3 py-1.5 text-left transition-colors ${isActive ?
+                          'bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 font-semibold' :
+                          'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06]'
                           }`}
                       >
                         <div className="flex items-center gap-2">
@@ -397,9 +402,9 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                           <span className="text-[11px] font-medium">{filter.label}</span>
                         </div>
                         {count > 0 && (
-                          <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full ${isActive ?
-                            'bg-white text-slate-900' :
-                            'bg-slate-100 dark:bg-slate-700 text-slate-500'
+                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${isActive ?
+                            'bg-[#006c55] text-white' :
+                            'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300'
                             }`}>
                             {count}
                           </span>
@@ -413,117 +418,266 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
 
             <button
               onClick={() => setIsAdding(true)}
-              className="w-9 h-9 rounded-full bg-white/60 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-white/90 dark:border-white/10 shadow-sm active:scale-95 flex items-center justify-center"
+              className="w-8 h-8 rounded-full bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-slate-200/80 dark:border-white/15 shadow-sm active:scale-95 flex items-center justify-center"
               title="Novo Lembrete"
             >
-              <Plus size={18} strokeWidth={3} />
+              <Plus size={16} strokeWidth={3} />
             </button>
           </div>
         </div>
       </div>
 
       {/* Lista de Lembretes */}
-      <div className="flex-1 overflow-y-auto no-scrollbar px-4 pb-4 pt-1 space-y-2 bg-transparent">
+      <div
+        ref={listRef}
+        className="relative flex-1 overflow-y-auto no-scrollbar px-3 pb-3 pt-1 space-y-1.5 bg-transparent"
+      >
         {loading ? (
           <div className="flex flex-col items-center justify-center h-full">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#006c55]"></div>
-            <p className="mt-2 text-xs font-bold text-slate-400">Carregando...</p>
+            <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-[#006c55] dark:border-emerald-400"></div>
+            <p className="mt-2 text-xs font-semibold text-slate-500 dark:text-slate-400">Carregando...</p>
           </div>
         ) : filteredReminders.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center py-20 opacity-40 text-center animate-in fade-in">
-            <div className="w-16 h-16 bg-gradient-to-br from-emerald-50 to-emerald-100 dark:from-emerald-900/20 dark:to-emerald-800/40 rounded-2xl flex items-center justify-center mb-6">
-              <Check size={32} className="text-emerald-500 dark:text-emerald-400" />
+          <div className="h-full flex flex-col items-center justify-center py-8 opacity-65 text-center animate-in fade-in">
+            <div className="w-12 h-12 bg-white/80 dark:bg-slate-800/80 border border-slate-200/70 dark:border-white/10 rounded-2xl flex items-center justify-center mb-3">
+              <Check size={22} className="text-[#006c55] dark:text-emerald-400" />
             </div>
-            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">Tudo em dia!</p>
-            <p className="text-[9px] text-slate-400 dark:text-slate-500 mt-2 max-w-[180px]">
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-700 dark:text-slate-200">Tudo em dia!</p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 max-w-[180px]">
               {activeFilter === 'all'
                 ? 'Nenhum lembrete criado ainda'
                 : `Nenhum lembrete do tipo ${typeFilters.find(f => f.id === activeFilter)?.label.toLowerCase()}`}
             </p>
           </div>
         ) : (
-          filteredReminders.map((reminder) => {
+          filteredReminders.map((reminder, idx) => {
             const typeConfig = getTypeConfig(reminder.type);
             const TypeIcon = typeConfig.icon;
+            const alert = getDueAlert(reminder.timestamp);
+            const isMenuActive = activeCardMenuId === reminder.id;
+            const isSwiped = swipedId === reminder.id;
 
             return (
-              <div
+              <KineticCard
                 key={reminder.id}
-                onClick={() => setSelectedReminder(reminder)}
-                className={`group relative flex flex-col p-2.5 rounded-2xl border transition-all duration-300 cursor-pointer animate-in slide-in-from-bottom-2 ${reminder.completed
-                  ? 'bg-slate-50/50 dark:bg-slate-800/50 border-slate-100 dark:border-slate-700 opacity-60'
-                  : reminder.isStarred
-                    ? 'bg-gradient-to-br from-white to-white/95 dark:from-slate-800 dark:to-slate-900 border-amber-200 dark:border-amber-500/30 shadow-lg shadow-amber-500/5'
-                    : 'bg-gradient-to-br from-white/95 to-white/80 dark:from-slate-800/90 dark:to-slate-900/80 border-white dark:border-slate-700 hover:border-[#006c55]/20 hover:shadow-lg'
-                  }`}
+                scrollContainerRef={listRef}
+                axis="y"
+                index={idx}
+                accent={reminder.isStarred ? 'amber' : 'emerald'}
+                elevated={isMenuActive}
+                layoutAnimate
+                className="rounded-2xl"
               >
-                {/* Title and Completion Checkbox */}
-                <div className="flex items-center justify-between mb-0.5">
-                  <h4 className={`text-[13px] font-black leading-tight line-clamp-1 ${reminder.completed ? 'text-slate-400 dark:text-slate-600 line-through' : 'text-slate-900 dark:text-white'}`}>
-                    {reminder.title}
-                  </h4>
-                  <button
-                    onClick={(e) => toggleComplete(reminder.id, e)}
-                    className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-all ${reminder.completed
-                      ? 'bg-[#006c55] text-white'
-                      : 'bg-white text-slate-300 hover:text-[#006c55] hover:bg-[#006c55]/10 border border-slate-100'
+                <SwipeableCard
+                  isOpen={isSwiped}
+                  onOpenChange={(open) => {
+                    setSwipedId(open ? reminder.id : null);
+                    if (open) setActiveCardMenuId(null);
+                  }}
+                  disabled={isMenuActive}
+                  allowOverflow={isMenuActive}
+                  tray={
+                    <>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          startEdit(reminder);
+                          setSwipedId(null);
+                        }}
+                        className="flex flex-col items-center justify-center gap-0.5 w-10 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
+                        title="Editar lembrete"
+                      >
+                        <Pencil size={13} className="text-emerald-400" />
+                        <span className="text-[8.5px] font-semibold">Editar</span>
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          toggleStar(reminder.id, e);
+                          setSwipedId(null);
+                        }}
+                        className="flex flex-col items-center justify-center gap-0.5 w-10 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
+                        title="Priorizar"
+                      >
+                        <Star size={13} className="text-amber-400" fill={reminder.isStarred ? 'currentColor' : 'none'} />
+                        <span className="text-[8.5px] font-semibold">Prior.</span>
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteConfirmId(reminder.id);
+                          setSwipedId(null);
+                        }}
+                        className="flex flex-col items-center justify-center gap-0.5 w-10 h-11 rounded-xl text-rose-300 hover:bg-rose-500/25 transition-colors"
+                        title="Excluir lembrete"
+                      >
+                        <Trash2 size={13} />
+                        <span className="text-[8.5px] font-semibold">Excluir</span>
+                      </button>
+                    </>
+                  }
+                >
+                  <div
+                    onClick={() => {
+                      if (isSwiped) {
+                        setSwipedId(null);
+                        return;
+                      }
+                      setSelectedReminder(reminder);
+                    }}
+                    className={`thoth-card-surface group/card relative flex flex-col p-2.5 rounded-2xl border transition-colors cursor-pointer ${reminder.completed
+                      ? 'bg-slate-50 dark:bg-slate-900 border-slate-200/70 dark:border-white/[0.06]'
+                      : reminder.isStarred
+                        ? 'bg-gradient-to-br from-amber-50 via-white to-white dark:from-amber-950/60 dark:via-slate-900 dark:to-slate-900 border-amber-300/75 dark:border-amber-400/35'
+                        : 'bg-white dark:bg-slate-900 border-slate-200/85 dark:border-white/[0.1] hover:border-slate-300 dark:hover:border-white/20'
                       }`}
                   >
-                    <Check size={12} strokeWidth={4} />
-                  </button>
-                </div>
+                    {/* Top Row: Circular Check + Editorial Title + Star & Menu */}
+                    <div className="flex items-start gap-2">
+                      <motion.button
+                        whileHover={{ scale: 1.12 }}
+                        whileTap={{ scale: 0.85 }}
+                        transition={{ type: 'spring', stiffness: 420, damping: 20 }}
+                        onClick={(e) => toggleComplete(reminder.id, e)}
+                        className={`mt-0.5 w-[18px] h-[18px] rounded-full flex items-center justify-center shrink-0 transition-all ${reminder.completed
+                          ? 'bg-[#006c55] text-white border border-[#006c55]'
+                          : 'bg-white dark:bg-slate-800 text-transparent hover:text-[#006c55]/60 border border-slate-300 dark:border-slate-600 hover:border-[#006c55] dark:hover:border-emerald-400'
+                          }`}
+                        title={reminder.completed ? 'Marcar como pendente' : 'Concluir lembrete'}
+                      >
+                        <Check size={10} strokeWidth={3} />
+                      </motion.button>
 
-                {/* Text and Alert */}
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 line-clamp-1 leading-relaxed">
-                    {reminder.text}
-                  </p>
-                  {(() => {
-                    const alert = getDueAlert(reminder.timestamp);
-                    if (!alert || reminder.completed) return null;
-                    return (
-                      <div className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md border whitespace-nowrap animate-pulse ${alert.color}`}>
-                        <AlertTriangle size={10} />
-                        <span className="text-[10px] font-bold uppercase tracking-tighter">{alert.text}</span>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1">
+                          <h4 className={`text-[12.5px] font-semibold tracking-[-0.015em] leading-snug line-clamp-1 transition-colors ${reminder.completed ? 'text-slate-400 dark:text-slate-500 line-through' : 'text-slate-900 dark:text-white group-hover/card:text-[#006c55] dark:group-hover/card:text-emerald-400'}`}>
+                            {reminder.title}
+                          </h4>
+
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <motion.button
+                              whileHover={{ scale: 1.18, rotate: 10 }}
+                              whileTap={{ scale: 0.84 }}
+                              transition={{ type: 'spring', stiffness: 420, damping: 18 }}
+                              onClick={(e) => toggleStar(reminder.id, e)}
+                              className={`w-5 h-5 flex items-center justify-center rounded-full transition-colors ${reminder.isStarred ? 'text-amber-400' : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'}`}
+                              title="Priorizar"
+                            >
+                              <Star size={12} fill={reminder.isStarred ? 'currentColor' : 'none'} strokeWidth={2.2} />
+                            </motion.button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSwipedId(null);
+                                setActiveCardMenuId(isMenuActive ? null : reminder.id);
+                              }}
+                              className="w-5 h-5 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                              title="Mais opções"
+                            >
+                              <MoreHorizontal size={12} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Description + Subtle Due Indicator */}
+                        {(reminder.text || (alert && !reminder.completed)) && (
+                          <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                            <p className="text-[11px] font-normal text-slate-500 dark:text-slate-400 line-clamp-1 leading-snug">
+                              {reminder.text}
+                            </p>
+                            {alert && !reminder.completed && (
+                              <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium whitespace-nowrap border ${alert.color}`}>
+                                {alert.text}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    );
-                  })()}
-                </div>
+                    </div>
 
-                {/* Footer: Badge, Date/Time and Star */}
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100/40 dark:border-slate-700/40">
-                  <div className="flex items-center gap-2">
-                    {/* Type Badge */}
-                    <div className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md ${typeConfig.bg} ${typeConfig.border}`}>
-                      <TypeIcon size={10} className={typeConfig.color} />
-                      <span className={`text-[10px] font-black uppercase tracking-tighter ${typeConfig.color}`}>
+                    {/* Bottom Hairline Meta Strip */}
+                    <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-slate-100 dark:border-white/[0.08]">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100/90 dark:bg-white/[0.06] text-[10px] font-medium text-slate-700 dark:text-slate-200">
+                        <TypeIcon size={10} className={typeConfig.color} />
                         {typeConfig.label}
                       </span>
+
+                      <div className="flex items-center gap-1.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                        <CalendarIcon size={10} className="text-slate-400" />
+                        <span>{reminder.date ? reminder.date.split('-').reverse().slice(0, 2).join('/') : 'Hoje'}</span>
+                        <span className="text-slate-300 dark:text-slate-600">·</span>
+                        <span>{reminder.time || '--:--'}</span>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-2 text-slate-400">
-                      <div className="flex items-center gap-1">
-                        <CalendarIcon size={12} className="text-[#006c55]" />
-                        <span className="text-[10px] font-bold uppercase tracking-tight">
-                          {reminder.date ? reminder.date.split('-').reverse().slice(0, 2).join('/') : 'Hoje'}
-                        </span>
-                      </div>
-                      <span className="text-[10px] text-slate-300">•</span>
-                      <div className="flex items-center gap-1">
-                        <Clock size={12} className="text-[#006c55]" />
-                        <span className="text-[10px] font-bold uppercase tracking-tight">{reminder.time || '--:--'}</span>
-                      </div>
-                    </div>
+                    {/* Menu Dropdown do Card de Lembrete */}
+                    {isMenuActive && (
+                      <>
+                        <div className="fixed inset-0 z-[40]" onClick={(e) => { e.stopPropagation(); setActiveCardMenuId(null); }} />
+                        <div
+                          className="absolute right-2 top-8 w-44 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-xl shadow-[0_12px_36px_rgba(0,0,0,0.2)] border border-slate-200/80 dark:border-white/15 z-[51] py-1 animate-in fade-in zoom-in-95 duration-200"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            onClick={() => {
+                              setSelectedReminder(reminder);
+                              setActiveCardMenuId(null);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
+                          >
+                            <Eye size={12} /> Ver detalhes
+                          </button>
+                          <button
+                            onClick={() => {
+                              startEdit(reminder);
+                              setActiveCardMenuId(null);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
+                          >
+                            <Pencil size={12} /> Editar lembrete
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              toggleComplete(reminder.id, e);
+                              setActiveCardMenuId(null);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
+                          >
+                            <Check size={12} /> {reminder.completed ? 'Reabrir' : 'Concluir'}
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              toggleStar(reminder.id, e);
+                              setActiveCardMenuId(null);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
+                          >
+                            <Star size={12} /> {reminder.isStarred ? 'Remover prioridade' : 'Priorizar'}
+                          </button>
+                          <button
+                            onClick={() => {
+                              shareReminder(reminder, 'external');
+                              setActiveCardMenuId(null);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
+                          >
+                            <Share2 size={12} /> Compartilhar
+                          </button>
+                          <div className="h-px bg-slate-100 dark:bg-white/10 my-1 mx-2" />
+                          <button
+                            onClick={() => {
+                              setDeleteConfirmId(reminder.id);
+                              setActiveCardMenuId(null);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition-colors"
+                          >
+                            <Trash2 size={12} /> Excluir
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
-
-                  <button
-                    onClick={(e) => toggleStar(reminder.id, e)}
-                    className={`transition-colors ${reminder.isStarred ? 'text-amber-400' : 'text-slate-200 hover:text-amber-300'}`}
-                  >
-                    <Star size={14} fill={reminder.isStarred ? 'currentColor' : 'none'} strokeWidth={2.5} />
-                  </button>
-                </div>
-              </div>
+                </SwipeableCard>
+              </KineticCard>
             );
           })
         )}
@@ -532,26 +686,26 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
 
       {/* Modal: Novo Lembrete */}
       {isAdding && (
-        <div className="absolute inset-0 z-[60] bg-gradient-to-br from-white to-white/95 dark:from-slate-900 dark:to-slate-800 p-6 flex flex-col animate-in slide-in-from-right duration-300">
-          <div className="flex justify-between items-center mb-6">
+        <div className="absolute inset-0 z-[60] bg-gradient-to-br from-white to-white/95 dark:from-slate-900 dark:to-slate-800 p-3.5 flex flex-col animate-in slide-in-from-right duration-300">
+          <div className="flex justify-between items-center mb-3">
             <div className="flex flex-col">
-              <h3 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">
+              <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight">
                 {editingReminderId ? 'Editar Lembrete' : 'Novo Lembrete'}
               </h3>
               <span className="text-[9px] uppercase tracking-[0.2em] font-bold text-[#006c55] mt-0.5 opacity-80">
                 {editingReminderId ? 'atualize sua rotina' : 'organize sua rotina'}
               </span>
             </div>
-            <button onClick={resetForm} className="p-2 text-slate-400 hover:text-slate-900 transition-colors">
-              <X size={24} />
+            <button onClick={resetForm} className="p-1 text-slate-400 hover:text-slate-900 transition-colors">
+              <X size={20} />
             </button>
           </div>
 
-          <div className="space-y-5 flex-1 overflow-y-auto no-scrollbar pb-6">
+          <div className="space-y-3 flex-1 overflow-y-auto no-scrollbar pb-2">
             {/* Type Selection */}
-            <div className="space-y-2">
-              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Tipo</label>
-              <div className="grid grid-cols-4 gap-2">
+            <div className="space-y-1">
+              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Tipo</label>
+              <div className="grid grid-cols-4 gap-1.5">
                 {typeFilters.slice(1).map((filter) => {
                   const Icon = filter.icon;
                   const isActive = newType === filter.id;
@@ -560,13 +714,13 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                       key={filter.id}
                       type="button"
                       onClick={() => setNewType(filter.id as any)}
-                      className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-all ${isActive
+                      className={`flex flex-col items-center justify-center p-2 rounded-xl border transition-all ${isActive
                         ? `${filter.bg} dark:bg-emerald-950/30 border-2 ${filter.color.replace('text-', 'border-')} font-bold`
                         : 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                         }`}
                     >
-                      <Icon size={16} className={isActive ? filter.color : 'text-slate-400'} />
-                      <span className={`text-[10px] font-bold mt-1 ${isActive ? filter.color : 'text-slate-500'}`}>
+                      <Icon size={14} className={isActive ? filter.color : 'text-slate-400'} />
+                      <span className={`text-[9px] font-bold mt-1 ${isActive ? filter.color : 'text-slate-500'}`}>
                         {filter.label}
                       </span>
                     </button>
@@ -575,44 +729,44 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Título</label>
+            <div className="space-y-1">
+              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Título</label>
               <input
                 type="text"
                 placeholder="Ex: Entrega de Projeto"
                 value={newTitle}
                 onChange={e => handleTitleChange(e.target.value)}
-                className="w-full h-12 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl px-4 font-bold text-base text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all"
+                className="w-full h-10 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl px-3 font-bold text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all"
               />
             </div>
 
-            <div className="space-y-2">
-              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Descrição</label>
+            <div className="space-y-1">
+              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Descrição</label>
               <textarea
                 placeholder="Detalhes do lembrete..."
                 value={newText}
                 onChange={e => handleTextChange(e.target.value)}
-                className="w-full h-28 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl p-4 font-medium text-base text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all resize-none"
+                className="w-full h-20 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl p-3 font-medium text-sm text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all resize-none"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Data</label>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 tracking-widest ml-0.5">Data</label>
                 <input
                   type="date"
                   value={newDate}
                   onChange={e => setNewDate(e.target.value)}
-                  className="w-full h-12 bg-white border border-slate-100 rounded-xl px-4 font-bold text-base text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all"
+                  className="w-full h-10 bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 font-bold text-sm text-slate-700 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all"
                 />
               </div>
-              <div className="space-y-2">
-                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Hora</label>
+              <div className="space-y-1">
+                <label className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 tracking-widest ml-0.5">Hora</label>
                 <input
                   type="time"
                   value={newTime}
                   onChange={e => setNewTime(e.target.value)}
-                  className="w-full h-12 bg-white border border-slate-100 rounded-xl px-4 font-bold text-base text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all"
+                  className="w-full h-10 bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 font-bold text-sm text-slate-700 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all"
                 />
               </div>
             </div>
@@ -621,7 +775,7 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
           <button
             onClick={addReminder}
             disabled={!newTitle.trim()}
-            className="w-full h-10 bg-gradient-to-r from-[#006c55] via-[#007a62] to-[#00876a] text-white rounded-xl font-black text-[9px] uppercase tracking-widest shadow-xl shadow-[#006c55]/20 hover:shadow-2xl hover:shadow-[#006c55]/30 disabled:opacity-50 disabled:cursor-not-allowed transition-all mt-4 flex items-center justify-center gap-2"
+            className="w-full h-10 bg-gradient-to-r from-[#006c55] via-[#007a62] to-[#00876a] text-white rounded-xl font-black text-[9px] uppercase tracking-widest shadow-xl shadow-[#006c55]/20 hover:shadow-2xl hover:shadow-[#006c55]/30 disabled:opacity-50 disabled:cursor-not-allowed transition-all mt-3 flex items-center justify-center gap-1.5"
           >
             {editingReminderId ? <Check size={14} /> : <Plus size={14} />}
             <span>{editingReminderId ? 'Salvar Alterações' : 'Adicionar Lembrete'}</span>
@@ -631,39 +785,39 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
 
       {/* Modal: Detalhes do Lembrete */}
       {selectedReminder && (
-        <div className="absolute inset-0 z-[70] bg-gradient-to-br from-white to-white/95 dark:from-slate-900 dark:to-slate-800 p-6 flex flex-col animate-in slide-in-from-bottom duration-300">
-          <div className="flex justify-between items-center mb-6">
-            <div className="flex gap-2">
+        <div className="absolute inset-0 z-[70] bg-gradient-to-br from-white to-white/95 dark:from-slate-900 dark:to-slate-800 p-3.5 flex flex-col animate-in slide-in-from-bottom duration-300">
+          <div className="flex justify-between items-center mb-3">
+            <div className="flex gap-1.5 items-center">
               <button
                 onClick={(e) => toggleStar(selectedReminder.id, e as any)}
                 className={`${selectedReminder.isStarred ? 'text-amber-400' : 'text-slate-300'} transition-colors`}
               >
-                <Star size={22} fill={selectedReminder.isStarred ? 'currentColor' : 'none'} strokeWidth={3} />
+                <Star size={20} fill={selectedReminder.isStarred ? 'currentColor' : 'none'} strokeWidth={3} />
               </button>
               <button
                 onClick={() => {
                   startEdit(selectedReminder);
                   setSelectedReminder(null);
                 }}
-                className="w-9 h-9 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center hover:bg-slate-200 transition-all active:scale-95"
+                className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center hover:bg-slate-200 transition-all active:scale-95"
                 title="Editar lembrete"
               >
-                <Pencil size={16} />
+                <Pencil size={14} />
               </button>
             </div>
-            <button onClick={() => setSelectedReminder(null)} className="p-2 text-slate-400 hover:text-slate-900 transition-colors">
-              <X size={22} />
+            <button onClick={() => setSelectedReminder(null)} className="p-1 text-slate-400 hover:text-slate-900 transition-colors">
+              <X size={20} />
             </button>
           </div>
 
           <div className="flex-1 overflow-y-auto no-scrollbar">
             {/* Type Badge */}
-            <div className="mb-4">
+            <div className="mb-2.5">
               {(() => {
                 const typeConfig = getTypeConfig(selectedReminder.type);
                 const TypeIcon = typeConfig.icon;
                 return (
-                  <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg ${typeConfig.bg} ${typeConfig.border}`}>
+                  <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${typeConfig.bg} ${typeConfig.border}`}>
                     <TypeIcon size={12} className={typeConfig.color} />
                     <span className={`text-[10px] font-black uppercase tracking-tighter ${typeConfig.color}`}>
                       {typeConfig.label}
@@ -673,38 +827,38 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
               })()}
             </div>
 
-            <h3 className="text-xl font-black text-slate-900 dark:text-white mb-4 leading-tight">{selectedReminder.title}</h3>
+            <h3 className="text-lg font-black text-slate-900 dark:text-white mb-2.5 leading-tight">{selectedReminder.title}</h3>
 
-            <div className="flex flex-wrap gap-3 mb-6">
-              <div className="flex items-center gap-2 bg-gradient-to-r from-slate-50 to-white px-4 py-2 rounded-xl border border-slate-100 text-[12px] font-bold text-slate-700">
-                <CalendarIcon size={14} className="text-[#006c55]" />
+            <div className="flex flex-wrap gap-2 mb-3">
+              <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 rounded-xl border border-slate-200/70 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                <CalendarIcon size={13} className="text-[#006c55] dark:text-emerald-400" />
                 {selectedReminder.date?.split('-').reverse().join('/')}
               </div>
-              <div className="flex items-center gap-2 bg-gradient-to-r from-slate-50 to-white px-4 py-2 rounded-xl border border-slate-100 text-[12px] font-bold text-slate-700">
-                <Clock size={14} className="text-[#006c55]" />
+              <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 rounded-xl border border-slate-200/70 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                <Clock size={13} className="text-[#006c55] dark:text-emerald-400" />
                 {selectedReminder.time}
               </div>
             </div>
 
-            <p className="text-slate-600 dark:text-slate-300 font-medium leading-relaxed bg-gradient-to-br from-slate-50/50 to-white dark:from-slate-800/50 dark:to-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-700 mb-8">
+            <p className="text-sm text-slate-600 dark:text-slate-300 font-medium leading-relaxed bg-gradient-to-br from-slate-50/50 to-white dark:from-slate-800/50 dark:to-slate-800 p-3 rounded-xl border border-slate-100 dark:border-slate-700 mb-4">
               {selectedReminder.text}
             </p>
 
-            <div className="space-y-4">
-              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Compartilhar</label>
-              <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <label className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 tracking-widest ml-0.5">Compartilhar</label>
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => shareReminder(selectedReminder, 'internal')}
-                  className="h-10 rounded-xl bg-white border border-slate-200 text-slate-600 font-black text-[9px] uppercase tracking-widest flex items-center justify-center gap-2 transition-all hover:bg-slate-50"
+                  className="h-9 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all hover:bg-slate-50 dark:hover:bg-slate-700"
                 >
-                  <Share2 size={14} />
+                  <Share2 size={13} />
                   <span>Thoth Rede</span>
                 </button>
                 <button
                   onClick={() => shareReminder(selectedReminder, 'external')}
-                  className="h-10 rounded-xl bg-gradient-to-r from-emerald-50 to-emerald-100 text-emerald-600 border border-emerald-100 font-black text-[9px] uppercase tracking-widest flex items-center justify-center gap-2 transition-all hover:from-emerald-100 hover:to-emerald-50"
+                  className="h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-400/25 font-bold text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all hover:bg-emerald-100 dark:hover:bg-emerald-500/25"
                 >
-                  <MessageCircle size={14} />
+                  <MessageCircle size={13} />
                   <span>Nativo</span>
                 </button>
               </div>
@@ -713,41 +867,41 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
 
           <button
             onClick={() => setDeleteConfirmId(selectedReminder.id)}
-            className="h-10 w-full rounded-xl bg-gradient-to-r from-red-50 to-red-50/50 text-red-500 hover:bg-red-500 hover:text-white transition-all font-black uppercase text-[9px] tracking-widest mt-4 flex items-center justify-center gap-2 border border-red-100"
+            className="h-9 w-full rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500 hover:text-white transition-all font-bold uppercase text-[10px] tracking-wider mt-3 flex items-center justify-center gap-1.5 border border-rose-200/70 dark:border-rose-400/25"
           >
-            <Trash2 size={14} />
+            <Trash2 size={13} />
             <span>Excluir Lembrete</span>
           </button>
         </div>
       )}
 
       {isAgendaOpen && (
-        <div className="absolute inset-0 z-[80] glass-panel-dark backdrop-blur-2xl p-6 flex flex-col animate-in slide-in-from-bottom duration-500">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-black text-slate-900 uppercase tracking-tight">Agenda</h3>
-            <button onClick={() => setIsAgendaOpen(false)} className="p-2 text-slate-400 hover:text-slate-900 transition-colors">
-              <X size={24} />
+        <div className="absolute inset-0 z-[80] glass-panel-dark backdrop-blur-2xl p-3.5 flex flex-col animate-in slide-in-from-bottom duration-500">
+          <div className="flex justify-between items-center mb-1.5">
+            <h3 className="text-base font-black text-slate-900 uppercase tracking-tight">Agenda</h3>
+            <button onClick={() => setIsAgendaOpen(false)} className="p-1 text-slate-400 hover:text-slate-900 transition-colors">
+              <X size={20} />
             </button>
           </div>
 
           <div className="flex-1 flex flex-col min-h-0">
-            <div className="flex items-center justify-between mb-4">
-              <span className="text-sm font-black uppercase tracking-widest text-[#006c55] capitalize">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-xs font-black uppercase tracking-widest text-[#006c55] capitalize">
                 {calendarData.monthName} {calendarData.year}
               </span>
-              <div className="hidden md:flex gap-2">
-                <button onClick={prevMonth} className="p-2 text-slate-400 hover:text-[#006c55] transition-colors">
-                  <ChevronLeft size={18} />
+              <div className="hidden md:flex gap-1.5">
+                <button onClick={prevMonth} className="p-1 text-slate-400 hover:text-[#006c55] transition-colors">
+                  <ChevronLeft size={16} />
                 </button>
-                <button onClick={nextMonth} className="p-2 text-slate-400 hover:text-[#006c55] transition-colors">
-                  <ChevronRight size={18} />
+                <button onClick={nextMonth} className="p-1 text-slate-400 hover:text-[#006c55] transition-colors">
+                  <ChevronRight size={16} />
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-7 gap-1 mb-2">
+            <div className="grid grid-cols-7 gap-1 mb-1">
               {['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((d, i) => (
-                <div key={i} className="text-center text-[10px] font-black text-slate-300 uppercase py-1">
+                <div key={i} className="text-center text-[10px] font-black text-slate-300 uppercase py-0.5">
                   {d}
                 </div>
               ))}
@@ -792,7 +946,7 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
               })}
             </div>
 
-            <div className="mt-4 flex flex-wrap gap-4">
+            <div className="mt-2.5 flex flex-wrap gap-3">
               <div className="flex items-center gap-1.5">
                 <div className="w-2 h-2 rounded-full bg-[#006c55]" />
                 <span className="text-[9px] font-black text-slate-400 uppercase tracking-tighter">Hoje</span>
@@ -808,10 +962,10 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
             </div>
 
             {/* Reminders for Selected Day */}
-            <div className="mt-6 flex-1 overflow-y-auto no-scrollbar">
+            <div className="mt-3 flex-1 overflow-y-auto no-scrollbar">
               {selectedDay ? (
                 <>
-                  <div className="flex items-center justify-between mb-3 border-b border-slate-100 pb-2">
+                  <div className="flex items-center justify-between mb-2 border-b border-slate-100 pb-1.5">
                     <span className="text-[10px] font-black uppercase tracking-widest text-[#006c55]">
                       Lembretes do dia {selectedDay}
                     </span>
@@ -819,7 +973,7 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                       {getRemindersForDay(selectedDay).length} item(s)
                     </span>
                   </div>
-                  <div className="space-y-2 pb-4">
+                  <div className="space-y-1.5 pb-2">
                     {getRemindersForDay(selectedDay).map(reminder => {
                       const typeCfg = getTypeConfig(reminder.type);
                       const ICfg = typeCfg.icon;
@@ -827,11 +981,11 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                         <div
                           key={reminder.id}
                           onClick={() => setSelectedReminder(reminder)}
-                          className="flex items-center justify-between p-3 rounded-xl bg-slate-50/50 border border-slate-100 hover:bg-white hover:shadow-md transition-all cursor-pointer group"
+                          className="flex items-center justify-between p-2 rounded-xl bg-slate-50/50 border border-slate-100 hover:bg-white hover:shadow-md transition-all cursor-pointer group"
                         >
-                          <div className="flex items-center gap-3">
-                            <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${typeCfg.bg}`}>
-                              <ICfg size={14} className={typeCfg.color} />
+                          <div className="flex items-center gap-2">
+                            <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${typeCfg.bg}`}>
+                              <ICfg size={13} className={typeCfg.color} />
                             </div>
                             <div>
                               <h5 className="text-[12px] font-bold text-slate-900 leading-tight line-clamp-1">{reminder.title}</h5>
@@ -843,13 +997,13 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                       );
                     })}
                     {getRemindersForDay(selectedDay).length === 0 && (
-                      <p className="text-center py-8 text-[10px] font-bold text-slate-400">Nenhum lembrete para este dia.</p>
+                      <p className="text-center py-5 text-[10px] font-bold text-slate-400">Nenhum lembrete para este dia.</p>
                     )}
                   </div>
                 </>
               ) : (
                 <div className="h-full flex flex-col items-center justify-center opacity-40">
-                  <CalendarIcon size={32} className="text-slate-300 mb-2" />
+                  <CalendarIcon size={28} className="text-slate-300 mb-1.5" />
                   <p className="text-[10px] font-black uppercase tracking-widest">Selecione um dia</p>
                 </div>
               )}
@@ -860,26 +1014,26 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
 
       {/* Confirmação de Exclusão */}
       {deleteConfirmId && (
-        <div className="absolute inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-6 animate-in fade-in duration-300">
-          <div className="bg-gradient-to-br from-white to-white/95 rounded-2xl p-6 w-full max-w-[280px] shadow-2xl flex flex-col items-center text-center animate-in zoom-in-95 duration-300">
-            <div className="w-14 h-14 bg-gradient-to-br from-red-50 to-red-100 text-red-500 rounded-full flex items-center justify-center mb-4">
-              <AlertCircle size={24} />
+        <div className="absolute inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3.5 animate-in fade-in duration-300">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/15 rounded-2xl p-4 w-full max-w-[260px] shadow-2xl flex flex-col items-center text-center animate-in zoom-in-95 duration-300">
+            <div className="w-11 h-11 bg-rose-50 dark:bg-rose-500/20 text-rose-500 rounded-full flex items-center justify-center mb-2.5">
+              <AlertCircle size={20} />
             </div>
-            <h4 className="text-base font-black text-slate-900 mb-2">Excluir lembrete?</h4>
-            <p className="text-xs font-medium text-slate-500 mb-6 leading-relaxed">
+            <h4 className="text-sm font-black text-slate-900 dark:text-white mb-1">Excluir lembrete?</h4>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">
               Esta ação não pode ser desfeita. O lembrete será removido permanentemente.
             </p>
 
-            <div className="flex flex-col gap-2 w-full">
+            <div className="flex flex-col gap-1.5 w-full">
               <button
                 onClick={() => handleDelete(deleteConfirmId)}
-                className="h-12 bg-gradient-to-r from-red-500 to-red-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:from-red-600 hover:to-red-700 transition-all"
+                className="h-10 bg-gradient-to-r from-rose-500 to-rose-600 text-white rounded-xl font-bold text-[10px] uppercase tracking-widest hover:from-rose-600 hover:to-rose-700 transition-all"
               >
                 Confirmar Exclusão
               </button>
               <button
                 onClick={() => setDeleteConfirmId(null)}
-                className="h-12 bg-white text-slate-500 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-50 transition-all border border-slate-100"
+                className="h-10 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-200 rounded-xl font-bold text-[10px] uppercase tracking-widest hover:bg-slate-50 dark:hover:bg-slate-700 transition-all border border-slate-200 dark:border-slate-700"
               >
                 Cancelar
               </button>

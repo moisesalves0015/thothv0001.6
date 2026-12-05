@@ -1,4 +1,5 @@
-﻿import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import { motion, AnimatePresence, PanInfo } from 'framer-motion';
 import { Post } from '../../types';
 import ImageModal from './ImageModal';
 import NewPost from './NewPost';
@@ -27,7 +28,12 @@ import {
   MoreVertical,
   Download,
   FileText,
-  RefreshCw
+  RefreshCw,
+  Copy,
+  Share2,
+  User,
+  SlidersHorizontal,
+  X
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { PostService } from '../../modules/post/post.service';
@@ -43,9 +49,10 @@ interface PostCardProps {
   onLikeToggle?: (postId: string, liked: boolean) => void;
   onDelete?: (postId: string) => void;
   onRepostSuccess?: () => void;
+  onOpenImage?: (images: string[], index: number, meta?: { authorName?: string; caption?: string }) => void;
 }
 
-const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggle, onDelete, onRepostSuccess }) => {
+const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggle, onDelete, onRepostSuccess, onOpenImage }) => {
   const { user, userProfile } = useAuth();
   const navigate = useNavigate();
 
@@ -87,6 +94,7 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
   const [isLiked, setIsLiked] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isQuickDrawerOpen, setIsQuickDrawerOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [modalData, setModalData] = useState<{ images: string[], index: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -141,7 +149,25 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
   }, [user, displayPost.id, displayPost.likedBy, displayPost.likes, displayPost.repostedBy]);
 
   const openModal = (idx: number) => {
+    if (onOpenImage) {
+      onOpenImage(displayPost.images, idx, {
+        authorName: currentDisplayName,
+        caption: displayPost.content || '',
+      });
+      return;
+    }
     setModalData({ images: displayPost.images, index: idx });
+  };
+
+  const handleCardPanEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+    if (Math.abs(info.offset.x) > Math.abs(info.offset.y) * 1.25) {
+      if (info.offset.x < -55) {
+        setIsMenuOpen(false);
+        setIsQuickDrawerOpen(true);
+      } else if (info.offset.x > 45 && isQuickDrawerOpen) {
+        setIsQuickDrawerOpen(false);
+      }
+    }
   };
 
 
@@ -264,29 +290,48 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
   // ... handleAction uses post.id for Hiding/Reporting (the wrapper), but Bookmarking uses displayPost (above).
   const handleAction = async (action: string) => {
     setIsMenuOpen(false);
+    setIsQuickDrawerOpen(false);
     switch (action) {
       case 'copy':
         try {
-          const link = `${window.location.origin}/post/${displayPost.id}`; // Link to CONTENT
+          const link = `${window.location.origin}/post/${displayPost.id}`;
           await navigator.clipboard.writeText(link);
           toast.success('Link copiado para a área de transferência!');
         } catch (err) {
           toast.error('Erro ao copiar link.');
         }
         break;
+      case 'share':
+        try {
+          const link = `${window.location.origin}/post/${displayPost.id}`;
+          if (navigator.share) {
+            await navigator.share({
+              title: `Publicação de ${currentDisplayName}`,
+              text: safeContent.slice(0, 120),
+              url: link,
+            });
+          } else {
+            await navigator.clipboard.writeText(link);
+            toast.success('Link copiado para compartilhar!');
+          }
+        } catch (err) {
+          console.debug('Share cancelled:', err);
+        }
+        break;
+      case 'profile':
+        setIsProfileModalOpen(true);
+        break;
+      case 'repost':
+        handleRepost();
+        break;
       case 'report':
         toast.success('Denúncia recebida. Analisaremos o conteúdo em breve.');
         break;
       case 'hide':
         toast.info('Esta publicação não será mais exibida para você.');
-        if (onDelete) onDelete(post.id); // Hide THIS card
+        if (onDelete) onDelete(post.id);
         break;
       case 'edit':
-        // Cannot edit a Repost wrapper content, only delete.
-        // If displayPost author is me, maybe I can edit original? 
-        // For simplicity: Edit button only if post.active matches user (wrapper edit? Reposts usually don't have body)
-        // OR if displayPost.author matches user (edit original).
-        // Current logic: handleEdit checks post.author.id. 
         if (post.author.id === user?.uid && !isRepost) handleEdit();
         break;
       case 'bookmark':
@@ -358,10 +403,11 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
       return (
         <Wrapper onClick={() => openModal(0)}>
           <img src={displayPost.images[0]} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out" alt="Publicação" />
-          <div className="absolute top-3 left-3">
-            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${typeConfig.bg} ${typeConfig.border} border backdrop-blur-sm shadow-sm`}>
-              {React.createElement(typeConfig.icon, { size: 12, className: typeConfig.color })}
-              <span className={`text-[9px] font-black uppercase tracking-tighter ${typeConfig.color}`}>{typeConfig.label}</span>
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/25 via-transparent to-slate-950/10 pointer-events-none" />
+          <div className="absolute top-2.5 left-2.5">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/85 dark:bg-slate-900/75 border border-white/60 dark:border-white/15 backdrop-blur-md shadow-sm">
+              {React.createElement(typeConfig.icon, { size: 11, className: typeConfig.color })}
+              <span className="text-[10px] font-semibold tracking-tight text-slate-800 dark:text-slate-100">{typeConfig.label}</span>
             </div>
           </div>
         </Wrapper>
@@ -382,11 +428,11 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
 
     if (imgCount === 3) {
       return (
-        <div className={`grid grid-cols-3 gap-2 mb-4 ${containerHeight} overflow-hidden rounded-2xl flex-shrink-0 relative transition-all duration-300`}>
+        <div className={`grid grid-cols-3 gap-1.5 ${containerHeight} overflow-hidden rounded-2xl flex-shrink-0 relative transition-all duration-300`}>
           <div className="col-span-2 relative h-full cursor-pointer overflow-hidden group" onClick={() => openModal(0)}>
             <img src={displayPost.images[0]} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" alt="Principal" />
           </div>
-          <div className="grid grid-rows-2 gap-2 h-full">
+          <div className="grid grid-rows-2 gap-1.5 h-full">
             {displayPost.images.slice(1, 3).map((img, idx) => (
               <div key={idx} className="relative h-full cursor-pointer overflow-hidden group" onClick={() => openModal(idx + 1)}>
                 <img src={img} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" alt={`Imagem ${idx}`} />
@@ -399,11 +445,11 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
 
     if (imgCount === 4) {
       return (
-        <div className={`flex flex-col gap-2 mb-4 ${containerHeight} overflow-hidden rounded-2xl flex-shrink-0 relative transition-all duration-300`}>
+        <div className={`flex flex-col gap-1.5 ${containerHeight} overflow-hidden rounded-2xl flex-shrink-0 relative transition-all duration-300`}>
           <div className="h-2/3 relative cursor-pointer overflow-hidden group" onClick={() => openModal(0)}>
             <img src={displayPost.images[0]} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" alt="Principal" />
           </div>
-          <div className="h-1/3 grid grid-cols-3 gap-2">
+          <div className="h-1/3 grid grid-cols-3 gap-1.5">
             {displayPost.images.slice(1, 4).map((img, idx) => (
               <div key={idx} className="relative h-full cursor-pointer overflow-hidden group" onClick={() => openModal(idx + 1)}>
                 <img src={img} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" alt={`Imagem ${idx}`} />
@@ -416,11 +462,11 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
 
     // 5 ou mais imagens
     return (
-      <div className={`grid grid-cols-2 gap-2 mb-4 ${containerHeight} overflow-hidden rounded-2xl flex-shrink-0 relative transition-all duration-300`}>
+      <div className={`grid grid-cols-2 gap-1.5 ${containerHeight} overflow-hidden rounded-2xl flex-shrink-0 relative transition-all duration-300`}>
         <div className="relative h-full cursor-pointer overflow-hidden group" onClick={() => openModal(0)}>
           <img src={displayPost.images[0]} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" alt="Principal" />
         </div>
-        <div className="grid grid-cols-2 grid-rows-2 gap-2 h-full">
+        <div className="grid grid-cols-2 grid-rows-2 gap-1.5 h-full">
           {displayPost.images.slice(1, 5).map((img, idx) => (
             <div key={idx} className="relative h-full cursor-pointer overflow-hidden group" onClick={() => openModal(idx + 1)}>
               <img src={img} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" alt={`Imagem ${idx}`} />
@@ -439,12 +485,14 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
   const renderLinkAttachment = () => {
     if (!displayPost.externalLink) return null;
     return (
-      <a href={displayPost.externalLink.url} target="_blank" rel="noopener noreferrer" className="flex items-start gap-3 p-3 rounded-xl border-2 border-blue-100 bg-gradient-to-r from-blue-50/60 to-blue-50/30 mb-3 hover:bg-blue-50 transition-all duration-300 group" onClick={(e) => e.stopPropagation()}>
-        <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm flex-shrink-0 border border-blue-100 group-hover:scale-105 transition-transform"><Globe size={16} className="text-blue-500" /></div>
+      <a href={displayPost.externalLink.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200/70 dark:border-white/[0.08] bg-slate-50/80 dark:bg-white/[0.03] mb-2 hover:bg-white dark:hover:bg-white/[0.06] hover:border-slate-300/80 dark:hover:border-white/15 transition-all duration-300 group/att" onClick={(e) => e.stopPropagation()}>
+        <div className="w-8 h-8 bg-white dark:bg-slate-800 rounded-lg flex items-center justify-center shadow-sm flex-shrink-0 border border-slate-200/70 dark:border-white/10 group-hover/att:scale-105 transition-transform"><Globe size={14} className="text-slate-600 dark:text-slate-300" /></div>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1"><span className="text-[10px] font-black text-blue-600 uppercase tracking-wider">Recurso Externo</span><ExternalLink size={10} className="text-blue-400" /></div>
-          <h5 className="text-[12px] font-bold text-slate-900 truncate leading-tight mb-1">{displayPost.externalLink.title}</h5>
-          <p className="text-[10px] text-blue-500 truncate font-medium">{displayPost.externalLink.url.replace('https://', '').replace('http://', '').split('/')[0]}</p>
+          <div className="flex items-center gap-1.5">
+            <h5 className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">{displayPost.externalLink.title}</h5>
+            <ExternalLink size={10} className="text-slate-400 shrink-0 group-hover/att:text-[#006c55] transition-colors" />
+          </div>
+          <p className="text-[10px] text-slate-400 dark:text-slate-400 truncate font-medium mt-0.5">{displayPost.externalLink.url.replace('https://', '').replace('http://', '').split('/')[0]}</p>
         </div>
       </a>
     );
@@ -453,18 +501,13 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
   const renderFileAttachment = () => {
     if (!displayPost.attachmentFile) return null;
     return (
-      <div className="flex items-start gap-3 p-3 rounded-xl border-2 border-[#006c55]/10 bg-gradient-to-r from-[#006c55]/5 to-[#006c55]/3 mb-3">
-        <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm flex-shrink-0 border border-[#006c55]/10"><Paperclip size={16} className="text-[#006c55]" /></div>
+      <div className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200/70 dark:border-white/[0.08] bg-slate-50/80 dark:bg-white/[0.03] mb-2 hover:border-slate-300/80 transition-colors">
+        <div className="w-8 h-8 bg-white dark:bg-slate-800 rounded-lg flex items-center justify-center shadow-sm flex-shrink-0 border border-slate-200/70 dark:border-white/10"><Paperclip size={14} className="text-[#006c55] dark:text-emerald-400" /></div>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] font-black text-[#006c55] uppercase tracking-wider">Arquivo Anexado</span>
-            <a href={displayPost.attachmentFile.url} download className="p-1.5 text-slate-400 hover:text-[#006c55] transition-colors" onClick={(e) => e.stopPropagation()}><Download size={12} /></a>
-          </div>
-          <div className="flex items-center justify-between">
-            <div className="min-w-0 flex-1"><h5 className="text-[12px] font-bold text-slate-900 truncate leading-tight">{displayPost.attachmentFile.name}</h5><span className="text-[10px] text-[#006c55] font-black uppercase tracking-wider">{displayPost.attachmentFile.size}</span></div>
-            <div className="w-8 h-8 bg-white rounded-lg flex items-center justify-center border border-[#006c55]/10 flex-shrink-0 ml-2"><FileText size={14} className="text-[#006c55]" /></div>
-          </div>
+          <h5 className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">{displayPost.attachmentFile.name}</h5>
+          <span className="text-[10px] text-slate-400 dark:text-slate-400 font-medium">{displayPost.attachmentFile.size} · Anexo</span>
         </div>
+        <a href={displayPost.attachmentFile.url} download className="w-7 h-7 rounded-full bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-[#006c55] hover:border-[#006c55]/30 transition-colors flex-shrink-0" onClick={(e) => e.stopPropagation()} title="Baixar anexo"><Download size={12} /></a>
       </div>
     );
   };
@@ -491,42 +534,45 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
 
 
 
+  const postTypeConfig = getPostTypeConfig(displayPost.postType);
+
   return (
     <>
-      <div className="flex-shrink-0 w-[350px] h-[500px] flex flex-col bg-gradient-to-br from-white via-white to-white/95 dark:from-slate-800 dark:via-slate-900 dark:to-slate-900 rounded-3xl p-6 shadow-lg border border-white/60 dark:border-white/5 snap-center hover:shadow-2xl transition-all duration-500 relative overflow-hidden group">
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 via-[#006c55] to-emerald-500 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+      <motion.div
+        onPanEnd={handleCardPanEnd}
+        className={`thoth-card-surface flex-shrink-0 w-[350px] h-[500px] flex flex-col bg-white/95 dark:bg-slate-900/92 backdrop-blur-xl rounded-[22px] p-3.5 border border-slate-200/80 dark:border-white/[0.1] hover:border-slate-300 dark:hover:border-white/20 snap-center relative overflow-hidden group ${isMenuOpen || isQuickDrawerOpen ? 'z-50' : ''}`}
+      >
 
         {/* HEADER DE QUEM RECOMPARTILHOU (Só aparece se for repost) e MENU se for repost */}
         {isRepost && (
-          <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100 dark:border-white/5 flex-shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <Repeat2 size={16} className="text-[#006c55]" />
-                <img src={getAuthorAvatar(post.author.id, post.author.avatar)} className="w-6 h-6 rounded-lg object-cover" alt={post.author.name} />
+          <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-slate-100 dark:border-white/[0.06] flex-shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <Repeat2 size={13} className="text-[#006c55] dark:text-emerald-400" />
+                <img src={getAuthorAvatar(post.author.id, post.author.avatar)} className="w-5 h-5 rounded-full object-cover ring-1 ring-slate-200/80 dark:ring-white/10" alt={post.author.name} />
               </div>
-              <div className="flex flex-col min-w-0 flex-1 justify-center">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[12px] font-black text-slate-700 dark:text-slate-300 truncate">{post.repostedBy && post.repostedBy[0]?.uid === user?.uid ? 'Você' : post.author.name}</span>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">repostou</span>
-                </div>
-                <span className="text-[9px] font-bold text-slate-400 opacity-80">{formatTimestamp(post.timestamp)}</span>
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 truncate">{post.repostedBy && post.repostedBy[0]?.uid === user?.uid ? 'Você' : post.author.name}</span>
+                <span className="text-[10px] font-medium text-slate-400">repostou · {formatTimestamp(post.timestamp)}</span>
               </div>
             </div>
 
             {/* Menu no Repost Header */}
-            <div className="relative flex-shrink-0 ml-2" ref={menuRef}>
-              <button onClick={(e) => { e.stopPropagation(); setIsMenuOpen(!isMenuOpen); }} className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl transition-all"><MoreVertical size={16} /></button>
+            <div className="relative flex-shrink-0 ml-1.5" ref={menuRef}>
+              <button onClick={(e) => { e.stopPropagation(); setIsMenuOpen(!isMenuOpen); }} className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] rounded-full transition-all"><MoreVertical size={14} /></button>
               {isMenuOpen && (
-                <div className="absolute right-0 top-full mt-1 w-48 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-100 dark:border-white/10 py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-200" onClick={(e) => e.stopPropagation()}>
-                  {/* Se dono do post exibido (no caso de repost, editamos o repost e não original) */}
+                <div className="absolute right-0 top-full mt-1 w-48 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/80 dark:border-white/15 py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-200" onClick={(e) => e.stopPropagation()}>
+                  <button onClick={() => handleAction('profile')} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><User size={12} /> Ver perfil do autor</button>
+                  <button onClick={() => handleAction('bookmark')} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Bookmark size={12} /> {isBookmarked ? 'Remover dos salvos' : 'Salvar publicação'}</button>
+                  <button onClick={() => handleAction('copy')} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Copy size={12} /> Copiar link</button>
+                  <button onClick={() => handleAction('share')} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Share2 size={12} /> Compartilhar</button>
+                  <div className="h-px bg-slate-100 dark:bg-white/10 my-1 mx-2.5" />
                   {user?.uid === post.author.id ? (
-                    <>
-                      <button onClick={() => handleDelete()} className="w-full flex items-center gap-2 px-4 py-2 text-[11px] font-bold text-red-500 hover:bg-red-50 dark:hover:bg-red-900/10 text-left transition-colors"><Trash2 size={12} /> Apagar Repost</button>
-                    </>
+                    <button onClick={() => handleDelete()} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-left transition-colors"><Trash2 size={12} /> Apagar repost</button>
                   ) : (
                     <>
-                      <button onClick={() => handleAction('hide')} className="w-full flex items-center gap-2 px-4 py-2 text-[11px] font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-left transition-colors"><EyeOff size={12} /> Não tenho interesse</button>
-                      <button onClick={() => handleAction('report')} className="w-full flex items-center gap-2 px-4 py-2 text-[11px] font-bold text-red-500 hover:bg-red-50 dark:hover:bg-red-900/10 text-left transition-colors"><AlertTriangle size={12} /> Denunciar</button>
+                      <button onClick={() => handleAction('hide')} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><EyeOff size={12} /> Não tenho interesse</button>
+                      <button onClick={() => handleAction('report')} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-left transition-colors"><AlertTriangle size={12} /> Denunciar</button>
                     </>
                   )}
                 </div>
@@ -535,23 +581,27 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
           </div>
         )}
 
-        {/* HEADER DO AUTOR PRINCIPAL (Original ou do Post) */}
-        <div className="flex items-start justify-between mb-4 flex-shrink-0 relative">
-          <div className="flex items-start gap-3 overflow-hidden flex-1 min-w-0">
-            <div className="relative flex-shrink-0">
+        {/* HEADER EDITORIAL DO AUTOR PRINCIPAL */}
+        <div className="flex items-center justify-between gap-2 mb-2.5 flex-shrink-0 relative">
+          <div className="flex items-center gap-2.5 overflow-hidden flex-1 min-w-0">
+            <div className="relative flex-shrink-0 rounded-full ring-1 ring-slate-200/80 dark:ring-white/10 p-0.5">
               <ClickableAvatar
                 userId={displayAuthor.id}
                 username={currentDisplayUsername}
                 photoURL={getAuthorAvatar(displayAuthor.id, displayAuthor.avatar)}
                 displayName={currentDisplayName}
-                size="lg"
+                size="md"
               />
-              {displayAuthor.verified && <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-gradient-to-r from-[#006c55] to-[#00876a] rounded-full flex items-center justify-center border-2 border-white dark:border-slate-800"><CheckCircle size={8} className="text-white" fill="white" /></div>}
+              {displayAuthor.verified && (
+                <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-[#006c55] rounded-full flex items-center justify-center ring-2 ring-white dark:ring-slate-900">
+                  <CheckCircle size={8} className="text-white" fill="white" />
+                </div>
+              )}
             </div>
             <div className="flex flex-col min-w-0 flex-1">
-              <div className="flex items-center gap-2 mb-0.5 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <h4
-                  className="text-[14px] font-black text-slate-900 dark:text-white leading-tight truncate shrink-1 cursor-pointer hover:text-[#006c55] dark:hover:text-emerald-400 transition-colors"
+                  className="text-[13.5px] font-semibold text-slate-900 dark:text-white tracking-[-0.015em] leading-tight truncate cursor-pointer hover:text-[#006c55] dark:hover:text-emerald-400 transition-colors"
                   onClick={(e) => {
                     e.stopPropagation();
                     setIsProfileModalOpen(true);
@@ -559,89 +609,98 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
                 >
                   {currentDisplayName}
                 </h4>
-                {displayAuthor.verified && <span className="text-[8px] font-black text-[#006c55] dark:text-emerald-400 bg-[#006c55]/10 dark:bg-emerald-400/10 px-1.5 py-0.5 rounded-md uppercase tracking-tighter flex-shrink-0">V</span>}
               </div>
-              <div className="flex flex-col text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-400 font-medium mt-0.5 min-w-0">
                 <span
-                  className="font-bold truncate cursor-pointer hover:text-[#006c55] dark:hover:text-emerald-400 transition-colors"
+                  className="truncate cursor-pointer hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
                   onClick={(e) => {
                     e.stopPropagation();
                     setIsProfileModalOpen(true);
                   }}
                 >
-                  {/* Username Logic: Se for eu, usa meu userProfile.username (live). Se não, usa do post. */}
                   {(() => {
                     const username = currentDisplayUsername || 'usuario';
                     return username.startsWith('@') ? username : `@${username}`;
                   })()}
                 </span>
-                {/* Data sempre visível agora - Se for repost, tenta mostrar a data original se disponível no post, senão mostra timestamp do post atual mesmo (fallback) */}
-                <div className="flex items-center gap-1 mt-0.5 opacity-70">
-                  <Clock size={10} />
-                  <span>{(() => {
-                    // For reposts, try to use originalTimestamp, otherwise fall back to the post's timestamp
+                <span className="text-slate-300 dark:text-slate-600">·</span>
+                <span className="whitespace-nowrap flex-shrink-0 tabular-nums">
+                  {(() => {
                     const timestampToUse = isRepost
                       ? (post.originalTimestamp || post.timestamp)
                       : post.timestamp;
                     return formatTimestamp(timestampToUse);
-                  })()}</span>
-                </div>
+                  })()}
+                </span>
               </div>
             </div>
           </div>
 
-          {/* Menu de Opções - Só aparece aqui se NÃO for repost. Se for repost, o menu está lá em cima. */}
-          {!isRepost && (
-            <div className="relative flex-shrink-0 ml-2" ref={menuRef}>
-              <button onClick={(e) => { e.stopPropagation(); setIsMenuOpen(!isMenuOpen); }} className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl transition-all">
-                <MoreVertical size={16} />
-              </button>
-              {isMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 w-56 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-100 dark:border-white/10 py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-200" onClick={(e) => e.stopPropagation()}>
-                  {user?.uid === displayAuthor.id ? (
-                    <>
-                      <button onClick={() => handleEdit()} className="w-full flex items-center gap-3 px-4 py-2.5 text-[12px] font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-left transition-colors"><Edit3 size={14} /> Editar</button>
-                      <button onClick={handleDelete} disabled={isDeleting} className="w-full flex items-center gap-3 px-4 py-2.5 text-[12px] font-bold text-red-500 hover:bg-red-50 dark:hover:bg-red-900/10 text-left transition-colors disabled:opacity-50">{isDeleting ? 'Excluindo...' : 'Excluir'}</button>
-                      <div className="h-px bg-slate-100 dark:bg-slate-800 my-2 mx-4"></div>
-                      <button onClick={() => handleAction('bookmark')} className="w-full flex items-center gap-3 px-4 py-2.5 text-[12px] font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-left transition-colors"><Bookmark size={14} /> {isBookmarked ? 'Remover' : 'Salvar'}</button>
-                    </>
-                  ) : (
-                    <>
-                      <button onClick={() => handleAction('bookmark')} className="w-full flex items-center gap-3 px-4 py-2.5 text-[12px] font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-left transition-colors"><Bookmark size={14} /> {isBookmarked ? 'Remover' : 'Salvar'}</button>
-                      <button onClick={() => handleAction('hide')} className="w-full flex items-center gap-3 px-4 py-2.5 text-[12px] font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-left transition-colors"><EyeOff size={14} /> Não tenho interesse</button>
-                      <div className="h-px bg-slate-100 dark:bg-slate-800 my-2 mx-4"></div>
-                      <button onClick={() => handleAction('report')} className="w-full flex items-center gap-3 px-4 py-2.5 text-[12px] font-bold text-red-500 hover:bg-red-50 dark:hover:bg-red-900/10 text-left transition-colors"><AlertTriangle size={14} /> Denunciar</button>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+          <div className="flex items-center gap-1 flex-shrink-0">
+            {!hasImages && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/60 dark:border-white/[0.08] text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                {React.createElement(postTypeConfig.icon, { size: 10, className: postTypeConfig.color })}
+                {postTypeConfig.label}
+              </span>
+            )}
+
+            {/* Menu de Opções - Só aparece aqui se NÃO for repost. */}
+            {!isRepost && (
+              <div className="relative" ref={menuRef}>
+                <button onClick={(e) => { e.stopPropagation(); setIsMenuOpen(!isMenuOpen); }} className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] rounded-full transition-all">
+                  <MoreVertical size={15} />
+                </button>
+                {isMenuOpen && (
+                  <div className="absolute right-0 top-full mt-1.5 w-52 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/80 dark:border-white/15 py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-200" onClick={(e) => e.stopPropagation()}>
+                    <button onClick={() => handleAction('profile')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><User size={13} /> Ver perfil do autor</button>
+                    <button onClick={() => handleAction('bookmark')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Bookmark size={13} /> {isBookmarked ? 'Remover dos salvos' : 'Salvar publicação'}</button>
+                    <button onClick={() => handleAction('copy')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Copy size={13} /> Copiar link</button>
+                    <button onClick={() => handleAction('share')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Share2 size={13} /> Compartilhar</button>
+                    {!post.repostedBy?.some(u => u.uid === user?.uid) && (
+                      <button onClick={() => handleAction('repost')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Repeat2 size={13} /> Repostar no feed</button>
+                    )}
+                    <div className="h-px bg-slate-100 dark:bg-white/10 my-1 mx-3"></div>
+                    {user?.uid === displayAuthor.id ? (
+                      <>
+                        <button onClick={() => handleEdit()} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Edit3 size={13} /> Editar publicação</button>
+                        <button onClick={handleDelete} disabled={isDeleting} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-left transition-colors disabled:opacity-50"><Trash2 size={13} /> {isDeleting ? 'Excluindo...' : 'Excluir publicação'}</button>
+                      </>
+                    ) : (
+                      <>
+                        <button onClick={() => handleAction('hide')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><EyeOff size={13} /> Não tenho interesse</button>
+                        <button onClick={() => handleAction('report')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-left transition-colors"><AlertTriangle size={13} /> Denunciar</button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Conteúdo Principal Flexível */}
         <div className="flex-1 flex flex-col min-h-0 relative overflow-y-auto no-scrollbar">
           {/* Imagem (flex-1) */}
           {hasImages && (
-            <div className="flex-1 min-h-0 w-full rounded-2xl overflow-hidden mb-3 border border-slate-100/50 bg-slate-50 flex-shrink-0">
+            <div className="thoth-sheen-sweep relative flex-1 min-h-0 w-full rounded-2xl overflow-hidden mb-2.5 border border-slate-200/60 dark:border-white/[0.08] bg-slate-100 dark:bg-slate-800/50 flex-shrink-0">
               {renderCollage()}
             </div>
           )}
 
           {/* Texto (flex-none, max 5 lines) */}
           {safeContent && (
-            <div className={`flex-shrink-0 w-full mb-2`}>
+            <div className="flex-shrink-0 w-full mb-2">
               <div className="relative">
                 <p
                   ref={textRef}
-                  className={`text-[13px] text-slate-800 dark:text-slate-200 leading-relaxed font-medium whitespace-pre-wrap ${!isExpanded && hasImages ? 'line-clamp-5' : ''}`}
+                  className={`text-[13px] text-slate-700 dark:text-slate-200 leading-[1.55] font-normal tracking-[-0.005em] whitespace-pre-wrap ${!isExpanded && hasImages ? 'line-clamp-4' : ''}`}
                 >
                   {safeContent}
                 </p>
                 {hasImages && isOverflowing && (
                   <div className={`${isExpanded ? 'mt-1' : 'absolute bottom-0 right-0 bg-transparent'}`}>
-                    <button onClick={(e) => { e.stopPropagation(); setIsExpanded(!isExpanded); }} className="text-[11px] font-black text-[#006c55] hover:underline uppercase tracking-tighter bg-white/90 dark:bg-slate-900/90 px-1 rounded-sm backdrop-blur-sm">
-                      {isExpanded ? 'Ver menos' : 'ver mais'}
+                    <button onClick={(e) => { e.stopPropagation(); setIsExpanded(!isExpanded); }} className="text-[11px] font-semibold text-[#006c55] dark:text-emerald-400 hover:underline bg-white/95 dark:bg-slate-900/95 px-1.5 rounded-sm backdrop-blur-sm">
+                      {isExpanded ? 'Ver menos' : 'ler mais'}
                     </button>
                   </div>
                 )}
@@ -653,72 +712,189 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
           {renderFileAttachment()}
         </div>
 
-        {/* Hashtags e Rodapé Fixo */}
+        {/* Hashtags e Dock Flutuante de Ações */}
         <div className="flex-shrink-0">
-          {post.tags && post.tags.length > 0 && <div className="flex flex-wrap gap-1.5 mb-3">
-            {visibleTags.map(tag => (
-              <span
-                key={tag}
-                onClick={() => handleHashtagClick(tag)}
-                className="text-[9px] font-extrabold text-[#006c55] dark:text-emerald-400 bg-gradient-to-r from-[#006c55]/10 to-[#006c55]/5 dark:from-emerald-400/10 dark:to-emerald-400/5 px-2.5 py-1.5 rounded-lg uppercase tracking-wider transition-all hover:scale-105 cursor-pointer border border-[#006c55]/10 dark:border-white/5 active:bg-[#006c55] active:text-white"
-              >
-                #{tag}
-              </span>
-            ))}
-
-            {/* Botão +N */}
-            {!areTagsExpanded && remainingTags > 0 && (
-              <button
-                onClick={(e) => { e.stopPropagation(); setAreTagsExpanded(true); }}
-                className="text-[9px] font-extrabold text-[#006c55] dark:text-emerald-400 px-2.5 py-1.5 rounded-lg uppercase tracking-wider transition-all hover:scale-105 cursor-pointer border border-[#006c55]/20 hover:bg-[#006c55]/10"
-              >
-                +{remainingTags}
-              </button>
-            )}
-
-            {/* Botão Ver menos */}
-            {areTagsExpanded && remainingTags > 0 && (
-              <button
-                onClick={(e) => { e.stopPropagation(); setAreTagsExpanded(false); }}
-                className="text-[9px] font-extrabold text-slate-400 hover:text-[#006c55] px-2 py-1.5 uppercase tracking-wider transition-colors ml-1"
-              >
-                Ver menos
-              </button>
-            )}
-          </div>}
-
-          <div className="flex items-center justify-between pt-3 border-t border-slate-100/80 dark:border-white/5">
-            <div className="flex items-center gap-4">
-              <button onClick={handleLike} className={`flex items-center gap-1.5 transition-all active:scale-95 ${isLiked ? 'text-red-500' : 'text-slate-400 hover:text-red-500'}`}><Heart size={16} strokeWidth={2.5} fill={isLiked ? "currentColor" : "none"} /><span className="text-[11px] font-bold">{likeCount}</span></button>
-
-              {/* Botão de Repost */}
-              {/* Lógica:
-                  1. Se for meu card de repost (isRepost && author == me): ESCONDER.
-                  2. Se não (Original ou Repost de outro): MOSTRAR.
-                  3. Se já repostei: Desabilitar e deixar verde.
-              */}
-              {!(isRepost && post.author.id === user?.uid) && (
-                <button
-                  onClick={handleRepost}
-                  disabled={isReposting || post.repostedBy?.some(u => u.uid === user?.uid)}
-                  className={`flex items-center gap-1.5 transition-all active:scale-95 ${post.repostedBy?.some(u => u.uid === user?.uid)
-                    ? 'text-[#006c55] cursor-default' // Já repostado: Verde, sem cursor pointer (se disabled não pegar estilo)
-                    : isReposting
-                      ? 'opacity-50'
-                      : 'text-slate-400 hover:text-[#006c55]'
-                    }`}
+          {post.tags && post.tags.length > 0 && (
+            <div className="flex flex-wrap gap-1 mb-2.5">
+              {visibleTags.map(tag => (
+                <span
+                  key={tag}
+                  onClick={() => handleHashtagClick(tag)}
+                  className="text-[10px] font-medium text-slate-500 dark:text-slate-300 bg-slate-100/80 dark:bg-white/[0.06] hover:bg-[#006c55] hover:text-white dark:hover:bg-[#006c55] dark:hover:text-white px-2.5 py-0.5 rounded-full transition-colors cursor-pointer"
                 >
-                  <Repeat2 size={16} strokeWidth={2.5} />
-                  {!post.originalPostId && <span className="text-[11px] font-bold">{shareCount}</span>}
+                  #{tag}
+                </span>
+              ))}
+
+              {!areTagsExpanded && remainingTags > 0 && (
+                <button
+                  onClick={(e) => { e.stopPropagation(); setAreTagsExpanded(true); }}
+                  className="text-[10px] font-medium text-slate-500 dark:text-slate-400 px-2 py-0.5 rounded-full border border-slate-200/80 dark:border-white/10 hover:border-[#006c55]/40 hover:text-[#006c55] transition-colors"
+                >
+                  +{remainingTags}
+                </button>
+              )}
+
+              {areTagsExpanded && remainingTags > 0 && (
+                <button
+                  onClick={(e) => { e.stopPropagation(); setAreTagsExpanded(false); }}
+                  className="text-[10px] font-medium text-slate-400 hover:text-slate-700 px-1.5 py-0.5 transition-colors"
+                >
+                  menos
                 </button>
               )}
             </div>
-            <button onClick={handleBookmark} className={`transition-all active:scale-95 ${isBookmarked ? 'text-[#006c55]' : 'text-slate-400 hover:text-[#006c55]'}`}>
-              <Bookmark size={16} strokeWidth={2.5} fill={isBookmarked ? "currentColor" : "none"} />
-            </button>
+          )}
+
+          <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-white/[0.06]">
+            <div className="inline-flex items-center gap-3 px-3 py-1 rounded-full bg-slate-50/95 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.07]">
+              <motion.button
+                whileHover={{ scale: 1.1 }}
+                whileTap={{ scale: 0.86 }}
+                onClick={handleLike}
+                className={`flex items-center gap-1.5 transition-colors ${isLiked ? 'text-rose-500' : 'text-slate-500 dark:text-slate-400 hover:text-rose-500'}`}
+              >
+                <motion.span
+                  key={isLiked ? 'liked' : 'unliked'}
+                  initial={isLiked ? { scale: 0.72 } : false}
+                  animate={{ scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 18 }}
+                  className="inline-flex"
+                >
+                  <Heart size={14} strokeWidth={2.2} fill={isLiked ? "currentColor" : "none"} />
+                </motion.span>
+                <span className="text-[11px] font-semibold tabular-nums">{likeCount}</span>
+              </motion.button>
+
+              {!(isRepost && post.author.id === user?.uid) && (
+                <>
+                  <span className="w-px h-3 bg-slate-200/90 dark:bg-white/10" />
+                  <motion.button
+                    whileHover={{ scale: 1.1 }}
+                    whileTap={{ scale: 0.86 }}
+                    onClick={handleRepost}
+                    disabled={isReposting || post.repostedBy?.some(u => u.uid === user?.uid)}
+                    className={`flex items-center gap-1.5 transition-colors ${post.repostedBy?.some(u => u.uid === user?.uid)
+                      ? 'text-[#006c55] dark:text-emerald-400 cursor-default'
+                      : isReposting
+                        ? 'opacity-50'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400'
+                      }`}
+                  >
+                    <Repeat2 size={14} strokeWidth={2.2} className={isReposting ? 'animate-spin' : ''} />
+                    {!post.originalPostId && <span className="text-[11px] font-semibold tabular-nums">{shareCount}</span>}
+                  </motion.button>
+                </>
+              )}
+            </div>
+
+            <motion.button
+              whileHover={{ scale: 1.08 }}
+              whileTap={{ scale: 0.86 }}
+              onClick={handleBookmark}
+              className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors ${isBookmarked
+                ? 'bg-[#006c55]/10 border-[#006c55]/25 text-[#006c55] dark:text-emerald-400'
+                : 'bg-slate-50/90 dark:bg-white/[0.04] border-slate-200/60 dark:border-white/[0.07] text-slate-400 hover:text-slate-800 dark:hover:text-white hover:border-slate-300'
+                }`}
+              title={isBookmarked ? 'Remover dos salvos' : 'Salvar publicação'}
+            >
+              <motion.span
+                key={isBookmarked ? 'saved' : 'unsaved'}
+                initial={isBookmarked ? { scale: 0.72 } : false}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', stiffness: 460, damping: 18 }}
+                className="inline-flex"
+              >
+                <Bookmark size={14} strokeWidth={2.2} fill={isBookmarked ? "currentColor" : "none"} />
+              </motion.span>
+            </motion.button>
           </div>
         </div>
-      </div >
+
+        {/* Painel de Configurações Rápidas ao Arrastar para a Esquerda */}
+        <AnimatePresence>
+          {isQuickDrawerOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 z-40 bg-slate-950/35 backdrop-blur-[3px] flex justify-end"
+              onClick={() => setIsQuickDrawerOpen(false)}
+            >
+              <motion.div
+                initial={{ x: '100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '100%' }}
+                transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-[78%] h-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border-l border-slate-200/80 dark:border-white/15 p-3.5 flex flex-col justify-between shadow-2xl"
+              >
+                <div>
+                  <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-100 dark:border-white/10">
+                    <div className="flex items-center gap-1.5">
+                      <SlidersHorizontal size={13} className="text-[#006c55] dark:text-emerald-400" />
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-800 dark:text-white">Opções do Post</span>
+                    </div>
+                    <button
+                      onClick={() => setIsQuickDrawerOpen(false)}
+                      className="w-7 h-7 rounded-full bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-200 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-white/20 transition-colors"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <button onClick={() => handleAction('bookmark')} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.05] hover:bg-[#006c55]/10 dark:hover:bg-emerald-500/15 text-[12px] font-medium text-slate-800 dark:text-slate-100 transition-colors">
+                      <Bookmark size={14} className={isBookmarked ? 'text-[#006c55] dark:text-emerald-400' : 'text-slate-400'} fill={isBookmarked ? 'currentColor' : 'none'} />
+                      {isBookmarked ? 'Remover dos salvos' : 'Salvar publicação'}
+                    </button>
+                    <button onClick={() => handleAction('copy')} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.05] hover:bg-slate-100 dark:hover:bg-white/10 text-[12px] font-medium text-slate-800 dark:text-slate-100 transition-colors">
+                      <Copy size={14} className="text-slate-500 dark:text-slate-400" />
+                      Copiar link
+                    </button>
+                    <button onClick={() => handleAction('share')} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.05] hover:bg-slate-100 dark:hover:bg-white/10 text-[12px] font-medium text-slate-800 dark:text-slate-100 transition-colors">
+                      <Share2 size={14} className="text-slate-500 dark:text-slate-400" />
+                      Compartilhar
+                    </button>
+                    <button onClick={() => handleAction('profile')} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.05] hover:bg-slate-100 dark:hover:bg-white/10 text-[12px] font-medium text-slate-800 dark:text-slate-100 transition-colors">
+                      <User size={14} className="text-slate-500 dark:text-slate-400" />
+                      Ver perfil do autor
+                    </button>
+                    {!(isRepost && post.author.id === user?.uid) && !post.repostedBy?.some(u => u.uid === user?.uid) && (
+                      <button onClick={() => handleAction('repost')} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.05] hover:bg-[#006c55]/10 dark:hover:bg-emerald-500/15 text-[12px] font-medium text-slate-800 dark:text-slate-100 transition-colors">
+                        <Repeat2 size={14} className="text-[#006c55] dark:text-emerald-400" />
+                        Repostar agora
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-2.5 border-t border-slate-100 dark:border-white/10 space-y-1.5">
+                  {user?.uid === displayAuthor.id && !isRepost ? (
+                    <>
+                      <button onClick={() => handleEdit()} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-100/80 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/10 text-[12px] font-medium text-slate-800 dark:text-white transition-colors">
+                        <Edit3 size={14} /> Editar publicação
+                      </button>
+                      <button onClick={handleDelete} disabled={isDeleting} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/25 text-[12px] font-semibold text-rose-600 dark:text-rose-400 transition-colors">
+                        <Trash2 size={14} /> {isDeleting ? 'Excluindo...' : 'Excluir publicação'}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button onClick={() => handleAction('hide')} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-100/80 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/10 text-[12px] font-medium text-slate-700 dark:text-slate-200 transition-colors">
+                        <EyeOff size={14} /> Ocultar do feed
+                      </button>
+                      <button onClick={() => handleAction('report')} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/25 text-[12px] font-semibold text-rose-600 dark:text-rose-400 transition-colors">
+                        <AlertTriangle size={14} /> Denunciar
+                      </button>
+                    </>
+                  )}
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
       {modalData && <ImageModal images={modalData.images} initialIndex={modalData.index} onClose={() => setModalData(null)} />
       }
 
