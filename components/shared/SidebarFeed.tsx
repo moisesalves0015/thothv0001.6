@@ -4,6 +4,7 @@ import { SidebarConfig } from '../../types';
 import PostCard from './PostCard';
 import NewPost from './NewPost';
 import KineticCard from './KineticCard';
+import { useMobileExpandFocus } from '../../hooks/useMobileExpandFocus';
 import { useFeed } from '../../hooks/useFeed';
 import { PostService } from '../../modules/post/post.service';
 import { db } from '../../firebase';
@@ -94,7 +95,7 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
       if (scrollContainerRef.current) {
         // Peek right (increased distance to 240px to show 2nd card)
         scrollContainerRef.current.scrollTo({ left: 240, behavior: 'smooth' });
-        
+
         // Return after a longer pause
         setTimeout(() => {
           if (scrollContainerRef.current) {
@@ -145,18 +146,18 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
         setActiveImageViewer((prev) =>
           prev
             ? {
-                ...prev,
-                index: prev.index === 0 ? prev.images.length - 1 : prev.index - 1,
-              }
+              ...prev,
+              index: prev.index === 0 ? prev.images.length - 1 : prev.index - 1,
+            }
             : null
         );
       } else if (e.key === 'ArrowRight' && activeImageViewer.images.length > 1) {
         setActiveImageViewer((prev) =>
           prev
             ? {
-                ...prev,
-                index: prev.index === prev.images.length - 1 ? 0 : prev.index + 1,
-              }
+              ...prev,
+              index: prev.index === prev.images.length - 1 ? 0 : prev.index + 1,
+            }
             : null
         );
       }
@@ -208,14 +209,22 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
     return filter ? filter.label : 'Todos';
   };
 
+  const { containerRef, mobileExpandedStyle } = useMobileExpandFocus<HTMLDivElement>(!!activeImageViewer, {
+    expandedHeight: 'min(82dvh, 680px)',
+  });
+
   return (
-    <div className="relative h-full min-h-[550px] flex flex-col liquid-glass rounded-[24px] px-0 pt-3 pb-0 overflow-hidden shadow-2xl group/feed">
+    <div
+      ref={containerRef}
+      style={mobileExpandedStyle}
+      className="relative h-full min-h-[600px] lg:min-h-[550px] flex flex-col liquid-glass rounded-[24px] px-0 pt-3 pb-0 overflow-hidden shadow-2xl border border-white/40 dark:border-white/10 group/feed transition-[height] duration-300 ease-out"
+    >
       {/* Header Section */}
       <div className="flex flex-col flex-shrink-0 z-10 pb-2 px-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-col">
-            <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight leading-none">{title}</h2>
-            <span className="text-[10px] uppercase tracking-[0.2em] font-black text-[#006c55] dark:text-emerald-400 mt-0.5">
+            <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">{title}</h2>
+            <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1">
               atualizações da rede
             </span>
           </div>
@@ -225,10 +234,10 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
             <button
               onClick={handleRefresh}
               disabled={refreshing}
-              className="w-8 h-8 rounded-full bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-slate-200/80 dark:border-white/15 shadow-sm active:scale-95 flex items-center justify-center"
+              className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-slate-200/70 dark:border-white/10 shadow-sm active:scale-95 flex items-center justify-center"
               title="Atualizar feed"
             >
-              <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
+              <RefreshCw size={15} strokeWidth={1.75} className={refreshing ? 'animate-spin' : ''} />
             </button>
 
             {/* Botão de Filtro */}
@@ -236,19 +245,19 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
               <button
                 onClick={() => setIsFilterOpen(!isFilterOpen)}
                 className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${isFilterOpen ?
-                  'bg-[#006c55] text-white shadow-lg shadow-[#006c55]/25' :
-                  'bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 border border-slate-200/80 dark:border-white/15 shadow-sm'
+                  'bg-[#006c55] text-white shadow-md shadow-[#006c55]/20' :
+                  'bg-white/75 dark:bg-slate-800/75 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 border border-slate-200/70 dark:border-white/10 shadow-sm'
                   } active:scale-95`}
                 title="Filtrar feed"
               >
-                <Filter size={16} />
+                <Filter size={15} strokeWidth={1.75} />
               </button>
 
               {/* Dropdown de Filtros */}
               {isFilterOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-52 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-white/15 rounded-2xl shadow-2xl z-50 py-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
+                <div className="absolute right-0 top-full mt-1.5 w-52 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/70 dark:border-white/10 rounded-2xl shadow-2xl z-50 py-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
                   <div className="px-3 py-1.5 border-b border-slate-100 dark:border-white/10">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Tipo de Conteúdo</span>
+                    <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Tipo de Conteúdo</span>
                   </div>
                   {filters.map((filter) => {
                     const Icon = filter.icon;
@@ -269,12 +278,12 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
                       >
                         <div className="flex items-center gap-2.5">
                           <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${isActive ? 'bg-white/90 dark:bg-slate-800' : 'bg-slate-100 dark:bg-white/[0.06]'}`}>
-                            <Icon size={13} className={isActive ? filter.color : 'text-slate-500 dark:text-slate-400'} />
+                            <Icon size={13} strokeWidth={1.75} className={isActive ? filter.color : 'text-slate-500 dark:text-slate-400'} />
                           </div>
                           <span className="text-[12px] font-medium">{filter.label}</span>
                         </div>
                         {count > 0 && (
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isActive ?
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full tabular-nums ${isActive ?
                             'bg-[#006c55] text-white' :
                             'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300'
                             }`}>
@@ -291,27 +300,27 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
             {/* Botão Nova Publicação */}
             <button
               onClick={() => setPostModalOpen(true)}
-              className="w-8 h-8 rounded-full bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-slate-200/80 dark:border-white/15 shadow-sm active:scale-95 flex items-center justify-center"
+              className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-slate-200/70 dark:border-white/10 shadow-sm active:scale-95 flex items-center justify-center"
               title="Nova Publicação"
             >
-              <Plus size={16} strokeWidth={3} />
+              <Plus size={16} strokeWidth={1.75} />
             </button>
 
             {/* Controles de Scroll */}
             <div className="hidden md:flex gap-1.5">
               <button
                 onClick={() => handleScroll('left')}
-                className="w-8 h-8 rounded-full bg-white/80 dark:bg-slate-800/80 text-[#006c55] dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 flex items-center justify-center transition-all border border-slate-200/80 dark:border-white/15 shadow-sm active:scale-95"
+                className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 text-[#006c55] dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 flex items-center justify-center transition-all border border-slate-200/70 dark:border-white/10 shadow-sm active:scale-95"
                 aria-label="Rolar para esquerda"
               >
-                <ChevronLeft size={16} />
+                <ChevronLeft size={15} strokeWidth={1.75} />
               </button>
               <button
                 onClick={() => handleScroll('right')}
-                className="w-8 h-8 rounded-full bg-white/80 dark:bg-slate-800/80 text-[#006c55] dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 flex items-center justify-center transition-all border border-slate-200/80 dark:border-white/15 shadow-sm active:scale-95"
+                className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 text-[#006c55] dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 flex items-center justify-center transition-all border border-slate-200/70 dark:border-white/10 shadow-sm active:scale-95"
                 aria-label="Rolar para direita"
               >
-                <ChevronRight size={16} />
+                <ChevronRight size={15} strokeWidth={1.75} />
               </button>
             </div>
           </div>
@@ -489,11 +498,10 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
                   exit={{ opacity: 0, scale: 0.96 }}
                   transition={{ duration: 0.22 }}
                   onClick={() => setIsImageZoomed((z) => !z)}
-                  className={`cursor-zoom-in transition-all duration-300 shadow-2xl ${
-                    isImageZoomed
+                  className={`cursor-zoom-in transition-all duration-300 shadow-2xl ${isImageZoomed
                       ? 'w-full h-full object-cover rounded-2xl cursor-zoom-out'
                       : 'max-w-full max-h-full w-auto h-auto object-contain rounded-xl'
-                  }`}
+                    }`}
                 />
               </AnimatePresence>
 
@@ -505,9 +513,9 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
                       setActiveImageViewer((prev) =>
                         prev
                           ? {
-                              ...prev,
-                              index: prev.index === 0 ? prev.images.length - 1 : prev.index - 1,
-                            }
+                            ...prev,
+                            index: prev.index === 0 ? prev.images.length - 1 : prev.index - 1,
+                          }
                           : null
                       );
                     }}
@@ -522,9 +530,9 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
                       setActiveImageViewer((prev) =>
                         prev
                           ? {
-                              ...prev,
-                              index: prev.index === prev.images.length - 1 ? 0 : prev.index + 1,
-                            }
+                            ...prev,
+                            index: prev.index === prev.images.length - 1 ? 0 : prev.index + 1,
+                          }
                           : null
                       );
                     }}
@@ -559,11 +567,10 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
                         onClick={() =>
                           setActiveImageViewer((prev) => (prev ? { ...prev, index: i } : null))
                         }
-                        className={`w-8 h-8 rounded-lg overflow-hidden border-2 transition-all ${
-                          i === activeImageViewer.index
+                        className={`w-8 h-8 rounded-lg overflow-hidden border-2 transition-all ${i === activeImageViewer.index
                             ? 'border-emerald-400 scale-105 shadow-md'
                             : 'border-white/20 opacity-60 hover:opacity-100'
-                        }`}
+                          }`}
                       >
                         <img src={img} alt="" className="w-full h-full object-cover" />
                       </button>

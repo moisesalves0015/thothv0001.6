@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useAuth } from '../../../contexts/AuthContext';
 import { PrintService } from '../../../modules/print/print.service';
@@ -33,6 +34,7 @@ import { PrinterService, PrinterStation } from '../../../modules/print/printer.s
 import { generatePrintReceiptPdf } from '../../../modules/print/print-receipt.pdf';
 import KineticCard from '../../../components/shared/KineticCard';
 import SwipeableCard from '../../../components/shared/SwipeableCard';
+import { useMobileExpandFocus } from '../../../hooks/useMobileExpandFocus';
 import * as pdfjsLib from 'pdfjs-dist';
 import { PDFDocument } from 'pdf-lib';
 
@@ -387,14 +389,23 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
       return b.timestamp - a.timestamp;
     });
 
+  const isOverlayOpen = isNewModalOpen || !!selectedRequest || !!chatRequest;
+  const { containerRef, mobileExpandedStyle } = useMobileExpandFocus<HTMLDivElement>(isOverlayOpen, {
+    expandedHeight: 'min(78dvh, 610px)',
+  });
+
   return (
-    <div className={`w-full lg:w-[315px] liquid-glass rounded-[24px] flex flex-col shadow-lg relative overflow-hidden border border-white/40 dark:border-white/10 group ${className || 'h-auto lg:h-[345px]'}`}>
+    <div
+      ref={containerRef}
+      style={mobileExpandedStyle}
+      className={`w-full lg:w-[315px] liquid-glass rounded-[24px] flex flex-col shadow-lg relative overflow-hidden border border-white/40 dark:border-white/10 group transition-[height] duration-300 ease-out ${className || 'h-auto lg:h-[345px]'}`}
+    >
       {/* Header Padronizado */}
       <div className="flex flex-col px-3 pt-3 pb-1.5 flex-shrink-0 z-10">
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-col">
-            <h3 className="text-lg font-black text-slate-900 dark:text-white tracking-tight leading-none">Impressões</h3>
-            <span className="text-[10px] uppercase tracking-[0.2em] font-black text-[#006c55] dark:text-emerald-400 mt-0.5">
+            <h3 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">Impressões</h3>
+            <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1">
               gestão de arquivos
             </span>
           </div>
@@ -402,29 +413,29 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setIsNewModalOpen(true)}
-              className="w-8 h-8 rounded-full bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-slate-200/80 dark:border-white/15 shadow-sm active:scale-95 flex items-center justify-center"
+              className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-slate-200/70 dark:border-white/10 shadow-sm active:scale-95 flex items-center justify-center"
               title="Nova Impressão"
             >
-              <Plus size={16} strokeWidth={3} />
+              <Plus size={16} strokeWidth={1.75} />
             </button>
           </div>
         </div>
 
         {/* Tabs Control - Atualizado para Ícones */}
-        <div className="flex items-center gap-4 mt-1.5 pb-0.5 border-b border-slate-200/70 dark:border-white/10">
+        <div className="flex items-center gap-4 mt-1.5 pb-0.5 border-b border-slate-200/60 dark:border-white/10">
           <button
             onClick={() => setViewTab('active')}
-            className={`flex items-center gap-1 pb-1 transition-all ${viewTab === 'active' ? 'text-[#006c55] dark:text-emerald-400 border-b-2 border-[#006c55] dark:border-emerald-400' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`}
+            className={`flex items-center gap-1 pb-1 transition-all ${viewTab === 'active' ? 'text-[#006c55] dark:text-emerald-400 border-b border-[#006c55] dark:border-emerald-400' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`}
           >
-            <Inbox size={13} />
-            <span className="text-[11px] font-bold tracking-wider tabular-nums">({requests.filter(r => !r.archived).length})</span>
+            <Inbox size={13} strokeWidth={1.75} />
+            <span className="text-[11px] font-medium tracking-wider tabular-nums">({requests.filter(r => !r.archived).length})</span>
           </button>
           <button
             onClick={() => setViewTab('archived')}
-            className={`flex items-center gap-1 pb-1 transition-all ${viewTab === 'archived' ? 'text-[#006c55] dark:text-emerald-400 border-b-2 border-[#006c55] dark:border-emerald-400' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`}
+            className={`flex items-center gap-1 pb-1 transition-all ${viewTab === 'archived' ? 'text-[#006c55] dark:text-emerald-400 border-b border-[#006c55] dark:border-emerald-400' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`}
           >
-            <Archive size={13} />
-            <span className="text-[11px] font-bold tracking-wider tabular-nums">({requests.filter(r => r.archived).length})</span>
+            <Archive size={13} strokeWidth={1.75} />
+            <span className="text-[11px] font-medium tracking-wider tabular-nums">({requests.filter(r => r.archived).length})</span>
           </button>
         </div>
       </div>
@@ -606,32 +617,56 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
       </div>
 
       {/* Modais de Impressão */}
-      {
-        isNewModalOpen && (
-          <div className="absolute inset-0 z-[60] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-3.5 flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-300">
-            <div className="flex items-center justify-between mb-2.5">
-              <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                <Printer size={15} className="text-[#006c55]" />
-                {newModalStep === 'config' ? 'Configurações' : 'Pagamento'}
-              </h4>
+      <AnimatePresence>
+        {isNewModalOpen && (
+          <motion.div
+            key="print-new-modal"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+            className="absolute inset-0 z-[60] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl p-3.5 flex flex-col"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200/70 dark:border-white/10">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/70 dark:border-emerald-400/25 text-[#006c55] dark:text-emerald-400 flex items-center justify-center flex-shrink-0">
+                  <Printer size={13} />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <h4 className="text-[14.5px] font-bold text-slate-900 dark:text-white tracking-[-0.015em] leading-tight truncate">
+                    {newModalStep === 'config' ? 'Nova Impressão' : 'Pagamento'}
+                  </h4>
+                  <span className="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-[#006c55] dark:text-emerald-400">
+                    {newPaymentMethod === 'paid' && !isAdmin
+                      ? (newModalStep === 'config' ? 'etapa 1 de 2' : 'etapa 2 de 2')
+                      : 'configurar pedido'}
+                  </span>
+                </div>
+              </div>
+
               <button
+                type="button"
                 onClick={() => {
                   if (newModalStep === 'payment') setNewModalStep('config');
                   else setIsNewModalOpen(false);
                 }}
-                className="text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                className="w-7 h-7 rounded-full bg-slate-100/90 dark:bg-white/10 text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/15 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-all active:scale-95 flex-shrink-0"
+                title={newModalStep === 'payment' ? 'Voltar para configurações' : 'Fechar'}
               >
-                {newModalStep === 'payment' ? <RotateCcw size={16} /> : <X size={18} />}
+                {newModalStep === 'payment' ? <RotateCcw size={13} /> : <X size={15} />}
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto no-scrollbar space-y-2.5">
+            <div className="flex-1 overflow-y-auto no-scrollbar space-y-2.5 pb-1">
               {newModalStep === 'config' ? (
                 <>
                   {/* Seletor de Arquivo */}
                   <div className="space-y-1">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Documento</label>
-                    <div className="relative group">
+                    <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 ml-0.5">
+                      Documento
+                    </label>
+                    <div className="relative">
                       <input
                         type="file"
                         onChange={(e) => setNewFile(e.target.files?.[0] || null)}
@@ -641,28 +676,44 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
                       />
                       <label
                         htmlFor="print-upload"
-                        className="w-full h-11 bg-white dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-600 rounded-xl flex items-center justify-center gap-2 cursor-pointer hover:border-[#006c55] hover:bg-emerald-50/30 dark:hover:bg-emerald-900/30 transition-all group"
+                        className={`w-full h-11 px-3 rounded-xl border border-dashed flex items-center justify-between gap-2 cursor-pointer transition-all group/drop ${
+                          newFile
+                            ? 'bg-emerald-50/60 dark:bg-emerald-500/10 border-[#006c55]/50 dark:border-emerald-400/40'
+                            : 'bg-slate-50/90 dark:bg-slate-800/60 border-slate-300 dark:border-white/15 hover:border-[#006c55] dark:hover:border-emerald-400 hover:bg-emerald-50/30 dark:hover:bg-emerald-500/10'
+                        }`}
                       >
                         {newFile ? (
-                          <div className="flex items-center gap-2">
-                            <FileText size={15} className="text-[#006c55]" />
-                            <span className="text-xs font-bold text-slate-700 truncate max-w-[150px]">{newFile.name}</span>
-                          </div>
-                        ) : (
                           <>
-                            <Upload size={15} className="text-slate-400 group-hover:text-[#006c55]" />
-                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 group-hover:text-[#006c55]">Selecionar PDF</span>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <FileText size={15} className="text-[#006c55] dark:text-emerald-400 flex-shrink-0" />
+                              <span className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                {newFile.name}
+                              </span>
+                            </div>
+                            <span className="text-[10px] font-semibold text-[#006c55] dark:text-emerald-300 bg-white/90 dark:bg-slate-900/70 border border-emerald-200/70 dark:border-emerald-400/25 px-1.5 py-0.5 rounded-full flex-shrink-0 tabular-nums">
+                              {isDetectingPages ? '...' : `${totalDetectedPages || 1}p`}
+                            </span>
                           </>
+                        ) : (
+                          <div className="w-full flex items-center justify-center gap-2">
+                            <Upload size={14} className="text-slate-400 dark:text-slate-400 group-hover/drop:text-[#006c55] dark:group-hover/drop:text-emerald-400 transition-colors" />
+                            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 group-hover/drop:text-[#006c55] dark:group-hover/drop:text-emerald-400 transition-colors">
+                              Selecionar PDF ou DOCX
+                            </span>
+                          </div>
                         )}
                       </label>
                     </div>
                   </div>
 
+                  {/* Gráfica & Páginas */}
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Gráfica Parceira</label>
+                      <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 ml-0.5">
+                        Gráfica
+                      </label>
                       <select
-                        className="w-full h-9 px-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold dark:text-slate-200 outline-none"
+                        className="w-full h-9 px-2.5 bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 rounded-xl text-[12px] font-semibold text-slate-800 dark:text-slate-100 outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-[#006c55] dark:focus:border-emerald-400 transition-all"
                         value={selectedStationId}
                         onChange={(e) => setSelectedStationId(e.target.value)}
                       >
@@ -675,103 +726,147 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
                       </select>
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Páginas</label>
+                      <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 ml-0.5">
+                        Páginas
+                      </label>
                       <input
                         type="text"
-                        placeholder="Ex: 1-5, 7"
-                        className="w-full h-9 px-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold dark:text-slate-200 outline-none"
+                        placeholder="Todas ou 1-5"
+                        className="w-full h-9 px-2.5 bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 rounded-xl text-[12px] font-semibold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-[#006c55] dark:focus:border-emerald-400 transition-all"
                         value={newPages}
                         onChange={(e) => setNewPages(e.target.value)}
                       />
                     </div>
                   </div>
 
+                  {/* Pagamento & Prioridade */}
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Pagamento</label>
+                      <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 ml-0.5">
+                        Pagamento
+                      </label>
                       <select
-                        className="w-full h-9 px-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold dark:text-slate-200 outline-none"
+                        className="w-full h-9 px-2.5 bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 rounded-xl text-[12px] font-semibold text-slate-800 dark:text-slate-100 outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-[#006c55] dark:focus:border-emerald-400 transition-all"
                         value={newPaymentMethod}
                         onChange={(e) => setNewPaymentMethod(e.target.value as any)}
                       >
                         <option value="paid">Pagar Agora</option>
-                        <option value="on_pickup">Pagar na Retirada</option>
+                        <option value="on_pickup">Na Retirada</option>
                       </select>
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Prioridade</label>
+                      <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 ml-0.5">
+                        Prioridade
+                      </label>
                       <select
-                        className="w-full h-9 px-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold dark:text-slate-200 outline-none"
+                        className="w-full h-9 px-2.5 bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 rounded-xl text-[12px] font-semibold text-slate-800 dark:text-slate-100 outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-[#006c55] dark:focus:border-emerald-400 transition-all"
                         value={newPriority}
                         onChange={(e) => setNewPriority(e.target.value as any)}
                       >
                         <option value="normal">Normal</option>
-                        <option value="urgent">Urgente (+R$ 2.00)</option>
+                        <option value="urgent">Urgente (+R$ 2)</option>
                       </select>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-white/5">
-                    <div className="flex flex-col">
-                      <span className="text-[10px] font-black text-slate-900 dark:text-white uppercase">Acabamento</span>
-                      <span className="text-[9px] text-slate-400 dark:text-slate-500">{newIsColor ? 'Colorido' : 'P&B'} • {newIsDuplex ? 'Frente/Verso' : 'Simples'}</span>
-                    </div>
-                    <div className="flex gap-1.5">
+                  {/* Acabamento: pills explícitas */}
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 ml-0.5">
+                      Acabamento
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
+                        type="button"
                         onClick={() => setNewIsColor(!newIsColor)}
-                        className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${newIsColor ? 'bg-blue-600 text-white' : 'bg-white dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700'}`}
+                        className={`h-8 px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+                          newIsColor
+                            ? 'bg-blue-50 dark:bg-blue-500/20 border-blue-500/60 dark:border-blue-400/50 text-blue-700 dark:text-blue-300'
+                            : 'bg-slate-50/90 dark:bg-slate-800/70 border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                        }`}
                       >
-                        <Settings2 size={14} />
+                        <Settings2 size={12} />
+                        <span>{newIsColor ? 'Colorido' : 'Preto e Branco'}</span>
                       </button>
+
                       <button
+                        type="button"
                         onClick={() => setNewIsDuplex(!newIsDuplex)}
-                        className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${newIsDuplex ? 'bg-[#006c55] text-white' : 'bg-white dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700'}`}
+                        className={`h-8 px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+                          newIsDuplex
+                            ? 'bg-emerald-50 dark:bg-emerald-500/20 border-[#006c55]/60 dark:border-emerald-400/50 text-[#006c55] dark:text-emerald-300'
+                            : 'bg-slate-50/90 dark:bg-slate-800/70 border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                        }`}
                       >
-                        <RotateCcw size={14} className="rotate-90" />
+                        <RotateCcw size={12} className="rotate-90" />
+                        <span>{newIsDuplex ? 'Frente/Verso -5%' : 'Apenas Frente'}</span>
                       </button>
                     </div>
                   </div>
                 </>
               ) : (
-                <div className="space-y-2.5 animate-in slide-in-from-right-4 duration-300">
+                <div className="space-y-2.5">
                   <div className="space-y-1">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Método de Pagamento</label>
-                    <div className="grid grid-cols-2 gap-2 h-10">
+                    <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 ml-0.5">
+                      Método de Pagamento
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
+                        type="button"
                         onClick={() => setPaymentSubMethod('pix')}
-                        className={`flex-1 rounded-xl text-[10px] font-black uppercase transition-all flex items-center justify-center gap-1.5 ${paymentSubMethod === 'pix' ? 'bg-[#006c55] text-white shadow-lg shadow-[#006c55]/20' : 'bg-white dark:bg-slate-800 text-slate-400 border border-slate-200 dark:border-slate-700'}`}
+                        className={`h-9 rounded-xl text-[11.5px] font-semibold transition-all flex items-center justify-center gap-1.5 border active:scale-95 ${
+                          paymentSubMethod === 'pix'
+                            ? 'bg-[#006c55] dark:bg-emerald-500 border-[#006c55] dark:border-emerald-500 text-white dark:text-slate-950 shadow-sm'
+                            : 'bg-slate-50/90 dark:bg-slate-800/70 border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                        }`}
                       >
-                        <QrCode size={15} /> Pix
+                        <QrCode size={14} /> Pix
                       </button>
                       <button
+                        type="button"
                         onClick={() => setPaymentSubMethod('card')}
-                        className={`flex-1 rounded-xl text-[10px] font-black uppercase transition-all flex items-center justify-center gap-1.5 ${paymentSubMethod === 'card' ? 'bg-[#006c55] text-white shadow-lg shadow-[#006c55]/20' : 'bg-white dark:bg-slate-800 text-slate-400 border border-slate-200 dark:border-slate-700'}`}
+                        className={`h-9 rounded-xl text-[11.5px] font-semibold transition-all flex items-center justify-center gap-1.5 border active:scale-95 ${
+                          paymentSubMethod === 'card'
+                            ? 'bg-[#006c55] dark:bg-emerald-500 border-[#006c55] dark:border-emerald-500 text-white dark:text-slate-950 shadow-sm'
+                            : 'bg-slate-50/90 dark:bg-slate-800/70 border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                        }`}
                       >
-                        <FileText size={15} /> Cartão
+                        <FileText size={14} /> Cartão
                       </button>
                     </div>
                   </div>
 
                   {paymentSubMethod === 'pix' && (
-                    <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-100 dark:border-white/5 flex flex-col items-center">
-                      <div className="w-32 h-32 bg-white p-1.5 rounded-xl mb-2">
-                        <QrCode size={116} className="text-slate-900" />
+                    <div className="p-3 bg-slate-50/90 dark:bg-slate-800/60 rounded-2xl border border-slate-200/70 dark:border-white/10 flex flex-col items-center">
+                      <div className="w-28 h-28 bg-white p-1.5 rounded-xl border border-slate-200/70 shadow-sm mb-2 flex items-center justify-center">
+                        <QrCode size={102} className="text-slate-900" />
                       </div>
-                      <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1.5">Escaneie ou copie o código</p>
-                      <div className="w-full bg-slate-100 dark:bg-slate-800 p-1.5 rounded-lg text-center truncate text-[9px] font-mono text-slate-500">
-                        00020126580014br.gov.bcb.pix013689f0a2d4-1234-5678-90ab-cdef12345678
-                      </div>
+                      <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+                        Escaneie ou copie o código Pix
+                      </p>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText('00020126580014br.gov.bcb.pix013689f0a2d4-1234-5678-90ab-cdef12345678');
+                          toast.success('Código Pix copiado!');
+                        }}
+                        className="w-full bg-white dark:bg-slate-900/70 border border-slate-200/80 dark:border-white/10 px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[10px] font-mono text-slate-600 dark:text-slate-300 hover:border-[#006c55] dark:hover:border-emerald-400 transition-colors"
+                      >
+                        <span className="truncate">00020126580014br.gov.bcb.pix013689f0a2d4...</span>
+                        <Copy size={12} className="text-[#006c55] dark:text-emerald-400 flex-shrink-0" />
+                      </button>
                     </div>
                   )}
 
                   {paymentSubMethod === 'card' && (
-                    <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-100 dark:border-white/5">
-                      <p className="text-[10px] font-bold text-slate-500 text-center uppercase tracking-widest">Integração com Stripe (Futuro)</p>
+                    <div className="p-3 bg-slate-50/90 dark:bg-slate-800/60 rounded-2xl border border-slate-200/70 dark:border-white/10">
+                      <p className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 text-center">
+                        Integração com cartão em breve
+                      </p>
                       <div className="mt-2.5 space-y-2 opacity-50 pointer-events-none">
-                        <div className="h-9 bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700" />
+                        <div className="h-8 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-white/10" />
                         <div className="grid grid-cols-2 gap-2">
-                          <div className="h-9 bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700" />
-                          <div className="h-9 bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700" />
+                          <div className="h-8 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-white/10" />
+                          <div className="h-8 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-white/10" />
                         </div>
                       </div>
                     </div>
@@ -779,30 +874,35 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
                 </div>
               )}
 
-              <div className="p-2.5 bg-[#006c55]/5 dark:bg-[#006c55]/10 border border-[#006c55]/10 dark:border-[#006c55]/20 rounded-xl">
+              {/* Resumo de Custos estilo recibo */}
+              <div className="p-2.5 bg-slate-50/90 dark:bg-slate-800/50 border border-dashed border-slate-300/80 dark:border-white/15 rounded-xl">
                 <div className="flex items-center gap-1.5 mb-1.5">
                   <Calculator size={12} className="text-[#006c55] dark:text-emerald-400" />
-                  <span className="text-[10px] font-black uppercase text-[#006c55] dark:text-emerald-400">Detalhamento de Custos</span>
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#006c55] dark:text-emerald-400">
+                    Resumo de Custos
+                  </span>
                 </div>
-                <div className="space-y-1">
-                  <div className="flex justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                <div className="space-y-1 tabular-nums">
+                  <div className="flex justify-between text-[11px] font-medium text-slate-600 dark:text-slate-300">
                     <span>Subtotal ({isDetectingPages ? 'Calculando...' : `${currentPricing.pageCount} pág.`})</span>
-                    <span>{isDetectingPages ? '--' : `R$ ${currentPricing.subtotal.toFixed(2)}`}</span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                      {isDetectingPages ? '--' : `R$ ${currentPricing.subtotal.toFixed(2)}`}
+                    </span>
                   </div>
                   {currentPricing.discount > 0 && (
-                    <div className="flex justify-between text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                    <div className="flex justify-between text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                       <span>Desconto Frente/Verso (5%)</span>
                       <span>- R$ {currentPricing.discount.toFixed(2)}</span>
                     </div>
                   )}
                   {currentPricing.surcharge > 0 && (
-                    <div className="flex justify-between text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                    <div className="flex justify-between text-[11px] font-semibold text-amber-600 dark:text-amber-400">
                       <span>Taxa Prioridade Urgente</span>
                       <span>+ R$ {currentPricing.surcharge.toFixed(2)}</span>
                     </div>
                   )}
                   {isAdmin && (
-                    <div className="pt-1 mt-1 border-t border-[#006c55]/20 flex justify-between text-[10px] font-black text-[#006c55] dark:text-emerald-400">
+                    <div className="pt-1 mt-1 border-t border-slate-200/80 dark:border-white/10 flex justify-between text-[11px] font-semibold text-[#006c55] dark:text-emerald-400">
                       <span>Isenção Administrativa</span>
                       <span>100% OFF</span>
                     </div>
@@ -811,84 +911,160 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
               </div>
             </div>
 
-            <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-white/10 flex items-center justify-between gap-3">
+            {/* Footer Total & CTA */}
+            <div className="mt-2 pt-2.5 border-t border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-3">
               <div className="flex flex-col">
-                <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-tighter">Total Estimado</span>
-                <span className="text-sm font-black text-slate-900 dark:text-white">R$ {currentPricing.total.toFixed(2)}</span>
+                <span className="text-[9.5px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-[0.12em]">
+                  Total
+                </span>
+                <span className="text-[15px] font-bold text-slate-900 dark:text-white tabular-nums leading-tight">
+                  R$ {currentPricing.total.toFixed(2)}
+                </span>
               </div>
 
               {newModalStep === 'config' && newPaymentMethod === 'paid' && !isAdmin ? (
                 <button
+                  type="button"
                   onClick={() => setNewModalStep('payment')}
                   disabled={!newFile || !selectedStation}
-                  className="flex-1 h-10 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 rounded-xl text-[11px] font-black uppercase tracking-[0.2em] hover:bg-black dark:hover:bg-white transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2"
+                  className="flex-1 h-9 bg-[#006c55] hover:bg-[#005a46] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 rounded-xl text-[12px] font-semibold shadow-md shadow-[#006c55]/20 dark:shadow-emerald-500/20 transition-all active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                 >
-                  Pagar Agora
+                  Continuar para Pix
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={handleAddRequest}
                   disabled={!newFile || !selectedStation || isUploading}
-                  className="flex-1 h-10 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 rounded-xl text-[11px] font-black uppercase tracking-[0.2em] hover:bg-black dark:hover:bg-white transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2"
+                  className="flex-1 h-9 bg-[#006c55] hover:bg-[#005a46] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 rounded-xl text-[12px] font-semibold shadow-md shadow-[#006c55]/20 dark:shadow-emerald-500/20 transition-all active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                 >
-                  {isUploading ? <Loader2 size={15} className="animate-spin" /> : 'Confirmar Pedido'}
+                  {isUploading ? <Loader2 size={14} className="animate-spin" /> : 'Confirmar Pedido'}
                 </button>
               )}
             </div>
-          </div>
-        )
-      }
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {
-        selectedRequest && (
-          <div className="absolute inset-0 z-[65] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-3.5 flex flex-col animate-in fade-in zoom-in-95 duration-300">
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="text-[10px] font-black uppercase tracking-[0.2em] text-[#006c55]">Checkout de Retirada</span>
-              <button onClick={() => setSelectedRequest(null)} className="text-slate-400 hover:text-slate-900 dark:hover:text-white"><X size={18} /></button>
+      {/* Modal: Checkout de Retirada */}
+      <AnimatePresence>
+        {selectedRequest && (
+          <motion.div
+            key="print-checkout-modal"
+            initial={{ opacity: 0, scale: 0.96, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+            className="absolute inset-0 z-[65] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl p-3.5 flex flex-col"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200/70 dark:border-white/10">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#006c55] dark:text-emerald-400 truncate">
+                  Retirada
+                </span>
+                {(() => {
+                  const statusCfg = getStatusConfig(selectedRequest.status);
+                  const dotClass =
+                    selectedRequest.status === 'ready'
+                      ? 'bg-emerald-500'
+                      : selectedRequest.status === 'printing'
+                        ? 'bg-blue-500 animate-pulse'
+                        : selectedRequest.status === 'cancelled'
+                          ? 'bg-rose-500'
+                          : 'bg-amber-500';
+                  return (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100/90 dark:bg-white/10 border border-slate-200/70 dark:border-white/10 text-[10px] font-semibold text-slate-700 dark:text-slate-200">
+                      <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
+                      <span>{statusCfg.label}</span>
+                    </span>
+                  );
+                })()}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedRequest(null)}
+                className="w-7 h-7 rounded-full bg-slate-100/90 dark:bg-white/10 text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/15 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-all active:scale-95 flex-shrink-0"
+                title="Fechar"
+              >
+                <X size={15} />
+              </button>
             </div>
 
-            <div className="flex flex-col items-center text-center">
-              <div className="mb-2.5 mt-1">
-                <div className="text-[30px] font-black text-[#006c55] dark:text-emerald-400 tracking-[0.2em] bg-white dark:bg-slate-800 px-5 py-3 rounded-2xl border-2 border-slate-100 dark:border-slate-700 shadow-xl flex items-center justify-center min-w-[150px]">
+            {/* Pickup Code Hero */}
+            <div className="flex flex-col items-center text-center mb-3">
+              <div className="w-full py-2.5 px-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-[#006c55]/25 dark:border-emerald-400/25 flex flex-col items-center justify-center">
+                <span className="text-[9.5px] font-semibold uppercase tracking-[0.22em] text-[#006c55]/80 dark:text-emerald-300/80 mb-0.5">
+                  Código de Retirada
+                </span>
+                <div className="text-[28px] font-bold font-mono text-[#006c55] dark:text-emerald-300 tracking-[0.26em] pl-[0.26em] leading-none">
                   {selectedRequest.pickupCode || '----'}
                 </div>
-                <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.3em] mt-2">Código de Retirada</p>
               </div>
             </div>
 
-            <div className="space-y-1.5 flex-1 pt-1.5">
+            {/* Receipt Details */}
+            <div className="space-y-1.5 flex-1 overflow-y-auto no-scrollbar">
               {[
                 { label: 'Arquivo', value: selectedRequest.fileName },
-                { label: 'Data/Hora', value: new Date(selectedRequest.timestamp).toLocaleString() },
+                { label: 'Gráfica', value: selectedRequest.printerName || 'Unidade Parceira' },
+                {
+                  label: 'Especificações',
+                  value: `${selectedRequest.isColor ? 'Colorido' : 'P&B'} · ${selectedRequest.isDuplex ? 'Frente/Verso' : 'Simples'}`
+                },
+                {
+                  label: 'Data/Hora',
+                  value: new Date(selectedRequest.timestamp).toLocaleString('pt-BR', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })
+                },
                 { label: 'Valor', value: `R$ ${selectedRequest.totalPrice.toFixed(2)}`, success: true }
               ].map((item, i) => (
-                <div key={i} className="flex justify-between text-[12px] border-b border-slate-50 dark:border-slate-800/60 pb-1.5">
-                  <span className="font-bold text-slate-400 dark:text-slate-500">{item.label}</span>
-                  <span className={`font-black truncate max-w-[150px] ${item.success ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-800 dark:text-slate-200'}`}>{item.value}</span>
+                <div
+                  key={i}
+                  className="flex items-center justify-between gap-2 text-[11.5px] border-b border-dashed border-slate-200/80 dark:border-white/10 pb-1.5 last:border-b-0"
+                >
+                  <span className="font-medium text-slate-500 dark:text-slate-400 flex-shrink-0">{item.label}</span>
+                  <span
+                    className={`font-semibold truncate text-right tabular-nums ${
+                      item.success
+                        ? 'text-[#006c55] dark:text-emerald-400'
+                        : 'text-slate-800 dark:text-slate-100'
+                    }`}
+                  >
+                    {item.value}
+                  </span>
                 </div>
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5 pt-2">
+            {/* Action Strip */}
+            <div className="flex items-center gap-1.5 pt-2.5 mt-1 border-t border-slate-200/70 dark:border-white/10">
               <button
+                type="button"
                 onClick={() => handleDownloadReceipt(selectedRequest)}
-                className="flex-1 h-8 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[10px] font-bold flex items-center justify-center gap-1 hover:opacity-90 transition-opacity"
+                className="flex-1 h-8 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[10.5px] font-semibold flex items-center justify-center gap-1 hover:opacity-90 transition-all active:scale-95"
                 title="Baixar comprovante em PDF"
               >
                 <Download size={11} /> PDF
               </button>
               {selectedRequest.pickupCode && (
                 <button
+                  type="button"
                   onClick={async () => {
                     await navigator.clipboard.writeText(selectedRequest.pickupCode || '');
                     toast.success('Código copiado!');
                   }}
-                  className="flex-1 h-8 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[10px] font-bold flex items-center justify-center gap-1 hover:bg-slate-200 dark:hover:bg-white/15 transition-colors"
+                  className="flex-1 h-8 rounded-xl bg-slate-100/90 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[10.5px] font-semibold flex items-center justify-center gap-1 hover:bg-slate-200 dark:hover:bg-white/15 transition-all active:scale-95"
                 >
                   <Copy size={11} /> Copiar
                 </button>
               )}
               <button
+                type="button"
                 onClick={() => {
                   setSelectedStationId(selectedRequest.stationId);
                   setNewIsColor(selectedRequest.isColor);
@@ -897,12 +1073,13 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
                   setSelectedRequest(null);
                   setIsNewModalOpen(true);
                 }}
-                className="flex-1 h-8 rounded-xl bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-400 text-[10px] font-bold flex items-center justify-center gap-1 hover:bg-[#006c55]/20 transition-colors"
+                className="flex-1 h-8 rounded-xl bg-emerald-50/90 dark:bg-emerald-500/15 border border-emerald-200/70 dark:border-emerald-400/25 text-[#006c55] dark:text-emerald-300 text-[10.5px] font-semibold flex items-center justify-center gap-1 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition-all active:scale-95"
               >
                 <RotateCcw size={11} /> Repetir
               </button>
               {selectedRequest.status === 'pending' && (
                 <button
+                  type="button"
                   onClick={async () => {
                     try {
                       await PrintService.updateStatus(selectedRequest.id, 'cancelled');
@@ -911,42 +1088,59 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
                       console.error('Erro ao cancelar pedido:', error);
                     }
                   }}
-                  className="flex-1 h-8 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[10px] font-bold flex items-center justify-center gap-1 hover:bg-rose-100 dark:hover:bg-rose-500/25 transition-colors"
+                  className="flex-1 h-8 rounded-xl bg-rose-50/90 dark:bg-rose-500/15 border border-rose-200/70 dark:border-rose-400/25 text-rose-600 dark:text-rose-400 text-[10.5px] font-semibold flex items-center justify-center gap-1 hover:bg-rose-100 dark:hover:bg-rose-500/25 transition-all active:scale-95"
                 >
                   <X size={11} /> Cancelar
                 </button>
               )}
             </div>
-          </div>
-        )
-      }
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Modal de Chat */}
-      {
-        chatRequest && (
-          <div className="absolute inset-0 z-[70] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-3.5 flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-300">
-            <div className="flex items-center justify-between mb-2.5">
-              <div className="flex flex-col">
-                <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <MessageCircle size={15} className="text-[#006c55]" />
-                  Chat - {chatRequest.printerName}
-                </h4>
-                <span className="text-[10px] text-slate-400 dark:text-slate-500">Pedido: {chatRequest.fileName}</span>
+      <AnimatePresence>
+        {chatRequest && (
+          <motion.div
+            key="print-chat-modal"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+            className="absolute inset-0 z-[70] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl p-3.5 flex flex-col"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200/70 dark:border-white/10">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/70 dark:border-emerald-400/25 text-[#006c55] dark:text-emerald-400 flex items-center justify-center flex-shrink-0">
+                  <MessageCircle size={13} />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <h4 className="text-[13.5px] font-bold text-slate-900 dark:text-white tracking-[-0.015em] leading-tight truncate">
+                    {chatRequest.printerName}
+                  </h4>
+                  <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                    {chatRequest.fileName}
+                  </span>
+                </div>
               </div>
               <button
+                type="button"
                 onClick={() => setChatRequest(null)}
-                className="text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                className="w-7 h-7 rounded-full bg-slate-100/90 dark:bg-white/10 text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/15 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-all active:scale-95 flex-shrink-0"
+                title="Fechar chat"
               >
-                <X size={18} />
+                <X size={15} />
               </button>
             </div>
 
             {/* Área de Mensagens */}
-            <div className="flex-1 overflow-y-auto no-scrollbar space-y-2 mb-2.5 bg-slate-50/50 dark:bg-slate-800/30 rounded-xl p-2.5">
+            <div className="flex-1 overflow-y-auto no-scrollbar space-y-2 mb-2.5 bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/70 dark:border-white/10 rounded-2xl p-2.5">
               {chatMessages.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center opacity-30">
-                  <MessageCircle size={28} />
-                  <span className="text-[10px] font-black uppercase tracking-widest mt-1.5">Nenhuma mensagem</span>
+                <div className="h-full flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 text-center px-4">
+                  <MessageCircle size={22} className="mb-1.5 opacity-60" />
+                  <span className="text-[11px] font-semibold">Nenhuma mensagem ainda</span>
+                  <span className="text-[10px] opacity-80 mt-0.5">Envie uma dúvida para a gráfica</span>
                 </div>
               ) : (
                 chatMessages.map((msg) => {
@@ -957,14 +1151,20 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
                       className={`flex ${isCustomer ? 'justify-end' : 'justify-start'}`}
                     >
                       <div
-                        className={`max-w-[75%] rounded-xl p-2 ${isCustomer
-                          ? 'bg-[#006c55] text-white'
-                          : 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700'
-                          }`}
+                        className={`max-w-[80%] px-3 py-2 ${
+                          isCustomer
+                            ? 'bg-[#006c55] dark:bg-emerald-500 text-white dark:text-slate-950 rounded-2xl rounded-br-sm'
+                            : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200/80 dark:border-white/10 rounded-2xl rounded-bl-sm'
+                        }`}
                       >
-                        <p className="text-xs font-bold break-words">{msg.text}</p>
-                        <span className={`text-[9px] font-bold mt-0.5 block ${isCustomer ? 'text-emerald-100' : 'text-slate-400 dark:text-slate-500'
-                          }`}>
+                        <p className="text-[12px] font-medium leading-snug break-words">{msg.text}</p>
+                        <span
+                          className={`text-[9px] font-medium mt-1 block tabular-nums ${
+                            isCustomer
+                              ? 'text-emerald-100 dark:text-slate-900/70 text-right'
+                              : 'text-slate-400 dark:text-slate-500'
+                          }`}
+                        >
                           {new Date(msg.timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                         </span>
                       </div>
@@ -976,26 +1176,28 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
             </div>
 
             {/* Input de Mensagem */}
-            <div className="flex gap-1.5">
+            <div className="flex items-center gap-1.5">
               <input
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
-                placeholder="Digite sua mensagem..."
-                className="flex-1 h-10 px-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold dark:text-slate-200 outline-none focus:border-[#006c55] transition-colors"
+                placeholder="Escreva uma mensagem..."
+                className="flex-1 h-9 px-3 bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 rounded-xl text-[12px] font-medium text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-[#006c55] dark:focus:border-emerald-400 transition-all"
               />
               <button
+                type="button"
                 onClick={handleSendMessage}
                 disabled={!chatInput.trim()}
-                className="w-10 h-10 bg-[#006c55] text-white rounded-xl flex items-center justify-center hover:bg-[#005544] transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-9 h-9 bg-[#006c55] hover:bg-[#005a46] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 rounded-xl flex items-center justify-center transition-all active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed flex-shrink-0"
+                title="Enviar"
               >
-                <Send size={16} />
+                <Send size={14} />
               </button>
             </div>
-          </div>
-        )
-      }
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <style jsx="true">{`
         .no-scrollbar::-webkit-scrollbar { display: none; }

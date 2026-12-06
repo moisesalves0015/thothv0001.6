@@ -520,7 +520,7 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
     <>
       <motion.div
         onPanEnd={handleCardPanEnd}
-        className={`thoth-card-surface flex-shrink-0 w-[350px] h-[500px] flex flex-col bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-[22px] p-3.5 border border-slate-200/80 dark:border-white/15 hover:border-slate-300 dark:hover:border-white/25 snap-center relative overflow-hidden group transition-colors duration-300 ${isQuickDrawerOpen ? 'z-50' : ''}`}
+        className={`thoth-card-surface flex-shrink-0 w-[min(86vw,350px)] sm:w-[350px] h-[540px] lg:h-[500px] flex flex-col bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-[22px] p-3.5 border border-slate-200/70 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 snap-center relative overflow-hidden group transition-colors duration-300 ${isQuickDrawerOpen ? 'z-50' : ''}`}
       >
 
         {/* HEADER DE QUEM RECOMPARTILHOU (Só aparece se for repost) e MENU se for repost */}

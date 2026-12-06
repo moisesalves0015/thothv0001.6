@@ -389,7 +389,7 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
                 <div className="w-9 h-9 rounded-full bg-rose-100 dark:bg-rose-500/20 flex items-center justify-center mb-1.5">
                   <X size={18} className="text-rose-500" />
                 </div>
-                <h5 className="text-[13px] font-black text-slate-900 dark:text-white mb-0.5">Recusar conexão?</h5>
+                <h5 className="text-[13px] font-semibold text-slate-900 dark:text-white mb-0.5">Recusar conexão?</h5>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2.5">
                   {author.name} não será notificado sobre esta ação.
                 </p>
@@ -424,7 +424,7 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
                 <div className="w-9 h-9 rounded-full bg-rose-100 dark:bg-rose-500/20 flex items-center justify-center mb-1.5">
                   <UserX size={18} className="text-rose-500" />
                 </div>
-                <h5 className="text-[13px] font-black text-slate-900 dark:text-white mb-0.5">Remover conexão?</h5>
+                <h5 className="text-[13px] font-semibold text-slate-900 dark:text-white mb-0.5">Remover conexão?</h5>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2.5">
                   Esta ação é irreversível. {author.name} será removido da sua lista de conexões.
                 </p>

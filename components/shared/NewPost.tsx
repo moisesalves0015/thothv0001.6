@@ -1,5 +1,6 @@
-﻿import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
   FileText,
@@ -15,12 +16,12 @@ import {
   Paperclip,
   Calendar,
   Target,
-  Info
+  Plus
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { StorageService } from '../../modules/storage/storage.service';
 import { PostService } from '../../modules/post/post.service';
 import { useAuth } from '../../contexts/AuthContext';
-import { Author } from '../../types';
 
 type AttachmentType = 'none' | 'image' | 'file' | 'link';
 type PostType = 'general' | 'study' | 'resource' | 'event' | 'question';
@@ -248,16 +249,12 @@ const NewPost: React.FC<NewPostProps> = ({ isOpen, onClose, onPostCreated, mode 
   const handlePost = async () => {
     const hasMedia = selectedImages.length > 0 || selectedFile || selectedLink;
     if (!text.trim() && !hasMedia) {
-      alert("Por favor, escreva algo ou adicione uma mídia!");
-      return;
-    }
-    if (!text.trim() && !hasMedia) {
-      alert("Por favor, escreva algo ou adicione uma mídia!");
+      toast.error("Escreva algo ou adicione uma mídia antes de publicar.");
       return;
     }
 
     if (!user) {
-      alert("Você precisa estar logado.");
+      toast.error("Você precisa estar logado.");
       return;
     }
     setIsSubmitting(true);
@@ -322,57 +319,67 @@ const NewPost: React.FC<NewPostProps> = ({ isOpen, onClose, onPostCreated, mode 
     const hasAnyAttachment = selectedImages.length > 0 || selectedFile || selectedLink;
     if (!hasAnyAttachment) return null;
     return (
-      <div className="mb-6 space-y-4 animate-in fade-in zoom-in-95 duration-300">
+      <div className="mt-3 space-y-2.5">
         {selectedImages.length > 0 && (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-black text-slate-500 uppercase tracking-wider">Imagens ({selectedImages.length}/10)</span>
-              <button onClick={clearImage} className="text-[10px] font-bold text-slate-400 hover:text-slate-600 transition-colors">Limpar todas</button>
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                Imagens ({selectedImages.length}/10)
+              </span>
+              <button
+                onClick={clearImage}
+                className="text-[10px] font-medium text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 transition-colors"
+              >
+                Limpar todas
+              </button>
             </div>
-            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 snap-x">
+            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1 snap-x">
               {selectedImages.map((src, idx) => (
-                <div key={idx} className="relative flex-shrink-0 w-24 h-24 rounded-xl overflow-hidden border border-slate-100 bg-slate-50 shadow-sm snap-start group">
+                <div key={idx} className="relative flex-shrink-0 w-20 h-20 rounded-xl overflow-hidden border border-slate-200/80 dark:border-white/10 bg-slate-100 dark:bg-slate-800 shadow-sm snap-start group">
                   <img src={src} className="w-full h-full object-cover" alt={`Preview ${idx}`} />
-                  <button onClick={() => removeImage(idx)} className="absolute top-1 right-1 p-1 bg-black/70 text-white rounded-full hover:bg-red-500 transition-all backdrop-blur-sm shadow-lg opacity-0 group-hover:opacity-100" title="Remover imagem"><X size={10} strokeWidth={3} /></button>
-                  <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/50 text-white text-[8px] font-bold rounded backdrop-blur-sm">{idx + 1}</div>
+                  <button
+                    onClick={() => removeImage(idx)}
+                    className="absolute top-1 right-1 w-5 h-5 bg-slate-950/75 text-white rounded-full hover:bg-rose-500 transition-all backdrop-blur-sm flex items-center justify-center opacity-90 sm:opacity-0 sm:group-hover:opacity-100"
+                    title="Remover imagem"
+                  >
+                    <X size={10} strokeWidth={2.5} />
+                  </button>
+                  <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-slate-950/65 text-white text-[9px] font-semibold rounded-md backdrop-blur-sm tabular-nums">
+                    {idx + 1}
+                  </div>
                 </div>
               ))}
             </div>
           </div>
         )}
+
         {selectedLink && (
-          <div className="p-3 rounded-xl border-2 border-blue-100 bg-gradient-to-r from-blue-50/50 to-blue-50/30 shadow-sm">
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm border border-blue-100"><Globe size={14} className="text-blue-500" /></div>
-                <span className="text-[11px] font-black text-blue-600 uppercase tracking-wider">Link Adicionado</span>
-              </div>
-              <button onClick={clearLink} className="text-slate-400 hover:text-slate-600 transition-colors p-1"><X size={16} strokeWidth={2.5} /></button>
+          <div className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-slate-800/70">
+            <div className="w-8 h-8 bg-white dark:bg-slate-900 rounded-lg flex items-center justify-center border border-slate-200/70 dark:border-white/10 shrink-0">
+              <Globe size={14} className="text-blue-500 dark:text-blue-400" />
             </div>
-            <div className="pl-10">
-              <h5 className="text-[13px] font-bold text-slate-900 mb-1 truncate">{selectedLink.title}</h5>
-              <p className="text-[11px] text-blue-500 font-medium truncate opacity-80">{selectedLink.url}</p>
+            <div className="flex-1 min-w-0">
+              <h5 className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">{selectedLink.title}</h5>
+              <p className="text-[10.5px] text-slate-400 dark:text-slate-400 truncate">{selectedLink.url}</p>
             </div>
+            <button onClick={clearLink} className="w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors shrink-0">
+              <X size={13} />
+            </button>
           </div>
         )}
+
         {selectedFile && (
-          <div className="p-3 rounded-xl border-2 border-[#006c55]/10 bg-gradient-to-r from-[#006c55]/5 to-[#006c55]/3 shadow-sm">
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm border border-[#006c55]/10"><Paperclip size={14} className="text-[#006c55]" /></div>
-                <span className="text-[11px] font-black text-[#006c55] uppercase tracking-wider">Arquivo Anexado</span>
-              </div>
-              <button onClick={clearFile} className="text-slate-400 hover:text-slate-600 transition-colors p-1"><X size={16} strokeWidth={2.5} /></button>
+          <div className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-slate-800/70">
+            <div className="w-8 h-8 bg-white dark:bg-slate-900 rounded-lg flex items-center justify-center border border-slate-200/70 dark:border-white/10 shrink-0">
+              <Paperclip size={14} className="text-[#006c55] dark:text-emerald-400" />
             </div>
-            <div className="pl-10">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h5 className="text-[13px] font-bold text-slate-900 mb-1 truncate">{selectedFile.name}</h5>
-                  <span className="text-[10px] text-[#006c55] font-black uppercase tracking-wider">{selectedFile.size}</span>
-                </div>
-                <div className="w-10 h-10 bg-white rounded-lg flex items-center justify-center border border-[#006c55]/10"><FileText size={18} className="text-[#006c55]" /></div>
-              </div>
+            <div className="flex-1 min-w-0">
+              <h5 className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">{selectedFile.name}</h5>
+              <span className="text-[10px] text-[#006c55] dark:text-emerald-400 font-medium">{selectedFile.size} · Anexo</span>
             </div>
+            <button onClick={clearFile} className="w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors shrink-0">
+              <X size={13} />
+            </button>
           </div>
         )}
       </div>
@@ -385,115 +392,273 @@ const NewPost: React.FC<NewPostProps> = ({ isOpen, onClose, onPostCreated, mode 
       case 'resource': return 'Indique um livro, artigo, ferramenta ou recurso valioso...';
       case 'event': return 'Anuncie um evento, palestra, workshop ou encontro acadêmico...';
       case 'question': return 'Faça uma pergunta sobre a matéria, projeto ou dúvida acadêmica...';
-      default: return 'Compartilhe conhecimento, ideias ou experiências universitárias...';
+      default: return 'No que você está trabalhando hoje? Compartilhe com sua rede...';
     }
   };
 
+  const canSubmit = !isSubmitting && (Boolean(text.trim()) || selectedImages.length > 0 || Boolean(selectedFile) || Boolean(selectedLink));
+  const authorAvatar = user?.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${user?.displayName || 'Thoth'}`;
+  const authorName = userProfile?.fullName || userProfile?.displayName || user?.displayName || 'Estudante';
+  const authorHandle = userProfile?.username || user?.email?.split('@')[0] || 'estudante';
+
   const modalContent = (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 dark:bg-slate-900/80 backdrop-blur-sm p-4 animate-in fade-in duration-500" onClick={onClose}>
-      <div className="w-full max-w-[620px] glass-panel rounded-2xl shadow-2xl overflow-hidden animate-in slide-in-from-bottom-8 duration-700 flex flex-col max-h-[90vh] relative" onClick={(e) => e.stopPropagation()}>
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 via-[#006c55] to-emerald-500" />
-        <div className="flex justify-between items-center px-8 py-6 border-b border-white/10 relative">
-          <div className="flex flex-col">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#006c55] to-[#00876a] flex items-center justify-center shadow-lg"><GraduationCap size={20} className="text-white" /></div>
-              <div>
-                <h3 className="text-2xl font-black text-white tracking-tight leading-none">{mode === 'create' ? 'Compartilhar Conhecimento' : 'Editar Publicação'}</h3>
-                <div className="flex items-center gap-2 mt-1.5">
-                  <span className="text-[10px] uppercase tracking-[0.3em] font-black text-emerald-300 opacity-90">Thoth University</span>
-                  <span className="text-[8px] text-white/40">•</span>
-                  <span className="text-[10px] font-bold text-white/70">{mode === 'create' ? 'Contribua com a comunidade' : 'Atualize seu conteúdo'}</span>
-                </div>
-              </div>
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 backdrop-blur-md p-3 sm:p-4"
+      onClick={onClose}
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 14 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96, y: 14 }}
+        transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+        className="w-full max-w-[560px] bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-[26px] border border-slate-200/70 dark:border-white/10 shadow-[0_24px_70px_-16px_rgba(15,23,42,0.45)] overflow-hidden flex flex-col max-h-[88dvh] min-h-[min(70dvh,520px)] sm:min-h-0 relative"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Editorial Header */}
+        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-100 dark:border-white/10 flex-shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={authorAvatar}
+              alt={authorName}
+              className="w-9 h-9 rounded-full object-cover border-2 border-white dark:border-slate-700 ring-1 ring-slate-200/80 dark:ring-white/15 shrink-0"
+            />
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-bold text-slate-900 dark:text-white tracking-[-0.015em] leading-tight truncate">
+                {mode === 'create' ? 'Nova Publicação' : 'Editar Publicação'}
+              </h3>
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                {authorName} · @{authorHandle.replace(/^@/, '')}
+              </p>
             </div>
           </div>
-          <button onClick={onClose} className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 transition-all text-white/60 hover:text-white active:scale-90 flex items-center justify-center"><X size={20} strokeWidth={2.5} /></button>
+
+          <button
+            onClick={onClose}
+            className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 text-slate-600 dark:text-slate-200 transition-all active:scale-90 flex items-center justify-center shrink-0"
+            title="Fechar"
+          >
+            <X size={16} />
+          </button>
         </div>
 
-        <div className="p-8 pb-4 max-h-[60vh] overflow-y-auto no-scrollbar flex-1">
-          <div className="mb-6">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">Tipo de Publicação</span>
-              <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">Selecione o propósito</span>
-            </div>
-            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2">
-              {postTypes.map((type) => {
-                const Icon = type.icon;
-                const isActive = postType === type.id;
-                return (
-                  <button key={type.id} onClick={() => setPostType(type.id as PostType)} className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border transition-all flex-shrink-0 ${isActive ? `${type.bg} ${type.border} border-2 ${type.color} font-bold` : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-white/5 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700'}`}><Icon size={16} /><span className="text-[12px] whitespace-nowrap">{type.label}</span></button>
-                );
-              })}
+        {/* Scrollable Composer Body */}
+        <div className="px-5 py-4 overflow-y-auto no-scrollbar flex-1 space-y-3.5">
+          {/* Purpose Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {postTypes.map((type) => {
+              const Icon = type.icon;
+              const isActive = postType === type.id;
+              return (
+                <button
+                  key={type.id}
+                  onClick={() => setPostType(type.id as PostType)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11.5px] font-semibold transition-all flex-shrink-0 ${
+                    isActive
+                      ? 'bg-[#006c55] text-white border-[#006c55] shadow-sm shadow-[#006c55]/25'
+                      : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon size={13} className={isActive ? 'text-white' : type.color} />
+                  <span className="whitespace-nowrap">{type.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Editorial Textarea Canvas */}
+          <div className="relative">
+            <textarea
+              ref={textareaRef}
+              value={text}
+              onChange={handleTextChange}
+              placeholder={getPlaceholderByType()}
+              className="w-full min-h-[145px] bg-slate-50/90 dark:bg-slate-800/70 text-[14px] font-normal text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200/80 dark:border-white/10 focus:border-[#006c55] dark:focus:border-emerald-400 focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-[#006c55]/15 transition-all resize-none p-3.5 pb-8 rounded-2xl leading-relaxed outline-none"
+              autoFocus
+              disabled={isSubmitting}
+              onKeyDown={handleKeyDown}
+            />
+            <div className="absolute bottom-2.5 right-3 flex items-center gap-2 pointer-events-none">
+              <span className={`text-[10px] font-semibold tabular-nums ${characterCount > maxCharacters * 0.9 ? 'text-amber-500' : 'text-slate-400 dark:text-slate-500'}`}>
+                {characterCount}/{maxCharacters}
+              </span>
+              <span className="text-slate-300 dark:text-slate-600">·</span>
+              <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 hidden sm:inline">Ctrl+Enter</span>
             </div>
           </div>
 
-          <div className="relative mb-6">
-            <textarea ref={textareaRef} value={text} onChange={handleTextChange} placeholder={getPlaceholderByType()} className="w-full min-h-[160px] bg-gradient-to-b from-white to-slate-50/30 dark:from-slate-800 dark:to-slate-900/50 text-[16px] font-medium text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-600 border-2 border-slate-100 dark:border-white/5 focus:border-[#006c55]/30 focus:ring-2 focus:ring-[#006c55]/10 transition-all resize-none p-5 rounded-2xl leading-relaxed shadow-inner" autoFocus disabled={isSubmitting} onKeyDown={handleKeyDown} />
-            <div className="absolute bottom-3 right-3 flex items-center gap-2">
-              <span className={`text-[11px] font-bold ${characterCount > maxCharacters * 0.9 ? 'text-amber-500' : 'text-slate-400 dark:text-slate-600'}`}>{characterCount}/{maxCharacters}</span>
-              <div className="text-[10px] text-slate-300 dark:text-slate-700">|</div>
-              <span className="text-[10px] font-bold text-slate-400 dark:text-slate-600">Ctrl+Enter para publicar</span>
-            </div>
-          </div>
+          {/* Inline Link Adder */}
+          <AnimatePresence>
+            {isLinkInputOpen && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                className="overflow-hidden"
+              >
+                <div className="p-3 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-slate-200/80 dark:border-white/10">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-1.5">
+                      <LinkIcon size={13} className="text-[#006c55] dark:text-emerald-400" />
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Anexar link externo</span>
+                    </div>
+                    <button onClick={() => setIsLinkInputOpen(false)} className="text-slate-400 hover:text-slate-700 dark:hover:text-white">
+                      <X size={14} />
+                    </button>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={tempLink}
+                      onChange={(e) => setTempLink(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleLinkAdd();
+                        }
+                      }}
+                      placeholder="https://..."
+                      className="flex-1 h-9 bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/15 rounded-xl px-3 text-[12.5px] text-slate-800 dark:text-white placeholder:text-slate-400 outline-none focus:border-[#006c55] dark:focus:border-emerald-400"
+                      autoFocus
+                    />
+                    <button
+                      onClick={handleLinkAdd}
+                      className="h-9 px-3.5 rounded-xl bg-[#006c55] hover:bg-[#005a46] text-white text-[11px] font-semibold transition-all active:scale-95"
+                    >
+                      Incluir
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {renderPreview()}
 
-          {isLinkInputOpen && (
-            <div className="mb-6 p-4 bg-gradient-to-r from-blue-50/50 to-blue-50/30 rounded-2xl border-2 border-blue-100 animate-in slide-in-from-top-4 duration-300">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2"><LinkIcon size={16} className="text-blue-500" /><span className="text-[12px] font-bold text-blue-600">Adicionar Link</span></div>
-                <button onClick={() => setIsLinkInputOpen(false)} className="text-slate-400 hover:text-slate-600 p-1"><X size={18} /></button>
+          {/* Compact Hashtags Section */}
+          <div className="pt-1 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <Hash size={12} className="text-[#006c55] dark:text-emerald-400" />
+                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Tópicos</span>
               </div>
-              <div className="flex gap-2">
-                <input type="text" value={tempLink} onChange={(e) => setTempLink(e.target.value)} placeholder="Cole a URL aqui..." className="flex-1 bg-white border-2 border-blue-100 rounded-xl px-4 py-3 text-[16px] focus:ring-2 focus:ring-blue-500/20 focus:border-blue-300 transition-all font-medium" autoFocus />
-                <button onClick={handleLinkAdd} className="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-5 py-3 rounded-xl hover:from-blue-600 hover:to-blue-700 transition-all active:scale-95 font-bold text-xs uppercase shadow-lg shadow-blue-500/20">Incluir</button>
-              </div>
+              <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 tabular-nums">{hashtags.length}/5</span>
             </div>
-          )}
+
+            {hashtags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {hashtags.map((tag, idx) => (
+                  <span
+                    key={idx}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#006c55]/10 dark:bg-emerald-500/15 border border-[#006c55]/20 dark:border-emerald-400/25 text-[11px] font-semibold text-[#006c55] dark:text-emerald-300"
+                  >
+                    #{tag}
+                    <button onClick={() => removeHashtag(idx)} className="text-[#006c55]/70 dark:text-emerald-300/70 hover:text-[#006c55] dark:hover:text-white">
+                      <X size={10} strokeWidth={2.5} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="flex gap-1.5">
+              <input
+                ref={tagInputRef}
+                type="text"
+                value={currentTagInput}
+                onChange={(e) => setCurrentTagInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder="Adicionar tópico (Enter)..."
+                className="flex-1 h-9 px-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 rounded-xl focus:border-[#006c55] dark:focus:border-emerald-400 focus:bg-white dark:focus:bg-slate-800 transition-all text-[12.5px] font-medium text-slate-700 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none"
+                disabled={isSubmitting || hashtags.length >= 5}
+                maxLength={20}
+              />
+              <button
+                onClick={addHashtag}
+                disabled={!currentTagInput.trim() || hashtags.length >= 5}
+                className="h-9 px-3 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-[#006c55] hover:text-white dark:hover:bg-[#006c55] text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all text-[11px] font-semibold flex items-center gap-1"
+              >
+                <Plus size={13} />
+                Add
+              </button>
+            </div>
+          </div>
         </div>
 
-        <div className="px-8 py-6 bg-gradient-to-t from-white to-white/95 border-t border-slate-50/80 space-y-4">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2"><Hash size={14} className="text-[#006c55]" /><span className="text-[11px] font-black text-slate-500 uppercase tracking-wider">Tópicos Relacionados</span></div>
-              <span className="text-[10px] font-bold text-slate-400">{hashtags.length}/5 tags • Pressione Enter</span>
-            </div>
-            <div className="flex flex-wrap gap-2 mb-2">
-              {hashtags.map((tag, idx) => (
-                <div key={idx} className="flex items-center gap-1 px-3 py-1.5 bg-gradient-to-r from-[#006c55]/10 to-[#006c55]/5 rounded-lg border border-[#006c55]/20">
-                  <span className="text-[11px] font-black text-[#006c55]">#{tag}</span>
-                  <button onClick={() => removeHashtag(idx)} className="text-[#006c55]/60 hover:text-[#006c55] transition-colors"><X size={10} strokeWidth={3} /></button>
-                </div>
-              ))}
-            </div>
-            <div className="flex gap-2">
-              <input ref={tagInputRef} type="text" value={currentTagInput} onChange={(e) => setCurrentTagInput(e.target.value)} onKeyDown={handleKeyDown} placeholder="Adicione tópicos..." className="flex-1 h-11 px-4 bg-white border-2 border-slate-100 rounded-xl focus:ring-2 focus:ring-[#006c55]/10 focus:border-[#006c55]/30 transition-all text-[16px] font-medium text-slate-700 placeholder:text-slate-400" disabled={isSubmitting || hashtags.length >= 5} maxLength={20} />
-              <button onClick={addHashtag} disabled={!currentTagInput.trim() || hashtags.length >= 5} className="h-11 px-4 bg-white border-2 border-slate-100 rounded-xl text-[#006c55] hover:bg-[#006c55]/5 disabled:opacity-50 disabled:cursor-not-allowed transition-all font-bold text-xs uppercase">Add</button>
-            </div>
-          </div>
-          <div className="flex items-center justify-between gap-4 pt-4 border-t border-slate-100">
-            <div className="flex items-center gap-2 p-2 bg-gradient-to-r from-slate-50 to-white/50 rounded-2xl border border-slate-100 shadow-inner">
-              <input type="file" accept="image/*" multiple ref={imageInputRef} onChange={handleImageSelect} className="hidden" />
-              <button onClick={() => imageInputRef.current?.click()} className={`p-3 rounded-xl transition-all active:scale-90 ${selectedImages.length > 0 ? 'bg-gradient-to-r from-blue-500 to-blue-600 text-white shadow-lg' : 'text-slate-400 hover:text-blue-500 hover:bg-white'}`} title="Imagens"><div className="relative"><ImageIcon size={20} strokeWidth={2.5} />{selectedImages.length > 0 && <span className="absolute -top-2 -right-2 w-5 h-5 bg-amber-500 text-white text-[9px] font-black flex items-center justify-center rounded-full border-2 border-white shadow-sm">{selectedImages.length}</span>}</div></button>
-              <button onClick={() => setIsLinkInputOpen(true)} className={`p-3 rounded-xl transition-all active:scale-90 ${selectedLink ? 'bg-gradient-to-r from-blue-500 to-blue-600 text-white shadow-lg' : 'text-slate-400 hover:text-blue-500 hover:bg-white'}`} title="Link"><LinkIcon size={20} strokeWidth={2.5} /></button>
-              <input type="file" className="hidden" ref={fileInputRef} onChange={handleFileSelect} />
-              <button onClick={() => fileInputRef.current?.click()} className={`p-3 rounded-xl transition-all active:scale-90 ${selectedFile ? 'bg-gradient-to-r from-[#006c55] to-[#00876a] text-white shadow-lg' : 'text-slate-400 hover:text-[#006c55] hover:bg-white'}`} title="Arquivo"><FileText size={20} strokeWidth={2.5} /></button>
-            </div>
+        {/* Unified Editorial Footer Action Dock */}
+        <div className="px-5 py-3.5 bg-slate-50/90 dark:bg-slate-950/60 border-t border-slate-100 dark:border-white/10 flex items-center justify-between gap-3 flex-shrink-0">
+          <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white dark:bg-slate-800/90 border border-slate-200/80 dark:border-white/10 shadow-sm">
+            <input type="file" accept="image/*" multiple ref={imageInputRef} onChange={handleImageSelect} className="hidden" />
             <button
-              onClick={handlePost}
-              disabled={isSubmitting || (!text.trim() && !(selectedImages.length > 0 || selectedFile || selectedLink))}
-              className={`flex-1 h-14 rounded-2xl flex items-center justify-center gap-3 font-black text-sm uppercase tracking-widest transition-all shadow-xl active:scale-95 min-w-[180px] ${isSubmitting || (!text.trim() && !(selectedImages.length > 0 || selectedFile || selectedLink)) ? 'bg-gradient-to-r from-slate-100 to-slate-200 text-slate-300 cursor-not-allowed shadow-none' : 'bg-gradient-to-r from-[#006c55] via-[#007a62] to-[#00876a] text-white hover:shadow-2xl hover:shadow-[#006c55]/30'}`}
+              onClick={() => imageInputRef.current?.click()}
+              className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-90 ${
+                selectedImages.length > 0
+                  ? 'bg-[#006c55] text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-white/10'
+              }`}
+              title="Adicionar imagens"
             >
-              {isSubmitting ? (
-                <><Loader2 className="animate-spin" size={20} strokeWidth={3} /><span>{mode === 'create' ? 'Publicando...' : 'Salvando...'}</span></>
-              ) : (
-                <><GraduationCap size={18} strokeWidth={2.5} /><span>{mode === 'create' ? 'Compartilhar' : 'Salvar Alterações'}</span><Send size={16} strokeWidth={3} /></>
+              <ImageIcon size={17} strokeWidth={2} />
+              {selectedImages.length > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-slate-900 dark:bg-emerald-400 text-white dark:text-slate-900 text-[9px] font-bold flex items-center justify-center rounded-full">
+                  {selectedImages.length}
+                </span>
               )}
             </button>
+
+            <button
+              onClick={() => setIsLinkInputOpen((prev) => !prev)}
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-90 ${
+                selectedLink || isLinkInputOpen
+                  ? 'bg-[#006c55] text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-white/10'
+              }`}
+              title="Adicionar link"
+            >
+              <LinkIcon size={17} strokeWidth={2} />
+            </button>
+
+            <input type="file" className="hidden" ref={fileInputRef} onChange={handleFileSelect} />
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-90 ${
+                selectedFile
+                  ? 'bg-[#006c55] text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-white/10'
+              }`}
+              title="Anexar arquivo"
+            >
+              <FileText size={17} strokeWidth={2} />
+            </button>
           </div>
+
+          <button
+            onClick={handlePost}
+            disabled={!canSubmit}
+            className={`h-10 px-5 rounded-full flex items-center justify-center gap-2 font-semibold text-[12.5px] transition-all active:scale-95 ${
+              !canSubmit
+                ? 'bg-slate-200 dark:bg-white/10 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                : 'bg-[#006c55] hover:bg-[#005a46] text-white shadow-lg shadow-[#006c55]/25'
+            }`}
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="animate-spin" size={15} />
+                <span>{mode === 'create' ? 'Publicando...' : 'Salvando...'}</span>
+              </>
+            ) : (
+              <>
+                <span>{mode === 'create' ? 'Publicar' : 'Salvar alterações'}</span>
+                <Send size={14} strokeWidth={2.2} />
+              </>
+            )}
+          </button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 
   return createPortal(modalContent, document.body);

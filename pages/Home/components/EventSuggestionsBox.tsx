@@ -123,20 +123,20 @@ const EventSuggestionsBox: React.FC = () => {
     };
 
     return (
-        <div className="w-full liquid-glass rounded-[24px] flex flex-col px-0 pt-3 pb-0 shadow-xl relative overflow-hidden transition-all duration-500 group min-h-[212px]">
+        <div className="w-full liquid-glass rounded-[24px] flex flex-col px-0 pt-3 pb-0 shadow-xl relative overflow-hidden border border-white/40 dark:border-white/10 transition-all duration-500 group min-h-[212px]">
             <div className="flex items-center justify-between gap-2 px-3 pb-2">
                 <div className="flex flex-col">
-                    <h3 className="text-lg font-black text-slate-900 dark:text-white leading-none">Eventos em Destaque</h3>
-                    <span className="text-[10px] uppercase tracking-[0.2em] font-black text-[#006c55] dark:text-emerald-400 mt-0.5">
+                    <h3 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">Eventos em Destaque</h3>
+                    <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1">
                         Não perca as novidades
                     </span>
                 </div>
                 <button
                     onClick={() => navigate('/eventos')}
-                    className="w-8 h-8 flex items-center justify-center rounded-full bg-white/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/15 text-slate-600 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all shadow-sm"
+                    className="w-8 h-8 flex items-center justify-center rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all shadow-sm active:scale-95"
                     title="Ver todos os eventos"
                 >
-                    <ArrowRight size={15} />
+                    <ArrowRight size={15} strokeWidth={1.75} />
                 </button>
             </div>
 

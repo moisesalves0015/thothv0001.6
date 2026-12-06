@@ -1,8 +1,10 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
+import { toast } from 'sonner';
 import { Reminder } from '../../../types';
 import KineticCard from '../../../components/shared/KineticCard';
 import SwipeableCard from '../../../components/shared/SwipeableCard';
+import { useMobileExpandFocus } from '../../../hooks/useMobileExpandFocus';
 import { auth } from '../../../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { ReminderService } from '../../../modules/reminder/reminder.service';
@@ -219,6 +221,7 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
 
     // Otimistic Global Update
     setReminders(reminders.map(r => r.id === id ? { ...r, completed: newCompleted } : r));
+    setSelectedReminder(prev => (prev && prev.id === id ? { ...prev, completed: newCompleted } : prev));
 
     try {
       await ReminderService.updateReminder(currentUser.uid, id, { completed: newCompleted });
@@ -238,6 +241,7 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
     const newStarred = !reminder.isStarred;
 
     setReminders(reminders.map(r => r.id === id ? { ...r, isStarred: newStarred } : r));
+    setSelectedReminder(prev => (prev && prev.id === id ? { ...prev, isStarred: newStarred } : prev));
 
     try {
       await ReminderService.updateReminder(currentUser.uid, id, { isStarred: newStarred });
@@ -280,13 +284,13 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
       } else {
         try {
           await navigator.clipboard.writeText(shareText);
-          alert('Conteúdo copiado para a área de transferência!');
+          toast.success('Lembrete copiado para a área de transferência!');
         } catch (err) {
           console.error('Failed to copy text: ', err);
         }
       }
     } else {
-      alert(`Compartilhando "${reminder.title}" com suas conexões Thoth...`);
+      toast.success(`Compartilhando "${reminder.title}" com suas conexões Thoth...`);
     }
   };
 
@@ -329,30 +333,74 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
 
   const getTypeConfig = (type?: string) => {
     switch (type) {
-      case 'study': return { label: 'Estudo', color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-100', icon: BookOpen };
-      case 'work': return { label: 'Trabalho', color: 'text-blue-600', bg: 'bg-blue-50', border: 'border-blue-100', icon: Target };
-      case 'exam': return { label: 'Prova', color: 'text-red-600', bg: 'bg-red-50', border: 'border-red-100', icon: GraduationCap };
-      case 'personal': return { label: 'Pessoal', color: 'text-purple-600', bg: 'bg-purple-50', border: 'border-purple-100', icon: User };
-      default: return { label: 'Geral', color: 'text-slate-600', bg: 'bg-slate-50', border: 'border-slate-100', icon: BookOpen };
+      case 'study': return {
+        label: 'Estudo',
+        color: 'text-emerald-700 dark:text-emerald-300',
+        bg: 'bg-emerald-50 dark:bg-emerald-500/15',
+        border: 'border-emerald-200/70 dark:border-emerald-400/25',
+        activeBorder: 'border-[#006c55] dark:border-emerald-400',
+        icon: BookOpen
+      };
+      case 'work': return {
+        label: 'Trabalho',
+        color: 'text-blue-700 dark:text-blue-300',
+        bg: 'bg-blue-50 dark:bg-blue-500/15',
+        border: 'border-blue-200/70 dark:border-blue-400/25',
+        activeBorder: 'border-blue-600 dark:border-blue-400',
+        icon: Target
+      };
+      case 'exam': return {
+        label: 'Prova',
+        color: 'text-rose-700 dark:text-rose-300',
+        bg: 'bg-rose-50 dark:bg-rose-500/15',
+        border: 'border-rose-200/70 dark:border-rose-400/25',
+        activeBorder: 'border-rose-600 dark:border-rose-400',
+        icon: GraduationCap
+      };
+      case 'personal': return {
+        label: 'Pessoal',
+        color: 'text-violet-700 dark:text-violet-300',
+        bg: 'bg-violet-50 dark:bg-violet-500/15',
+        border: 'border-violet-200/70 dark:border-violet-400/25',
+        activeBorder: 'border-violet-600 dark:border-violet-400',
+        icon: User
+      };
+      default: return {
+        label: 'Geral',
+        color: 'text-slate-600 dark:text-slate-300',
+        bg: 'bg-slate-100 dark:bg-white/10',
+        border: 'border-slate-200/70 dark:border-white/15',
+        activeBorder: 'border-slate-500 dark:border-slate-400',
+        icon: BookOpen
+      };
     }
   };
 
   const typeFilters = [
-    { id: 'all', label: 'Todos', icon: BookOpen, color: 'text-slate-600', bg: 'bg-slate-50' },
-    { id: 'study', label: 'Estudo', icon: BookOpen, color: 'text-emerald-600', bg: 'bg-emerald-50' },
-    { id: 'work', label: 'Trabalho', icon: Target, color: 'text-blue-600', bg: 'bg-blue-50' },
-    { id: 'exam', label: 'Provas', icon: GraduationCap, color: 'text-red-600', bg: 'bg-red-50' },
-    { id: 'personal', label: 'Pessoal', icon: User, color: 'text-purple-600', bg: 'bg-purple-50' },
+    { id: 'all', label: 'Todos', icon: BookOpen, color: 'text-slate-700 dark:text-slate-200', bg: 'bg-slate-100 dark:bg-white/10', activeBorder: 'border-slate-500 dark:border-slate-400' },
+    { id: 'study', label: 'Estudo', icon: BookOpen, color: 'text-emerald-700 dark:text-emerald-300', bg: 'bg-emerald-50 dark:bg-emerald-500/15', activeBorder: 'border-[#006c55] dark:border-emerald-400' },
+    { id: 'work', label: 'Trabalho', icon: Target, color: 'text-blue-700 dark:text-blue-300', bg: 'bg-blue-50 dark:bg-blue-500/15', activeBorder: 'border-blue-600 dark:border-blue-400' },
+    { id: 'exam', label: 'Provas', icon: GraduationCap, color: 'text-rose-700 dark:text-rose-300', bg: 'bg-rose-50 dark:bg-rose-500/15', activeBorder: 'border-rose-600 dark:border-rose-400' },
+    { id: 'personal', label: 'Pessoal', icon: User, color: 'text-violet-700 dark:text-violet-300', bg: 'bg-violet-50 dark:bg-violet-500/15', activeBorder: 'border-violet-600 dark:border-violet-400' },
   ];
 
+  const isOverlayOpen = isAdding || !!selectedReminder || isAgendaOpen || !!deleteConfirmId;
+  const { containerRef, mobileExpandedStyle } = useMobileExpandFocus<HTMLDivElement>(isOverlayOpen, {
+    expandedHeight: 'min(78dvh, 610px)',
+  });
+
   return (
-    <div className={`w-full lg:w-[315px] flex flex-col liquid-glass rounded-[24px] overflow-hidden shadow-2xl relative border border-white/40 dark:border-white/10 group ${className || 'h-auto lg:h-[380px]'}`}>
+    <div
+      ref={containerRef}
+      style={mobileExpandedStyle}
+      className={`w-full lg:w-[315px] flex flex-col liquid-glass rounded-[24px] overflow-hidden shadow-2xl relative border border-white/40 dark:border-white/10 group transition-[height] duration-300 ease-out ${className || 'h-auto lg:h-[380px]'}`}
+    >
       {/* Header */}
       <div className="flex flex-col px-3 pt-3 pb-2 flex-shrink-0 z-10">
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-col">
-            <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight leading-none">Lembretes</h2>
-            <span className="text-[10px] uppercase tracking-[0.2em] font-black text-[#006c55] dark:text-emerald-400 mt-0.5">
+            <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">Lembretes</h2>
+            <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1">
               organização acadêmica
             </span>
           </div>
@@ -363,19 +411,19 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
               <button
                 onClick={() => setIsFilterOpen(!isFilterOpen)}
                 className={`w-8 h-8 flex items-center justify-center rounded-full transition-all ${isFilterOpen ?
-                  'bg-[#006c55] text-white shadow-lg shadow-[#006c55]/25' :
-                  'bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 border border-slate-200/80 dark:border-white/15 shadow-sm'
+                  'bg-[#006c55] text-white shadow-md shadow-[#006c55]/20' :
+                  'bg-white/75 dark:bg-slate-800/75 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 border border-slate-200/70 dark:border-white/10 shadow-sm'
                   } active:scale-95`}
                 title="Filtrar"
               >
-                <FilterIcon size={16} />
+                <FilterIcon size={15} strokeWidth={1.75} />
               </button>
 
               {/* Dropdown Menu */}
               {isFilterOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-44 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-white/15 rounded-2xl shadow-2xl z-50 py-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
+                <div className="absolute right-0 top-full mt-1.5 w-44 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/70 dark:border-white/10 rounded-2xl shadow-2xl z-50 py-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
                   <div className="px-3 py-1.5 border-b border-slate-100 dark:border-white/10">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Tipo de Lembrete</span>
+                    <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Tipo de Lembrete</span>
                   </div>
                   {typeFilters.map((filter) => {
                     const Icon = filter.icon;
@@ -397,11 +445,11 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                           }`}
                       >
                         <div className="flex items-center gap-2">
-                          <Icon size={12} className={isActive ? filter.color : 'text-slate-400'} />
+                          <Icon size={12} strokeWidth={1.75} className={isActive ? filter.color : 'text-slate-400'} />
                           <span className="text-[11px] font-medium">{filter.label}</span>
                         </div>
                         {count > 0 && (
-                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${isActive ?
+                          <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full tabular-nums ${isActive ?
                             'bg-[#006c55] text-white' :
                             'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300'
                             }`}>
@@ -417,10 +465,10 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
 
             <button
               onClick={() => setIsAdding(true)}
-              className="w-8 h-8 rounded-full bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-slate-200/80 dark:border-white/15 shadow-sm active:scale-95 flex items-center justify-center"
+              className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-slate-200/70 dark:border-white/10 shadow-sm active:scale-95 flex items-center justify-center"
               title="Novo Lembrete"
             >
-              <Plus size={16} strokeWidth={3} />
+              <Plus size={16} strokeWidth={1.75} />
             </button>
           </div>
         </div>
@@ -621,363 +669,551 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
       </div>
 
 
-      {/* Modal: Novo Lembrete */}
-      {isAdding && (
-        <div className="absolute inset-0 z-[60] bg-gradient-to-br from-white to-white/95 dark:from-slate-900 dark:to-slate-800 p-3.5 flex flex-col animate-in slide-in-from-right duration-300">
-          <div className="flex justify-between items-center mb-3">
-            <div className="flex flex-col">
-              <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight">
-                {editingReminderId ? 'Editar Lembrete' : 'Novo Lembrete'}
-              </h3>
-              <span className="text-[9px] uppercase tracking-[0.2em] font-bold text-[#006c55] mt-0.5 opacity-80">
-                {editingReminderId ? 'atualize sua rotina' : 'organize sua rotina'}
-              </span>
+      {/* Modal: Novo / Editar Lembrete */}
+      <AnimatePresence>
+        {isAdding && (
+          <motion.div
+            key="reminder-form"
+            initial={{ opacity: 0, x: 18 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 18 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+            className="absolute inset-0 z-[60] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl p-3.5 flex flex-col"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-200/70 dark:border-white/10">
+              <div className="flex flex-col">
+                <h3 className="text-[15px] font-bold text-slate-900 dark:text-white tracking-[-0.015em] leading-tight">
+                  {editingReminderId ? 'Editar Lembrete' : 'Novo Lembrete'}
+                </h3>
+                <span className="text-[9.5px] uppercase tracking-[0.18em] font-semibold text-[#006c55] dark:text-emerald-400 mt-0.5">
+                  {editingReminderId ? 'atualize sua rotina' : 'organize sua rotina'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={resetForm}
+                className="w-7 h-7 rounded-full bg-slate-100/90 dark:bg-white/10 text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/15 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-all active:scale-95"
+                title="Fechar"
+              >
+                <X size={15} />
+              </button>
             </div>
-            <button onClick={resetForm} className="p-1 text-slate-400 hover:text-slate-900 transition-colors">
-              <X size={20} />
-            </button>
-          </div>
 
-          <div className="space-y-3 flex-1 overflow-y-auto no-scrollbar pb-2">
-            {/* Type Selection */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Tipo</label>
-              <div className="grid grid-cols-4 gap-1.5">
-                {typeFilters.slice(1).map((filter) => {
-                  const Icon = filter.icon;
-                  const isActive = newType === filter.id;
+            <div className="space-y-2.5 flex-1 overflow-y-auto no-scrollbar pb-1">
+              {/* Type Selection */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 ml-0.5">
+                  Categoria
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {typeFilters.slice(1).map((filter) => {
+                    const Icon = filter.icon;
+                    const isActive = newType === filter.id;
+                    return (
+                      <button
+                        key={filter.id}
+                        type="button"
+                        onClick={() => setNewType(filter.id as any)}
+                        className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl border transition-all active:scale-95 ${
+                          isActive
+                            ? `${filter.bg} ${filter.activeBorder} shadow-sm`
+                            : 'bg-slate-50/80 dark:bg-slate-800/60 border-slate-200/70 dark:border-white/10 hover:bg-white dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <Icon size={14} className={isActive ? filter.color : 'text-slate-400 dark:text-slate-500'} />
+                        <span
+                          className={`text-[10px] font-semibold mt-1 leading-none ${
+                            isActive ? filter.color : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {filter.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Title */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 ml-0.5">
+                  Título
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex: Entrega de Projeto"
+                  value={newTitle}
+                  onChange={e => handleTitleChange(e.target.value)}
+                  className="w-full h-9 bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 rounded-xl px-3 font-semibold text-[13px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-[#006c55]/15 dark:focus:ring-emerald-400/20 focus:border-[#006c55] dark:focus:border-emerald-400 transition-all"
+                />
+              </div>
+
+              {/* Description */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 ml-0.5">
+                  Notas
+                </label>
+                <textarea
+                  placeholder="Detalhes, links ou observações..."
+                  value={newText}
+                  onChange={e => handleTextChange(e.target.value)}
+                  className="w-full h-[72px] bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 rounded-xl px-3 py-2 font-normal text-[12.5px] leading-relaxed text-slate-700 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-[#006c55]/15 dark:focus:ring-emerald-400/20 focus:border-[#006c55] dark:focus:border-emerald-400 transition-all resize-none"
+                />
+              </div>
+
+              {/* Date & Time */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 ml-0.5">
+                    Data
+                  </label>
+                  <input
+                    type="date"
+                    value={newDate}
+                    onChange={e => setNewDate(e.target.value)}
+                    className="w-full h-9 bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 rounded-xl px-2.5 font-semibold text-[12px] tabular-nums text-slate-800 dark:text-slate-100 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-[#006c55]/15 dark:focus:ring-emerald-400/20 focus:border-[#006c55] dark:focus:border-emerald-400 transition-all"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 ml-0.5">
+                    Hora
+                  </label>
+                  <input
+                    type="time"
+                    value={newTime}
+                    onChange={e => setNewTime(e.target.value)}
+                    className="w-full h-9 bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 rounded-xl px-2.5 font-semibold text-[12px] tabular-nums text-slate-800 dark:text-slate-100 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-[#006c55]/15 dark:focus:ring-emerald-400/20 focus:border-[#006c55] dark:focus:border-emerald-400 transition-all"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Footer Actions */}
+            <div className="pt-2.5 mt-2 border-t border-slate-200/70 dark:border-white/10 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={resetForm}
+                className="h-9 px-3 rounded-xl bg-slate-100/90 dark:bg-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200/90 dark:hover:bg-white/15 font-semibold text-[11.5px] transition-all active:scale-95"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={addReminder}
+                disabled={!newTitle.trim()}
+                className="flex-1 h-9 bg-[#006c55] hover:bg-[#005a46] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 rounded-xl font-semibold text-[12px] shadow-md shadow-[#006c55]/20 dark:shadow-emerald-500/20 disabled:opacity-45 disabled:cursor-not-allowed transition-all active:scale-[0.98] flex items-center justify-center gap-1.5"
+              >
+                {editingReminderId ? <Check size={14} strokeWidth={2.5} /> : <Plus size={14} strokeWidth={2.5} />}
+                <span>{editingReminderId ? 'Salvar Alterações' : 'Criar Lembrete'}</span>
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Modal: Detalhes do Lembrete */}
+      <AnimatePresence>
+        {selectedReminder && (
+          <motion.div
+            key="reminder-detail"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+            className="absolute inset-0 z-[70] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl p-3.5 flex flex-col"
+          >
+            {/* Top Action Bar */}
+            <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-200/70 dark:border-white/10">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => toggleComplete(selectedReminder.id, e)}
+                  className={`h-7 px-2.5 rounded-full text-[10.5px] font-semibold flex items-center gap-1.5 transition-all active:scale-95 border ${
+                    selectedReminder.completed
+                      ? 'bg-[#006c55] dark:bg-emerald-500 border-[#006c55] dark:border-emerald-500 text-white dark:text-slate-950'
+                      : 'bg-slate-100/90 dark:bg-white/10 border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-200 hover:border-[#006c55]/50 hover:text-[#006c55] dark:hover:text-emerald-400'
+                  }`}
+                  title={selectedReminder.completed ? 'Reabrir lembrete' : 'Marcar como concluído'}
+                >
+                  <Check size={12} strokeWidth={2.75} />
+                  <span>{selectedReminder.completed ? 'Concluído' : 'Concluir'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => toggleStar(selectedReminder.id, e)}
+                  className={`w-7 h-7 rounded-full flex items-center justify-center border transition-all active:scale-95 ${
+                    selectedReminder.isStarred
+                      ? 'bg-amber-50 dark:bg-amber-500/20 border-amber-200 dark:border-amber-400/30 text-amber-500 dark:text-amber-300'
+                      : 'bg-slate-100/90 dark:bg-white/10 border-slate-200/70 dark:border-white/10 text-slate-400 dark:text-slate-400 hover:text-amber-500'
+                  }`}
+                  title={selectedReminder.isStarred ? 'Remover prioridade' : 'Marcar como prioritário'}
+                >
+                  <Star size={13} fill={selectedReminder.isStarred ? 'currentColor' : 'none'} strokeWidth={2.25} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    startEdit(selectedReminder);
+                    setSelectedReminder(null);
+                  }}
+                  className="w-7 h-7 rounded-full bg-slate-100/90 dark:bg-white/10 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-200/80 dark:hover:bg-white/15 flex items-center justify-center transition-all active:scale-95"
+                  title="Editar lembrete"
+                >
+                  <Pencil size={13} />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedReminder(null)}
+                className="w-7 h-7 rounded-full bg-slate-100/90 dark:bg-white/10 text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/15 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-all active:scale-95"
+                title="Fechar"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto no-scrollbar space-y-2.5">
+              {/* Badges Row */}
+              <div className="flex items-center flex-wrap gap-1.5">
+                {(() => {
+                  const typeConfig = getTypeConfig(selectedReminder.type);
+                  const TypeIcon = typeConfig.icon;
+                  return (
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${typeConfig.bg} ${typeConfig.border} ${typeConfig.color}`}>
+                      <TypeIcon size={11} />
+                      <span>{typeConfig.label}</span>
+                    </span>
+                  );
+                })()}
+
+                {(() => {
+                  const due = !selectedReminder.completed ? getDueAlert(selectedReminder.timestamp) : null;
+                  if (!due) return null;
+                  return (
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-semibold ${due.color}`}>
+                      {due.text}
+                    </span>
+                  );
+                })()}
+              </div>
+
+              {/* Title */}
+              <h3
+                className={`text-[16px] font-bold tracking-[-0.015em] leading-snug ${
+                  selectedReminder.completed
+                    ? 'text-slate-400 dark:text-slate-500 line-through'
+                    : 'text-slate-900 dark:text-white'
+                }`}
+              >
+                {selectedReminder.title}
+              </h3>
+
+              {/* Schedule Chips */}
+              <div className="flex flex-wrap gap-1.5">
+                <div className="inline-flex items-center gap-1.5 bg-slate-50/90 dark:bg-slate-800/70 px-2.5 py-1 rounded-xl border border-slate-200/70 dark:border-white/10 text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                  <CalendarIcon size={12} className="text-[#006c55] dark:text-emerald-400" />
+                  <span>{selectedReminder.date?.split('-').reverse().join('/') || '--/--/----'}</span>
+                </div>
+                <div className="inline-flex items-center gap-1.5 bg-slate-50/90 dark:bg-slate-800/70 px-2.5 py-1 rounded-xl border border-slate-200/70 dark:border-white/10 text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                  <Clock size={12} className="text-[#006c55] dark:text-emerald-400" />
+                  <span>{selectedReminder.time || '--:--'}</span>
+                </div>
+              </div>
+
+              {/* Description Card */}
+              <div className="bg-slate-50/80 dark:bg-slate-800/60 p-3 rounded-2xl border border-slate-200/70 dark:border-white/10">
+                <p
+                  className={`text-[12.5px] leading-relaxed whitespace-pre-wrap ${
+                    selectedReminder.text?.trim()
+                      ? 'text-slate-600 dark:text-slate-300 font-normal'
+                      : 'text-slate-400 dark:text-slate-500 italic'
+                  }`}
+                >
+                  {selectedReminder.text?.trim() || 'Sem observações adicionais.'}
+                </p>
+              </div>
+
+              {/* Share */}
+              <div className="space-y-1.5 pt-0.5">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 ml-0.5 block">
+                  Compartilhar
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => shareReminder(selectedReminder, 'internal')}
+                    className="h-8 rounded-xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-all hover:bg-white dark:hover:bg-slate-800 active:scale-95"
+                  >
+                    <Share2 size={12} />
+                    <span>Thoth Rede</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => shareReminder(selectedReminder, 'external')}
+                    className="h-8 rounded-xl bg-emerald-50/90 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-400/25 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-all hover:bg-emerald-100/80 dark:hover:bg-emerald-500/25 active:scale-95"
+                  >
+                    <MessageCircle size={12} />
+                    <span>Enviar</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer Delete */}
+            <div className="pt-2.5 mt-2 border-t border-slate-200/70 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmId(selectedReminder.id)}
+                className="h-8 w-full rounded-xl bg-rose-50/90 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500 hover:text-white dark:hover:bg-rose-500 dark:hover:text-white transition-all font-semibold text-[11.5px] flex items-center justify-center gap-1.5 border border-rose-200/70 dark:border-rose-400/25 active:scale-[0.98]"
+              >
+                <Trash2 size={13} />
+                <span>Excluir Lembrete</span>
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Modal: Agenda Completa */}
+      <AnimatePresence>
+        {isAgendaOpen && (
+          <motion.div
+            key="reminder-agenda"
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 18 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 34 }}
+            className="absolute inset-0 z-[80] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl p-3.5 flex flex-col"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-200/70 dark:border-white/10">
+              <div className="flex flex-col">
+                <h3 className="text-[15px] font-bold text-slate-900 dark:text-white tracking-[-0.015em] leading-tight">
+                  Agenda
+                </h3>
+                <span className="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-[#006c55] dark:text-emerald-400 capitalize mt-0.5">
+                  {calendarData.monthName} {calendarData.year}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={prevMonth}
+                  className="w-7 h-7 rounded-full bg-slate-100/90 dark:bg-white/10 text-slate-500 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-200/80 dark:hover:bg-white/15 flex items-center justify-center transition-all active:scale-95"
+                  title="Mês anterior"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={nextMonth}
+                  className="w-7 h-7 rounded-full bg-slate-100/90 dark:bg-white/10 text-slate-500 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-200/80 dark:hover:bg-white/15 flex items-center justify-center transition-all active:scale-95"
+                  title="Próximo mês"
+                >
+                  <ChevronRight size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsAgendaOpen(false)}
+                  className="w-7 h-7 rounded-full bg-slate-100/90 dark:bg-white/10 text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-white/15 flex items-center justify-center transition-all active:scale-95 ml-0.5"
+                  title="Fechar agenda"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 flex flex-col min-h-0">
+              {/* Weekdays */}
+              <div className="grid grid-cols-7 gap-1 mb-1">
+                {['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((d, i) => (
+                  <div key={i} className="text-center text-[9.5px] font-semibold text-slate-400 dark:text-slate-500 uppercase py-0.5">
+                    {d}
+                  </div>
+                ))}
+              </div>
+
+              {/* Days Grid */}
+              <div className="grid grid-cols-7 gap-1">
+                {calendarData.days.map((day, i) => {
+                  const dayReminders = getRemindersForDay(day);
+                  const isToday =
+                    day === new Date().getDate() &&
+                    calendarData.month === new Date().getMonth() &&
+                    calendarData.year === new Date().getFullYear();
+                  const hasPriority = dayReminders.some(r => r.isStarred);
+                  const isSelected = day !== null && day === selectedDay;
+
                   return (
                     <button
-                      key={filter.id}
                       type="button"
-                      onClick={() => setNewType(filter.id as any)}
-                      className={`flex flex-col items-center justify-center p-2 rounded-xl border transition-all ${isActive
-                        ? `${filter.bg} dark:bg-emerald-950/30 border-2 ${filter.color.replace('text-', 'border-')} font-bold`
-                        : 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
-                        }`}
+                      key={i}
+                      disabled={!day}
+                      onClick={() => day && setSelectedDay(day)}
+                      className={`aspect-square rounded-lg border flex flex-col items-center justify-center relative transition-all tabular-nums ${
+                        !day
+                          ? 'opacity-0 pointer-events-none border-transparent'
+                          : isSelected
+                            ? 'bg-[#006c55]/15 dark:bg-emerald-500/20 border-[#006c55] dark:border-emerald-400 text-[#006c55] dark:text-emerald-300 shadow-sm'
+                            : isToday
+                              ? 'bg-[#006c55] dark:bg-emerald-500 border-[#006c55] dark:border-emerald-400 text-white dark:text-slate-950 shadow-sm'
+                              : dayReminders.length > 0
+                                ? 'bg-white dark:bg-slate-800/90 border-slate-200/80 dark:border-white/15 text-slate-900 dark:text-white hover:border-[#006c55]/50'
+                                : 'bg-slate-50/70 dark:bg-slate-800/30 border-slate-100 dark:border-white/5 text-slate-400 dark:text-slate-500 hover:bg-slate-100/80 dark:hover:bg-slate-800/60'
+                      }`}
                     >
-                      <Icon size={14} className={isActive ? filter.color : 'text-slate-400'} />
-                      <span className={`text-[9px] font-bold mt-1 ${isActive ? filter.color : 'text-slate-500'}`}>
-                        {filter.label}
-                      </span>
+                      <span className="text-[11px] font-semibold leading-none">{day}</span>
+
+                      {dayReminders.length > 0 && (
+                        <div className="absolute bottom-1 flex gap-0.5">
+                          <div
+                            className={`w-1 h-1 rounded-full ${
+                              isToday && !isSelected
+                                ? 'bg-white dark:bg-slate-950'
+                                : 'bg-[#006c55] dark:bg-emerald-400'
+                            }`}
+                          />
+                          {hasPriority && (
+                            <div
+                              className={`w-1 h-1 rounded-full ${
+                                isToday && !isSelected ? 'bg-amber-200' : 'bg-amber-400'
+                              }`}
+                            />
+                          )}
+                        </div>
+                      )}
                     </button>
                   );
                 })}
               </div>
-            </div>
 
-            <div className="space-y-1">
-              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Título</label>
-              <input
-                type="text"
-                placeholder="Ex: Entrega de Projeto"
-                value={newTitle}
-                onChange={e => handleTitleChange(e.target.value)}
-                className="w-full h-10 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl px-3 font-bold text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Descrição</label>
-              <textarea
-                placeholder="Detalhes do lembrete..."
-                value={newText}
-                onChange={e => handleTextChange(e.target.value)}
-                className="w-full h-20 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl p-3 font-medium text-sm text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all resize-none"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <label className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 tracking-widest ml-0.5">Data</label>
-                <input
-                  type="date"
-                  value={newDate}
-                  onChange={e => setNewDate(e.target.value)}
-                  className="w-full h-10 bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 font-bold text-sm text-slate-700 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 tracking-widest ml-0.5">Hora</label>
-                <input
-                  type="time"
-                  value={newTime}
-                  onChange={e => setNewTime(e.target.value)}
-                  className="w-full h-10 bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 font-bold text-sm text-slate-700 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all"
-                />
-              </div>
-            </div>
-          </div>
-
-          <button
-            onClick={addReminder}
-            disabled={!newTitle.trim()}
-            className="w-full h-10 bg-gradient-to-r from-[#006c55] via-[#007a62] to-[#00876a] text-white rounded-xl font-black text-[9px] uppercase tracking-widest shadow-xl shadow-[#006c55]/20 hover:shadow-2xl hover:shadow-[#006c55]/30 disabled:opacity-50 disabled:cursor-not-allowed transition-all mt-3 flex items-center justify-center gap-1.5"
-          >
-            {editingReminderId ? <Check size={14} /> : <Plus size={14} />}
-            <span>{editingReminderId ? 'Salvar Alterações' : 'Adicionar Lembrete'}</span>
-          </button>
-        </div>
-      )}
-
-      {/* Modal: Detalhes do Lembrete */}
-      {selectedReminder && (
-        <div className="absolute inset-0 z-[70] bg-gradient-to-br from-white to-white/95 dark:from-slate-900 dark:to-slate-800 p-3.5 flex flex-col animate-in slide-in-from-bottom duration-300">
-          <div className="flex justify-between items-center mb-3">
-            <div className="flex gap-1.5 items-center">
-              <button
-                onClick={(e) => toggleStar(selectedReminder.id, e as any)}
-                className={`${selectedReminder.isStarred ? 'text-amber-400' : 'text-slate-300'} transition-colors`}
-              >
-                <Star size={20} fill={selectedReminder.isStarred ? 'currentColor' : 'none'} strokeWidth={3} />
-              </button>
-              <button
-                onClick={() => {
-                  startEdit(selectedReminder);
-                  setSelectedReminder(null);
-                }}
-                className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center hover:bg-slate-200 transition-all active:scale-95"
-                title="Editar lembrete"
-              >
-                <Pencil size={14} />
-              </button>
-            </div>
-            <button onClick={() => setSelectedReminder(null)} className="p-1 text-slate-400 hover:text-slate-900 transition-colors">
-              <X size={20} />
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto no-scrollbar">
-            {/* Type Badge */}
-            <div className="mb-2.5">
-              {(() => {
-                const typeConfig = getTypeConfig(selectedReminder.type);
-                const TypeIcon = typeConfig.icon;
-                return (
-                  <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${typeConfig.bg} ${typeConfig.border}`}>
-                    <TypeIcon size={12} className={typeConfig.color} />
-                    <span className={`text-[10px] font-black uppercase tracking-tighter ${typeConfig.color}`}>
-                      {typeConfig.label}
-                    </span>
-                  </div>
-                );
-              })()}
-            </div>
-
-            <h3 className="text-lg font-black text-slate-900 dark:text-white mb-2.5 leading-tight">{selectedReminder.title}</h3>
-
-            <div className="flex flex-wrap gap-2 mb-3">
-              <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 rounded-xl border border-slate-200/70 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                <CalendarIcon size={13} className="text-[#006c55] dark:text-emerald-400" />
-                {selectedReminder.date?.split('-').reverse().join('/')}
-              </div>
-              <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 rounded-xl border border-slate-200/70 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                <Clock size={13} className="text-[#006c55] dark:text-emerald-400" />
-                {selectedReminder.time}
-              </div>
-            </div>
-
-            <p className="text-sm text-slate-600 dark:text-slate-300 font-medium leading-relaxed bg-gradient-to-br from-slate-50/50 to-white dark:from-slate-800/50 dark:to-slate-800 p-3 rounded-xl border border-slate-100 dark:border-slate-700 mb-4">
-              {selectedReminder.text}
-            </p>
-
-            <div className="space-y-2">
-              <label className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 tracking-widest ml-0.5">Compartilhar</label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => shareReminder(selectedReminder, 'internal')}
-                  className="h-9 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all hover:bg-slate-50 dark:hover:bg-slate-700"
-                >
-                  <Share2 size={13} />
-                  <span>Thoth Rede</span>
-                </button>
-                <button
-                  onClick={() => shareReminder(selectedReminder, 'external')}
-                  className="h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-400/25 font-bold text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all hover:bg-emerald-100 dark:hover:bg-emerald-500/25"
-                >
-                  <MessageCircle size={13} />
-                  <span>Nativo</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <button
-            onClick={() => setDeleteConfirmId(selectedReminder.id)}
-            className="h-9 w-full rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500 hover:text-white transition-all font-bold uppercase text-[10px] tracking-wider mt-3 flex items-center justify-center gap-1.5 border border-rose-200/70 dark:border-rose-400/25"
-          >
-            <Trash2 size={13} />
-            <span>Excluir Lembrete</span>
-          </button>
-        </div>
-      )}
-
-      {isAgendaOpen && (
-        <div className="absolute inset-0 z-[80] glass-panel-dark backdrop-blur-2xl p-3.5 flex flex-col animate-in slide-in-from-bottom duration-500">
-          <div className="flex justify-between items-center mb-1.5">
-            <h3 className="text-base font-black text-slate-900 uppercase tracking-tight">Agenda</h3>
-            <button onClick={() => setIsAgendaOpen(false)} className="p-1 text-slate-400 hover:text-slate-900 transition-colors">
-              <X size={20} />
-            </button>
-          </div>
-
-          <div className="flex-1 flex flex-col min-h-0">
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="text-xs font-black uppercase tracking-widest text-[#006c55] capitalize">
-                {calendarData.monthName} {calendarData.year}
-              </span>
-              <div className="hidden md:flex gap-1.5">
-                <button onClick={prevMonth} className="p-1 text-slate-400 hover:text-[#006c55] transition-colors">
-                  <ChevronLeft size={16} />
-                </button>
-                <button onClick={nextMonth} className="p-1 text-slate-400 hover:text-[#006c55] transition-colors">
-                  <ChevronRight size={16} />
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-7 gap-1 mb-1">
-              {['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((d, i) => (
-                <div key={i} className="text-center text-[10px] font-black text-slate-300 uppercase py-0.5">
-                  {d}
+              {/* Legend */}
+              <div className="mt-2 flex flex-wrap gap-3 px-0.5">
+                <div className="flex items-center gap-1.5">
+                  <div className="w-1.5 h-1.5 rounded-full bg-[#006c55] dark:bg-emerald-400" />
+                  <span className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400">Hoje</span>
                 </div>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-7 gap-1 flex-1">
-              {calendarData.days.map((day, i) => {
-                const dayReminders = getRemindersForDay(day);
-                const isToday = day === new Date().getDate() &&
-                  calendarData.month === new Date().getMonth() &&
-                  calendarData.year === new Date().getFullYear();
-                const hasPriority = dayReminders.some(r => r.isStarred);
-                const hasFuture = day && (new Date(calendarData.year, calendarData.month, day) > new Date());
-
-                return (
-                  <div
-                    key={i}
-                    onClick={() => dayReminders.length > 0 && setSelectedDay(day)}
-                    className={`aspect-square rounded-lg border flex flex-col items-center justify-center relative transition-all cursor-pointer ${!day
-                      ? 'opacity-0 pointer-events-none'
-                      : (day === selectedDay)
-                        ? 'bg-[#006c55]/10 border-[#006c55] text-[#006c55]'
-                        : isToday
-                          ? 'bg-gradient-to-br from-[#006c55] to-[#00876a] border-[#006c55] text-white'
-                          : dayReminders.length > 0
-                            ? 'bg-gradient-to-br from-white to-white/95 border-[#006c55]/20 text-slate-900'
-                            : 'bg-slate-50/50 border-slate-100 text-slate-400'
-                      }`}
-                  >
-                    <span className={`text-xs font-black ${isToday ? 'text-white' : 'text-slate-900'}`}>
-                      {day}
-                    </span>
-
-                    {dayReminders.length > 0 && (
-                      <div className="absolute bottom-1 flex gap-0.5">
-                        <div className={`w-1.5 h-1.5 rounded-full ${isToday ? 'bg-white' : 'bg-[#006c55]'}`} />
-                        {hasPriority && <div className={`w-1.5 h-1.5 rounded-full ${isToday ? 'bg-white' : 'bg-amber-400'}`} />}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="mt-2.5 flex flex-wrap gap-3">
-              <div className="flex items-center gap-1.5">
-                <div className="w-2 h-2 rounded-full bg-[#006c55]" />
-                <span className="text-[9px] font-black text-slate-400 uppercase tracking-tighter">Hoje</span>
+                <div className="flex items-center gap-1.5">
+                  <div className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                  <span className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400">Prioritário</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="w-1.5 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600" />
+                  <span className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400">Com lembrete</span>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <div className="w-2 h-2 rounded-full bg-amber-400" />
-                <span className="text-[9px] font-black text-slate-400 uppercase tracking-tighter">Prioritário</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <div className="w-2 h-2 rounded-full bg-slate-300" />
-                <span className="text-[9px] font-black text-slate-400 uppercase tracking-tighter">Com Lembrete</span>
-              </div>
-            </div>
 
-            {/* Reminders for Selected Day */}
-            <div className="mt-3 flex-1 overflow-y-auto no-scrollbar">
-              {selectedDay ? (
-                <>
-                  <div className="flex items-center justify-between mb-2 border-b border-slate-100 pb-1.5">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-[#006c55]">
-                      Lembretes do dia {selectedDay}
-                    </span>
-                    <span className="text-[9px] font-bold text-slate-400">
-                      {getRemindersForDay(selectedDay).length} item(s)
-                    </span>
-                  </div>
-                  <div className="space-y-1.5 pb-2">
-                    {getRemindersForDay(selectedDay).map(reminder => {
-                      const typeCfg = getTypeConfig(reminder.type);
-                      const ICfg = typeCfg.icon;
-                      return (
-                        <div
-                          key={reminder.id}
-                          onClick={() => setSelectedReminder(reminder)}
-                          className="flex items-center justify-between p-2 rounded-xl bg-slate-50/50 border border-slate-100 hover:bg-white hover:shadow-md transition-all cursor-pointer group"
-                        >
-                          <div className="flex items-center gap-2">
-                            <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${typeCfg.bg}`}>
-                              <ICfg size={13} className={typeCfg.color} />
+              {/* Reminders for Selected Day */}
+              <div className="mt-2.5 flex-1 overflow-y-auto no-scrollbar min-h-0">
+                {selectedDay ? (
+                  <>
+                    <div className="flex items-center justify-between mb-1.5 border-b border-slate-200/70 dark:border-white/10 pb-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#006c55] dark:text-emerald-400">
+                        Dia {selectedDay}
+                      </span>
+                      <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 tabular-nums">
+                        {getRemindersForDay(selectedDay).length} item(s)
+                      </span>
+                    </div>
+                    <div className="space-y-1.5 pb-1">
+                      {getRemindersForDay(selectedDay).map(reminder => {
+                        const typeCfg = getTypeConfig(reminder.type);
+                        const ICfg = typeCfg.icon;
+                        return (
+                          <div
+                            key={reminder.id}
+                            onClick={() => setSelectedReminder(reminder)}
+                            className="flex items-center justify-between p-2 rounded-xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/70 dark:border-white/10 hover:bg-white dark:hover:bg-slate-800 hover:shadow-sm transition-all cursor-pointer group/item"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 border ${typeCfg.bg} ${typeCfg.border}`}>
+                                <ICfg size={13} className={typeCfg.color} />
+                              </div>
+                              <div className="min-w-0">
+                                <h5 className="text-[12px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
+                                  {reminder.title}
+                                </h5>
+                                <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                                  {reminder.time}
+                                </p>
+                              </div>
                             </div>
-                            <div>
-                              <h5 className="text-[12px] font-bold text-slate-900 leading-tight line-clamp-1">{reminder.title}</h5>
-                              <p className="text-[10px] text-slate-500 line-clamp-1">{reminder.time}</p>
-                            </div>
+                            <ChevronRight size={14} className="text-slate-400 dark:text-slate-500 group-hover/item:text-[#006c55] dark:group-hover/item:text-emerald-400 group-hover/item:translate-x-0.5 transition-all flex-shrink-0" />
                           </div>
-                          <ChevronRight size={14} className="text-slate-300 group-hover:text-[#006c55] group-hover:translate-x-1 transition-all" />
-                        </div>
-                      );
-                    })}
-                    {getRemindersForDay(selectedDay).length === 0 && (
-                      <p className="text-center py-5 text-[10px] font-bold text-slate-400">Nenhum lembrete para este dia.</p>
-                    )}
+                        );
+                      })}
+                      {getRemindersForDay(selectedDay).length === 0 && (
+                        <p className="text-center py-4 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                          Nenhum lembrete para este dia.
+                        </p>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="h-full flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 py-3">
+                    <CalendarIcon size={22} className="mb-1 opacity-60" />
+                    <p className="text-[10.5px] font-medium">Toque em um dia para visualizar</p>
                   </div>
-                </>
-              ) : (
-                <div className="h-full flex flex-col items-center justify-center opacity-40">
-                  <CalendarIcon size={28} className="text-slate-300 mb-1.5" />
-                  <p className="text-[10px] font-black uppercase tracking-widest">Selecione um dia</p>
-                </div>
-              )}
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Confirmação de Exclusão */}
-      {deleteConfirmId && (
-        <div className="absolute inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3.5 animate-in fade-in duration-300">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/15 rounded-2xl p-4 w-full max-w-[260px] shadow-2xl flex flex-col items-center text-center animate-in zoom-in-95 duration-300">
-            <div className="w-11 h-11 bg-rose-50 dark:bg-rose-500/20 text-rose-500 rounded-full flex items-center justify-center mb-2.5">
-              <AlertCircle size={20} />
-            </div>
-            <h4 className="text-sm font-black text-slate-900 dark:text-white mb-1">Excluir lembrete?</h4>
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">
-              Esta ação não pode ser desfeita. O lembrete será removido permanentemente.
-            </p>
+      <AnimatePresence>
+        {deleteConfirmId && (
+          <motion.div
+            key="reminder-delete"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="absolute inset-0 z-[100] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3.5"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 8 }}
+              transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+              className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/15 rounded-2xl p-4 w-full max-w-[260px] shadow-2xl flex flex-col items-center text-center"
+            >
+              <div className="w-10 h-10 bg-rose-50 dark:bg-rose-500/20 border border-rose-200/70 dark:border-rose-400/25 text-rose-500 dark:text-rose-400 rounded-full flex items-center justify-center mb-2.5">
+                <AlertCircle size={19} />
+              </div>
+              <h4 className="text-[14px] font-bold text-slate-900 dark:text-white tracking-[-0.01em] mb-1">
+                Excluir lembrete?
+              </h4>
+              <p className="text-[11.5px] font-normal text-slate-500 dark:text-slate-400 mb-3.5 leading-relaxed">
+                Esta ação não pode ser desfeita e o lembrete será removido permanentemente.
+              </p>
 
-            <div className="flex flex-col gap-1.5 w-full">
-              <button
-                onClick={() => handleDelete(deleteConfirmId)}
-                className="h-10 bg-gradient-to-r from-rose-500 to-rose-600 text-white rounded-xl font-bold text-[10px] uppercase tracking-widest hover:from-rose-600 hover:to-rose-700 transition-all"
-              >
-                Confirmar Exclusão
-              </button>
-              <button
-                onClick={() => setDeleteConfirmId(null)}
-                className="h-10 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-200 rounded-xl font-bold text-[10px] uppercase tracking-widest hover:bg-slate-50 dark:hover:bg-slate-700 transition-all border border-slate-200 dark:border-slate-700"
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+              <div className="flex flex-col gap-1.5 w-full">
+                <button
+                  type="button"
+                  onClick={() => handleDelete(deleteConfirmId)}
+                  className="h-9 bg-rose-600 hover:bg-rose-700 dark:bg-rose-500 dark:hover:bg-rose-400 text-white rounded-xl font-semibold text-[11.5px] transition-all active:scale-[0.98]"
+                >
+                  Confirmar Exclusão
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmId(null)}
+                  className="h-9 bg-slate-100/90 dark:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl font-semibold text-[11.5px] hover:bg-slate-200/90 dark:hover:bg-white/15 transition-all active:scale-[0.98]"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <style jsx="true">{`
         .no-scrollbar::-webkit-scrollbar { display: none; }

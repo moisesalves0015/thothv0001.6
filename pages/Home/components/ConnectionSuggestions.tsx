@@ -81,13 +81,13 @@ const ConnectionSuggestions: React.FC<ConnectionSuggestionsProps> = ({ className
   }
 
   return (
-    <div className={`relative w-full flex flex-col liquid-glass rounded-[24px] px-0 pt-3 pb-0 overflow-hidden shadow-2xl group ${className || 'h-auto lg:h-[345px]'}`}>
+    <div className={`relative w-full flex flex-col liquid-glass rounded-[24px] px-0 pt-3 pb-0 overflow-hidden shadow-2xl border border-white/40 dark:border-white/10 group ${className || 'h-auto lg:h-[345px]'}`}>
       {/* Header */}
       <div className="flex flex-col flex-shrink-0 z-10 pb-2 px-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-col">
-            <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight leading-none">Conexões Sugeridas</h2>
-            <span className="text-[10px] uppercase tracking-[0.2em] font-black text-[#006c55] dark:text-emerald-400 mt-0.5">
+            <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">Conexões Sugeridas</h2>
+            <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1">
               expanda sua rede acadêmica
             </span>
           </div>
@@ -97,10 +97,10 @@ const ConnectionSuggestions: React.FC<ConnectionSuggestionsProps> = ({ className
             <button
               onClick={refresh}
               disabled={refreshing}
-              className="w-8 h-8 rounded-full bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-slate-200/80 dark:border-white/15 shadow-sm active:scale-95 flex items-center justify-center"
+              className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-slate-200/70 dark:border-white/10 shadow-sm active:scale-95 flex items-center justify-center"
               title="Atualizar sugestões"
             >
-              <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
+              <RefreshCw size={15} strokeWidth={1.75} className={refreshing ? 'animate-spin' : ''} />
             </button>
 
             {/* Filter Button */}
@@ -108,18 +108,18 @@ const ConnectionSuggestions: React.FC<ConnectionSuggestionsProps> = ({ className
               <button
                 onClick={() => setIsFilterOpen(!isFilterOpen)}
                 className={`w-8 h-8 flex items-center justify-center rounded-full transition-all ${isFilterOpen ?
-                  'bg-[#006c55] text-white shadow-lg shadow-[#006c55]/25' :
-                  'bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 border border-slate-200/80 dark:border-white/15 shadow-sm'
+                  'bg-[#006c55] text-white shadow-md shadow-[#006c55]/20' :
+                  'bg-white/75 dark:bg-slate-800/75 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 border border-slate-200/70 dark:border-white/10 shadow-sm'
                   } active:scale-95`}
                 title="Filtrar conexões"
               >
-                <Filter size={16} />
+                <Filter size={15} strokeWidth={1.75} />
               </button>
 
               {isFilterOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-48 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-white/15 rounded-2xl shadow-2xl z-50 py-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
+                <div className="absolute right-0 top-full mt-1.5 w-48 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/70 dark:border-white/10 rounded-2xl shadow-2xl z-50 py-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
                   <div className="px-3 py-1.5 border-b border-slate-100 dark:border-white/10">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Filtrar por</span>
+                    <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Filtrar por</span>
                   </div>
                   {[
                     { id: 'all', label: 'Todas', icon: Sparkles, count: allSuggestionsCount },
@@ -141,11 +141,11 @@ const ConnectionSuggestions: React.FC<ConnectionSuggestionsProps> = ({ className
                           }`}
                       >
                         <div className="flex items-center gap-2.5">
-                          <Icon size={13} className={isActive ? 'text-[#006c55] dark:text-emerald-400' : 'text-slate-400'} />
+                          <Icon size={13} strokeWidth={1.75} className={isActive ? 'text-[#006c55] dark:text-emerald-400' : 'text-slate-400'} />
                           <span className="text-[12px] font-medium">{filter.label}</span>
                         </div>
                         {filter.count > 0 && (
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isActive ?
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full tabular-nums ${isActive ?
                             'bg-[#006c55] text-white' :
                             'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300'
                             }`}>
@@ -163,17 +163,17 @@ const ConnectionSuggestions: React.FC<ConnectionSuggestionsProps> = ({ className
             <div className="hidden md:flex gap-1.5">
               <button
                 onClick={() => handleScroll('left')}
-                className="w-8 h-8 rounded-full bg-white/80 dark:bg-slate-800/80 text-[#006c55] dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 flex items-center justify-center transition-all border border-slate-200/80 dark:border-white/15 shadow-sm active:scale-95"
+                className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 text-[#006c55] dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 flex items-center justify-center transition-all border border-slate-200/70 dark:border-white/10 shadow-sm active:scale-95"
                 aria-label="Rolar para esquerda"
               >
-                <ChevronLeft size={16} />
+                <ChevronLeft size={15} strokeWidth={1.75} />
               </button>
               <button
                 onClick={() => handleScroll('right')}
-                className="w-8 h-8 rounded-full bg-white/80 dark:bg-slate-800/80 text-[#006c55] dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 flex items-center justify-center transition-all border border-slate-200/80 dark:border-white/15 shadow-sm active:scale-95"
+                className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 text-[#006c55] dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 flex items-center justify-center transition-all border border-slate-200/70 dark:border-white/10 shadow-sm active:scale-95"
                 aria-label="Rolar para direita"
               >
-                <ChevronRight size={16} />
+                <ChevronRight size={15} strokeWidth={1.75} />
               </button>
             </div>
           </div>

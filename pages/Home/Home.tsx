@@ -54,10 +54,10 @@ const Home: React.FC = () => {
     <div className="flex flex-col gap-[20px] mt-0 animate-in fade-in duration-500">
       <div className="thoth-page-header hidden lg:flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="inline-flex flex-col">
-          <h1 className="text-[28px] md:text-[32px] font-black text-slate-900 dark:text-white tracking-tight leading-tight drop-shadow-[0_1px_1px_rgba(255,255,255,0.75)] dark:drop-shadow-none">
+          <h1 className="text-[28px] md:text-[31px] font-semibold text-slate-900 dark:text-white tracking-[-0.025em] leading-tight drop-shadow-[0_1px_1px_rgba(255,255,255,0.75)] dark:drop-shadow-none">
             Bem-vindo, {firstName}
           </h1>
-          <p className="text-slate-700 dark:text-slate-300 text-sm font-medium drop-shadow-[0_1px_1px_rgba(255,255,255,0.65)] dark:drop-shadow-none">{subtitle}</p>
+          <p className="text-slate-600 dark:text-slate-300 text-sm font-normal drop-shadow-[0_1px_1px_rgba(255,255,255,0.65)] dark:drop-shadow-none">{subtitle}</p>
         </div>
 
         {canInstall && (
