@@ -72,7 +72,6 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [isAgendaOpen, setIsAgendaOpen] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const [activeCardMenuId, setActiveCardMenuId] = useState<string | null>(null);
   const [swipedId, setSwipedId] = useState<string | null>(null);
   const filterRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -454,7 +453,6 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
             const typeConfig = getTypeConfig(reminder.type);
             const TypeIcon = typeConfig.icon;
             const alert = getDueAlert(reminder.timestamp);
-            const isMenuActive = activeCardMenuId === reminder.id;
             const isSwiped = swipedId === reminder.id;
 
             return (
@@ -464,18 +462,13 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                 axis="y"
                 index={idx}
                 accent={reminder.isStarred ? 'amber' : 'emerald'}
-                elevated={isMenuActive}
                 layoutAnimate
                 className="rounded-2xl"
               >
                 <SwipeableCard
                   isOpen={isSwiped}
-                  onOpenChange={(open) => {
-                    setSwipedId(open ? reminder.id : null);
-                    if (open) setActiveCardMenuId(null);
-                  }}
-                  disabled={isMenuActive}
-                  allowOverflow={isMenuActive}
+                  onOpenChange={(open) => setSwipedId(open ? reminder.id : null)}
+                  trayWidth={168}
                   tray={
                     <>
                       <button
@@ -484,22 +477,34 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                           startEdit(reminder);
                           setSwipedId(null);
                         }}
-                        className="flex flex-col items-center justify-center gap-0.5 w-10 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
+                        className="flex flex-col items-center justify-center gap-0.5 w-9 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
                         title="Editar lembrete"
                       >
                         <Pencil size={13} className="text-emerald-400" />
-                        <span className="text-[8.5px] font-semibold">Editar</span>
+                        <span className="text-[8px] font-semibold">Editar</span>
                       </button>
                       <button
                         onClick={(e) => {
                           toggleStar(reminder.id, e);
                           setSwipedId(null);
                         }}
-                        className="flex flex-col items-center justify-center gap-0.5 w-10 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
+                        className="flex flex-col items-center justify-center gap-0.5 w-9 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
                         title="Priorizar"
                       >
                         <Star size={13} className="text-amber-400" fill={reminder.isStarred ? 'currentColor' : 'none'} />
-                        <span className="text-[8.5px] font-semibold">Prior.</span>
+                        <span className="text-[8px] font-semibold">Prior.</span>
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          shareReminder(reminder, 'external');
+                          setSwipedId(null);
+                        }}
+                        className="flex flex-col items-center justify-center gap-0.5 w-9 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
+                        title="Compartilhar"
+                      >
+                        <Share2 size={13} className="text-sky-300" />
+                        <span className="text-[8px] font-semibold">Enviar</span>
                       </button>
                       <button
                         onClick={(e) => {
@@ -507,11 +512,11 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                           setDeleteConfirmId(reminder.id);
                           setSwipedId(null);
                         }}
-                        className="flex flex-col items-center justify-center gap-0.5 w-10 h-11 rounded-xl text-rose-300 hover:bg-rose-500/25 transition-colors"
+                        className="flex flex-col items-center justify-center gap-0.5 w-9 h-11 rounded-xl text-rose-300 hover:bg-rose-500/25 transition-colors"
                         title="Excluir lembrete"
                       >
                         <Trash2 size={13} />
-                        <span className="text-[8.5px] font-semibold">Excluir</span>
+                        <span className="text-[8px] font-semibold">Excluir</span>
                       </button>
                     </>
                   }
@@ -531,7 +536,7 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                         : 'bg-white dark:bg-slate-900 border-slate-200/85 dark:border-white/[0.1] hover:border-slate-300 dark:hover:border-white/20'
                       }`}
                   >
-                    {/* Top Row: Circular Check + Editorial Title + Star & Menu */}
+                    {/* Top Row: Circular Check + Editorial Title + Star & Swipe Trigger */}
                     <div className="flex items-start gap-2">
                       <motion.button
                         whileHover={{ scale: 1.12 }}
@@ -567,11 +572,10 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setSwipedId(null);
-                                setActiveCardMenuId(isMenuActive ? null : reminder.id);
+                                setSwipedId(isSwiped ? null : reminder.id);
                               }}
-                              className="w-5 h-5 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
-                              title="Mais opções"
+                              className={`w-5 h-5 flex items-center justify-center rounded-full transition-colors ${isSwiped ? 'bg-[#006c55] text-white' : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10'}`}
+                              title="Abrir ações rápidas"
                             >
                               <MoreHorizontal size={12} />
                             </button>
@@ -608,73 +612,6 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                         <span>{reminder.time || '--:--'}</span>
                       </div>
                     </div>
-
-                    {/* Menu Dropdown do Card de Lembrete */}
-                    {isMenuActive && (
-                      <>
-                        <div className="fixed inset-0 z-[40]" onClick={(e) => { e.stopPropagation(); setActiveCardMenuId(null); }} />
-                        <div
-                          className="absolute right-2 top-8 w-44 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-xl shadow-[0_12px_36px_rgba(0,0,0,0.2)] border border-slate-200/80 dark:border-white/15 z-[51] py-1 animate-in fade-in zoom-in-95 duration-200"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            onClick={() => {
-                              setSelectedReminder(reminder);
-                              setActiveCardMenuId(null);
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                          >
-                            <Eye size={12} /> Ver detalhes
-                          </button>
-                          <button
-                            onClick={() => {
-                              startEdit(reminder);
-                              setActiveCardMenuId(null);
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                          >
-                            <Pencil size={12} /> Editar lembrete
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              toggleComplete(reminder.id, e);
-                              setActiveCardMenuId(null);
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                          >
-                            <Check size={12} /> {reminder.completed ? 'Reabrir' : 'Concluir'}
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              toggleStar(reminder.id, e);
-                              setActiveCardMenuId(null);
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                          >
-                            <Star size={12} /> {reminder.isStarred ? 'Remover prioridade' : 'Priorizar'}
-                          </button>
-                          <button
-                            onClick={() => {
-                              shareReminder(reminder, 'external');
-                              setActiveCardMenuId(null);
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                          >
-                            <Share2 size={12} /> Compartilhar
-                          </button>
-                          <div className="h-px bg-slate-100 dark:bg-white/10 my-1 mx-2" />
-                          <button
-                            onClick={() => {
-                              setDeleteConfirmId(reminder.id);
-                              setActiveCardMenuId(null);
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition-colors"
-                          >
-                            <Trash2 size={12} /> Excluir
-                          </button>
-                        </div>
-                      </>
-                    )}
                   </div>
                 </SwipeableCard>
               </KineticCard>

@@ -7,6 +7,7 @@ interface ClickableAvatarProps {
     photoURL: string;
     displayName: string;
     size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+    shape?: 'rounded' | 'circle';
     showName?: boolean;
     nameClassName?: string;
     className?: string;
@@ -19,6 +20,7 @@ const ClickableAvatar: React.FC<ClickableAvatarProps> = ({
     photoURL,
     displayName,
     size = 'md',
+    shape = 'rounded',
     showName = false,
     nameClassName = '',
     className = '',
@@ -50,7 +52,7 @@ const ClickableAvatar: React.FC<ClickableAvatarProps> = ({
                 onClick={handleClick}
             >
                 <div
-                    className={`${sizeClasses[size]} rounded-xl overflow-hidden border-2 border-white dark:border-slate-700 shadow-sm transition-all group-hover:scale-105 group-hover:shadow-md shrink-0`}
+                    className={`${sizeClasses[size]} ${shape === 'circle' ? 'rounded-full' : 'rounded-xl'} overflow-hidden border-2 border-white dark:border-slate-700 ring-1 ring-slate-200/80 dark:ring-white/15 shadow-sm transition-all group-hover:scale-105 group-hover:shadow-md shrink-0`}
                 >
                     <img
                         src={photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${displayName || 'User'}`}

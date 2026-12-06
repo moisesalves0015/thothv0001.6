@@ -54,7 +54,6 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [newModalStep, setNewModalStep] = useState<'config' | 'payment'>('config');
   const [selectedRequest, setSelectedRequest] = useState<PrintRequest | null>(null);
-  const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const [swipedId, setSwipedId] = useState<string | null>(null);
   const [viewTab, setViewTab] = useState<'active' | 'archived'>('active');
 
@@ -461,7 +460,7 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
   const toggleArchive = async (id: string, currentArchived: boolean) => {
     try {
       await PrintService.toggleArchive(id, !currentArchived);
-      setActiveMenu(null);
+      setSwipedId(null);
     } catch (error) {
       console.error("Erro ao arquivar/restaurar pedido:", error);
     }
@@ -550,7 +549,6 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
         ) : (
           filteredRequests.map((req, idx) => {
             const config = getStatusConfig(req.status);
-            const isMenuActive = activeMenu === req.id;
             const isSwiped = swipedId === req.id;
             const statusDot =
               req.status === 'ready'
@@ -568,18 +566,13 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
                 axis="y"
                 index={idx}
                 accent="emerald"
-                elevated={isMenuActive}
                 layoutAnimate
                 className="rounded-2xl"
               >
                 <SwipeableCard
                   isOpen={isSwiped}
-                  onOpenChange={(open) => {
-                    setSwipedId(open ? req.id : null);
-                    if (open) setActiveMenu(null);
-                  }}
-                  disabled={isMenuActive}
-                  allowOverflow={isMenuActive}
+                  onOpenChange={(open) => setSwipedId(open ? req.id : null)}
+                  trayWidth={168}
                   tray={
                     <>
                       <button
@@ -588,11 +581,11 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
                           setSelectedRequest(req);
                           setSwipedId(null);
                         }}
-                        className="flex flex-col items-center justify-center gap-0.5 w-10 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
+                        className="flex flex-col items-center justify-center gap-0.5 w-9 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
                         title="Ver código de retirada"
                       >
-                        <QrCode size={14} className="text-emerald-400" />
-                        <span className="text-[8.5px] font-semibold">Código</span>
+                        <QrCode size={13} className="text-emerald-400" />
+                        <span className="text-[8px] font-semibold">Código</span>
                       </button>
                       <button
                         onClick={(e) => {
@@ -600,23 +593,39 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
                           setChatRequest(req);
                           setSwipedId(null);
                         }}
-                        className="flex flex-col items-center justify-center gap-0.5 w-10 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
+                        className="relative flex flex-col items-center justify-center gap-0.5 w-9 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
                         title="Chat com gráfica"
                       >
-                        <MessageCircle size={14} className="text-sky-300" />
-                        <span className="text-[8.5px] font-semibold">Chat</span>
+                        <MessageCircle size={13} className="text-sky-300" />
+                        <span className="text-[8px] font-semibold">Chat</span>
+                        {unreadCounts[req.id] > 0 && (
+                          <span className="absolute top-1 right-1 w-3.5 h-3.5 bg-rose-500 text-white text-[8px] font-bold rounded-full flex items-center justify-center">
+                            {unreadCounts[req.id]}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDownloadReceipt(req);
+                          setSwipedId(null);
+                        }}
+                        className="flex flex-col items-center justify-center gap-0.5 w-9 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
+                        title="Baixar comprovante PDF"
+                      >
+                        <Download size={13} className="text-white" />
+                        <span className="text-[8px] font-semibold">PDF</span>
                       </button>
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
                           toggleArchive(req.id, !!req.archived);
-                          setSwipedId(null);
                         }}
-                        className="flex flex-col items-center justify-center gap-0.5 w-10 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
+                        className="flex flex-col items-center justify-center gap-0.5 w-9 h-11 rounded-xl text-white/90 hover:bg-white/15 transition-colors"
                         title={req.archived ? 'Restaurar' : 'Arquivar'}
                       >
-                        <Archive size={14} className="text-amber-300" />
-                        <span className="text-[8.5px] font-semibold">{req.archived ? 'Rest.' : 'Arq.'}</span>
+                        <Archive size={13} className="text-amber-300" />
+                        <span className="text-[8px] font-semibold">{req.archived ? 'Rest.' : 'Arq.'}</span>
                       </button>
                     </>
                   }
@@ -662,11 +671,10 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              setSwipedId(null);
-                              setActiveMenu(activeMenu === req.id ? null : req.id);
+                              setSwipedId(isSwiped ? null : req.id);
                             }}
-                            className="w-5 h-5 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors flex-shrink-0"
-                            title="Mais opções"
+                            className={`w-5 h-5 rounded-full flex items-center justify-center transition-colors flex-shrink-0 ${isSwiped ? 'bg-[#006c55] text-white' : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10'}`}
+                            title="Abrir ações rápidas"
                           >
                             <MoreHorizontal size={13} />
                           </button>
@@ -696,97 +704,6 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
                         {req.paymentMethod === 'paid' ? 'Pago' : 'Balcão'}
                       </span>
                     </div>
-
-                    {isMenuActive && (
-                      <>
-                        <div className="fixed inset-0 z-[40]" onClick={(e) => { e.stopPropagation(); setActiveMenu(null); }} />
-                        <div className="absolute right-2 top-9 w-44 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-xl shadow-[0_12px_36px_rgba(0,0,0,0.2)] border border-slate-200/80 dark:border-white/15 z-[51] py-1 animate-in fade-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedRequest(req);
-                              setActiveMenu(null);
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                          >
-                            <QrCode size={12} /> Ver código de retirada
-                          </button>
-                          {req.pickupCode && (
-                            <button
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                await navigator.clipboard.writeText(req.pickupCode || '');
-                                toast.success('Código copiado!');
-                                setActiveMenu(null);
-                              }}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                            >
-                              <Copy size={12} /> Copiar código
-                            </button>
-                          )}
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setChatRequest(req);
-                              setActiveMenu(null);
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors relative"
-                          >
-                            <MessageCircle size={12} /> Chat com Gráfica
-                            {unreadCounts[req.id] > 0 && (
-                              <span className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 bg-rose-500 text-white text-[9px] font-semibold rounded-full flex items-center justify-center">
-                                {unreadCounts[req.id]}
-                              </span>
-                            )}
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDownloadReceipt(req);
-                              setActiveMenu(null);
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                          >
-                            <Download size={12} /> Comprovante PDF
-                          </button>
-                          <button
-                            onClick={() => {
-                              setSelectedStationId(req.stationId);
-                              setNewIsColor(req.isColor);
-                              setNewIsDuplex(req.isDuplex);
-                              setNewPages(req.pages);
-                              setIsNewModalOpen(true);
-                              setActiveMenu(null);
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                          >
-                            <RotateCcw size={12} /> Repetir Pedido
-                          </button>
-                          <div className="h-px bg-slate-100 dark:bg-white/10 my-1 mx-2" />
-                          <button
-                            onClick={() => toggleArchive(req.id, !!req.archived)}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                          >
-                            <Archive size={12} /> {req.archived ? 'Restaurar' : 'Arquivar'}
-                          </button>
-                          {req.status === 'pending' && (
-                            <button
-                              onClick={async () => {
-                                try {
-                                  await PrintService.updateStatus(req.id, 'cancelled');
-                                  setActiveMenu(null);
-                                } catch (error) {
-                                  console.error("Erro ao cancelar pedido:", error);
-                                }
-                              }}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition-colors"
-                            >
-                              <X size={12} /> Cancelar Fila
-                            </button>
-                          )}
-                        </div>
-                      </>
-                    )}
                   </div>
                 </SwipeableCard>
               </KineticCard>
@@ -1057,6 +974,48 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
                   <span className={`font-black truncate max-w-[150px] ${item.success ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-800 dark:text-slate-200'}`}>{item.value}</span>
                 </div>
               ))}
+            </div>
+
+            <div className="flex items-center gap-1.5 pt-2">
+              {selectedRequest.pickupCode && (
+                <button
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(selectedRequest.pickupCode || '');
+                    toast.success('Código copiado!');
+                  }}
+                  className="flex-1 h-8 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[10px] font-bold flex items-center justify-center gap-1 hover:bg-slate-200 dark:hover:bg-white/15 transition-colors"
+                >
+                  <Copy size={11} /> Copiar
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  setSelectedStationId(selectedRequest.stationId);
+                  setNewIsColor(selectedRequest.isColor);
+                  setNewIsDuplex(selectedRequest.isDuplex);
+                  setNewPages(selectedRequest.pages);
+                  setSelectedRequest(null);
+                  setIsNewModalOpen(true);
+                }}
+                className="flex-1 h-8 rounded-xl bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-400 text-[10px] font-bold flex items-center justify-center gap-1 hover:bg-[#006c55]/20 transition-colors"
+              >
+                <RotateCcw size={11} /> Repetir
+              </button>
+              {selectedRequest.status === 'pending' && (
+                <button
+                  onClick={async () => {
+                    try {
+                      await PrintService.updateStatus(selectedRequest.id, 'cancelled');
+                      setSelectedRequest(null);
+                    } catch (error) {
+                      console.error('Erro ao cancelar pedido:', error);
+                    }
+                  }}
+                  className="flex-1 h-8 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[10px] font-bold flex items-center justify-center gap-1 hover:bg-rose-100 dark:hover:bg-rose-500/25 transition-colors"
+                >
+                  <X size={11} /> Cancelar
+                </button>
+              )}
             </div>
           </div>
         )

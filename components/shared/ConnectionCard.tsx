@@ -27,7 +27,6 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
 }) => {
   const [status, setStatus] = useState<'none' | 'pending_sent' | 'pending_received' | 'accepted'>(initialStatus || 'none');
   const [loading, setLoading] = useState(false);
-  const [showMenu, setShowMenu] = useState(false);
   const [isQuickDrawerOpen, setIsQuickDrawerOpen] = useState(false);
   const [showRejectConfirm, setShowRejectConfirm] = useState(false);
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
@@ -50,14 +49,12 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
     } catch {
       toast.error('Não foi possível copiar o link.');
     }
-    setShowMenu(false);
     setIsQuickDrawerOpen(false);
   };
 
   const handleCardPanEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     if (Math.abs(info.offset.x) > Math.abs(info.offset.y) * 1.25) {
       if (info.offset.x < -50) {
-        setShowMenu(false);
         setIsQuickDrawerOpen(true);
       } else if (info.offset.x > 40 && isQuickDrawerOpen) {
         setIsQuickDrawerOpen(false);
@@ -139,7 +136,7 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
           break;
       }
 
-      setShowMenu(false);
+      setIsQuickDrawerOpen(false);
       if (onActionComplete) onActionComplete();
     } catch (error) {
       console.error("Erro na ação de conexão:", error);
@@ -158,7 +155,7 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
   return (
     <motion.div
       onPanEnd={handleCardPanEnd}
-      className={`thoth-card-surface flex-shrink-0 w-[190px] h-[260px] relative rounded-[20px] transition-all duration-500 group border border-white/25 dark:border-white/10 ${showMenu || isQuickDrawerOpen || showRejectConfirm || showRemoveConfirm ? 'z-50' : ''}`}
+      className={`thoth-card-surface flex-shrink-0 w-[190px] h-[260px] relative rounded-[20px] transition-all duration-500 group border border-white/25 dark:border-white/10 ${isQuickDrawerOpen || showRejectConfirm || showRemoveConfirm ? 'z-50' : ''}`}
     >
       <div
         className="thoth-sheen-sweep absolute inset-0 rounded-[20px] overflow-hidden cursor-pointer ring-1 ring-inset ring-white/20"
@@ -174,7 +171,7 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
         <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/25 to-slate-950/15 transition-opacity duration-500" />
       </div>
 
-      {/* Top Editorial Floating Meta & Quick Menu */}
+      {/* Top Editorial Floating Meta & Unified Drawer Trigger */}
       <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-1.5 z-20">
         {author.course ? (
           <span className="max-w-[116px] truncate px-2 py-0.5 rounded-full bg-slate-950/45 backdrop-blur-md border border-white/20 text-[9px] font-medium tracking-wide text-white/95 pointer-events-none">
@@ -189,86 +186,16 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
             </div>
           )}
 
-          <div className="relative">
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowMenu(!showMenu);
-              }}
-              className="w-6 h-6 rounded-full bg-slate-950/40 hover:bg-slate-950/70 backdrop-blur-md border border-white/25 text-white flex items-center justify-center transition-all"
-              title="Opções do cartão"
-            >
-              <MoreVertical size={11} />
-            </button>
-
-            {showMenu && (
-              <>
-                <div className="fixed inset-0 z-[1001]" onClick={(e) => { e.stopPropagation(); setShowMenu(false); }} />
-                <div
-                  className="absolute right-0 top-full mt-1.5 w-44 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-white/15 rounded-xl shadow-2xl z-[1002] py-1 animate-in fade-in slide-in-from-top-2 duration-200"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    onClick={() => {
-                      setShowMenu(false);
-                      setIsProfileModalOpen(true);
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                  >
-                    <User size={12} /> Ver perfil completo
-                  </button>
-                  <button
-                    onClick={handleCopyProfile}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                  >
-                    <Copy size={12} /> Copiar perfil
-                  </button>
-                  {status === 'accepted' && (
-                    <button
-                      onClick={() => {
-                        setShowMenu(false);
-                        handleOpenChat();
-                      }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                    >
-                      <MessageCircle size={12} /> Enviar mensagem
-                    </button>
-                  )}
-                  {status === 'none' && (
-                    <button
-                      onClick={() => handleAction('connect')}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-[#006c55] dark:text-emerald-400 hover:bg-emerald-50/60 dark:hover:bg-emerald-500/15 transition-colors"
-                    >
-                      <Plus size={12} /> Conectar
-                    </button>
-                  )}
-                  <div className="h-px bg-slate-100 dark:bg-white/10 my-1 mx-2" />
-                  {status === 'accepted' && showRemoveOption ? (
-                    <button
-                      onClick={() => {
-                        setShowMenu(false);
-                        setShowRemoveConfirm(true);
-                      }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 transition-colors"
-                    >
-                      <UserX size={12} /> Remover conexão
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => {
-                        setShowMenu(false);
-                        onActionComplete?.();
-                        toast.info('Sugestão ocultada.');
-                      }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors"
-                    >
-                      <EyeOff size={12} /> Ocultar sugestão
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsQuickDrawerOpen((prev) => !prev);
+            }}
+            className="w-6 h-6 rounded-full bg-slate-950/45 hover:bg-white backdrop-blur-md border border-white/25 text-white hover:text-slate-900 flex items-center justify-center transition-all"
+            title="Opções do cartão"
+          >
+            <MoreVertical size={11} />
+          </button>
         </div>
       </div>
 

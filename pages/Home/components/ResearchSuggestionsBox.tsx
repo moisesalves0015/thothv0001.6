@@ -75,7 +75,7 @@ const ResearchSuggestionsBox: React.FC = () => {
     };
 
     return (
-        <div className="w-full liquid-glass rounded-[24px] flex flex-col px-0 pt-3 pb-0 shadow-xl relative overflow-hidden transition-all duration-500 group min-h-[180px]">
+        <div className="w-full liquid-glass rounded-[24px] flex flex-col px-0 pt-3 pb-0 shadow-xl relative overflow-hidden transition-all duration-500 group min-h-[212px]">
             <div className="flex items-center justify-between gap-2 px-3 pb-2">
                 <div className="flex flex-col">
                     <h3 className="text-lg font-black text-slate-900 dark:text-white leading-none">Pesquisas Recentes</h3>
@@ -113,7 +113,7 @@ const ResearchSuggestionsBox: React.FC = () => {
                                 <motion.div
                                     onPanEnd={handlePanEnd(item.id)}
                                     onClick={() => !isDrawerOpen && navigate('/pesquisas')}
-                                    className="thoth-card-surface thoth-sheen-sweep relative w-full h-[126px] rounded-[18px] overflow-hidden cursor-pointer border border-white/30 dark:border-white/10 ring-1 ring-inset ring-white/20 group/card flex flex-col justify-between p-1.5"
+                                    className="thoth-card-surface thoth-sheen-sweep relative w-full h-[156px] rounded-[18px] overflow-hidden cursor-pointer border border-white/30 dark:border-white/10 ring-1 ring-inset ring-white/20 group/card flex flex-col justify-between p-1.5"
                                 >
                                     {/* Full-bleed Atmospheric Cover */}
                                     <img
@@ -121,11 +121,11 @@ const ResearchSuggestionsBox: React.FC = () => {
                                         alt={item.title}
                                         className="absolute inset-0 w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-700 ease-out"
                                     />
-                                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-slate-950/15 to-slate-950/25 transition-opacity duration-500" />
+                                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-slate-950/25 transition-opacity duration-500" />
 
                                     {/* Top Eyebrow Chip + Quick Menu */}
                                     <div className="relative z-10 flex items-center justify-between px-1 pt-1 gap-1.5">
-                                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-950/50 backdrop-blur-md border border-white/20 text-[9px] font-medium tracking-wide text-white/95 truncate">
+                                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-950/55 backdrop-blur-md border border-white/25 text-[9px] font-medium tracking-wide text-white truncate">
                                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
                                             <span className="truncate">{item.category}</span>
                                         </span>
@@ -134,24 +134,24 @@ const ResearchSuggestionsBox: React.FC = () => {
                                                 e.stopPropagation();
                                                 setOpenDrawerId(isDrawerOpen ? null : item.id);
                                             }}
-                                            className="w-6 h-6 rounded-full bg-slate-950/40 hover:bg-white text-white hover:text-slate-900 backdrop-blur-md border border-white/25 flex items-center justify-center transition-all duration-200 shrink-0"
+                                            className="w-6 h-6 rounded-full bg-slate-950/50 hover:bg-white text-white hover:text-slate-900 backdrop-blur-md border border-white/25 flex items-center justify-center transition-all duration-200 shrink-0"
                                             title="Opções da pesquisa"
                                         >
                                             <MoreVertical size={11} />
                                         </button>
                                     </div>
 
-                                    {/* Floating Frosted Editorial Plate */}
-                                    <div className="relative z-10 px-2.5 py-1.5 rounded-xl bg-white/92 dark:bg-slate-900/88 group-hover/card:bg-white dark:group-hover/card:bg-slate-900 backdrop-blur-md border border-white/80 dark:border-white/15 shadow-sm group-hover/card:-translate-y-0.5 transition-all duration-300">
-                                        <h4 className="text-[11.5px] font-semibold text-slate-900 dark:text-white tracking-[-0.01em] truncate leading-snug">
+                                    {/* Floating Dark Frosted Editorial Plate with Crisp White Text */}
+                                    <div className="relative z-10 px-2.5 py-1.5 rounded-xl bg-slate-950/60 group-hover/card:bg-slate-950/75 backdrop-blur-xl border border-white/20 group-hover/card:border-white/35 shadow-sm group-hover/card:-translate-y-0.5 transition-all duration-300">
+                                        <h4 className="text-[11.5px] font-semibold text-white tracking-[-0.01em] truncate leading-snug drop-shadow-sm">
                                             {item.title}
                                         </h4>
                                         <div className="flex items-center justify-between gap-1 mt-0.5">
-                                            <div className="flex items-center gap-1 text-slate-600 dark:text-slate-300 min-w-0">
-                                                <BookOpen size={9.5} className="shrink-0 text-[#006c55] dark:text-emerald-400" />
-                                                <span className="truncate text-[9.5px] font-medium">Artigo & Estudo</span>
+                                            <div className="flex items-center gap-1 text-white/90 min-w-0">
+                                                <BookOpen size={9.5} className="shrink-0 text-emerald-300" />
+                                                <span className="truncate text-[9.5px] font-medium text-white/90">Artigo & Estudo</span>
                                             </div>
-                                            <ArrowRight size={10} className="text-slate-400 group-hover/card:text-[#006c55] dark:group-hover/card:text-emerald-400 group-hover/card:translate-x-0.5 transition-all shrink-0" />
+                                            <ArrowRight size={10} className="text-white/80 group-hover/card:text-emerald-300 group-hover/card:translate-x-0.5 transition-all shrink-0" />
                                         </div>
                                     </div>
 
@@ -164,10 +164,10 @@ const ResearchSuggestionsBox: React.FC = () => {
                                                 exit={{ x: '100%', opacity: 0.6 }}
                                                 transition={{ type: 'spring', stiffness: 360, damping: 32 }}
                                                 onClick={(e) => e.stopPropagation()}
-                                                className="absolute inset-0 z-20 bg-slate-950/84 backdrop-blur-xl p-2 flex flex-col justify-between"
+                                                className="absolute inset-0 z-20 bg-slate-950/85 backdrop-blur-xl p-2.5 flex flex-col justify-between"
                                             >
                                                 <div className="flex items-center justify-between">
-                                                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-white/80">Configurações</span>
+                                                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-white/85">Configurações</span>
                                                     <button
                                                         onClick={() => setOpenDrawerId(null)}
                                                         className="w-5 h-5 rounded-full bg-white/15 hover:bg-white/30 text-white flex items-center justify-center"
@@ -178,20 +178,20 @@ const ResearchSuggestionsBox: React.FC = () => {
                                                 <div className="grid grid-cols-2 gap-1.5">
                                                     <button
                                                         onClick={() => toggleSaveResearch(item.id, item.title)}
-                                                        className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-colors ${isSaved ? 'bg-[#006c55] text-white' : 'bg-white/12 hover:bg-white/22 text-white'}`}
+                                                        className={`flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-[10px] font-semibold transition-colors ${isSaved ? 'bg-[#006c55] text-white' : 'bg-white/15 hover:bg-white/25 text-white'}`}
                                                     >
                                                         <Bookmark size={10} fill={isSaved ? 'currentColor' : 'none'} />
                                                         {isSaved ? 'Salvo' : 'Salvar'}
                                                     </button>
                                                     <button
                                                         onClick={() => shareResearch(item)}
-                                                        className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-white/12 hover:bg-white/22 text-white text-[10px] font-semibold transition-colors"
+                                                        className="flex items-center justify-center gap-1 py-2 px-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-semibold transition-colors"
                                                     >
                                                         <Share2 size={10} /> Enviar
                                                     </button>
                                                     <button
                                                         onClick={() => navigate('/pesquisas')}
-                                                        className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-white text-slate-900 hover:bg-emerald-50 text-[10px] font-semibold transition-colors"
+                                                        className="flex items-center justify-center gap-1 py-2 px-2 rounded-lg bg-white text-slate-900 hover:bg-emerald-50 text-[10px] font-semibold transition-colors"
                                                     >
                                                         <ExternalLink size={10} /> Abrir
                                                     </button>
@@ -201,7 +201,7 @@ const ResearchSuggestionsBox: React.FC = () => {
                                                             setOpenDrawerId(null);
                                                             toast.info('Pesquisa ocultada.');
                                                         }}
-                                                        className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 text-[10px] font-semibold transition-colors"
+                                                        className="flex items-center justify-center gap-1 py-2 px-2 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 text-rose-100 text-[10px] font-semibold transition-colors"
                                                     >
                                                         <EyeOff size={10} /> Ocultar
                                                     </button>

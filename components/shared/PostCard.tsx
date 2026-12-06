@@ -93,11 +93,9 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isQuickDrawerOpen, setIsQuickDrawerOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [modalData, setModalData] = useState<{ images: string[], index: number } | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
 
   const [likeCount, setLikeCount] = useState(displayPost.likes || 0);
   const [shareCount, setShareCount] = useState(displayPost.repostedBy?.length || 0);
@@ -162,7 +160,6 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
   const handleCardPanEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     if (Math.abs(info.offset.x) > Math.abs(info.offset.y) * 1.25) {
       if (info.offset.x < -55) {
-        setIsMenuOpen(false);
         setIsQuickDrawerOpen(true);
       } else if (info.offset.x > 45 && isQuickDrawerOpen) {
         setIsQuickDrawerOpen(false);
@@ -236,7 +233,7 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
       toast.error('Erro ao repostar publicação.');
     } finally {
       setIsReposting(false);
-      setIsMenuOpen(false);
+      setIsQuickDrawerOpen(false);
     }
   };
 
@@ -250,7 +247,7 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
     try {
       await PostService.deletePost(post.id); // Delete the wrapper
       if (onDelete) onDelete(post.id);
-      setIsMenuOpen(false);
+      setIsQuickDrawerOpen(false);
       toast.success("Publicação apagada.");
     } catch (e) {
       console.error("Error deleting post:", e);
@@ -259,22 +256,6 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
       setIsDeleting(false);
     }
   };
-
-  // ... rest of hooks ...
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setIsMenuOpen(false);
-      }
-    };
-    if (isMenuOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [isMenuOpen]);
 
   const getPostTypeConfig = (type?: string) => {
     const configs = {
@@ -289,7 +270,6 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
 
   // ... handleAction uses post.id for Hiding/Reporting (the wrapper), but Bookmarking uses displayPost (above).
   const handleAction = async (action: string) => {
-    setIsMenuOpen(false);
     setIsQuickDrawerOpen(false);
     switch (action) {
       case 'copy':
@@ -348,7 +328,7 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
   const handleEdit = async () => {
     if (post.author.id !== user?.uid) return;
     setIsEditModalOpen(true);
-    setIsMenuOpen(false);
+    setIsQuickDrawerOpen(false);
   };
 
   // Format Timestamp
@@ -540,7 +520,7 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
     <>
       <motion.div
         onPanEnd={handleCardPanEnd}
-        className={`thoth-card-surface flex-shrink-0 w-[350px] h-[500px] flex flex-col bg-white/95 dark:bg-slate-900/92 backdrop-blur-xl rounded-[22px] p-3.5 border border-slate-200/80 dark:border-white/[0.1] hover:border-slate-300 dark:hover:border-white/20 snap-center relative overflow-hidden group ${isMenuOpen || isQuickDrawerOpen ? 'z-50' : ''}`}
+        className={`thoth-card-surface flex-shrink-0 w-[350px] h-[500px] flex flex-col bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-[22px] p-3.5 border border-slate-200/80 dark:border-white/15 hover:border-slate-300 dark:hover:border-white/25 snap-center relative overflow-hidden group transition-colors duration-300 ${isQuickDrawerOpen ? 'z-50' : ''}`}
       >
 
         {/* HEADER DE QUEM RECOMPARTILHOU (Só aparece se for repost) e MENU se for repost */}
@@ -557,26 +537,18 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
               </div>
             </div>
 
-            {/* Menu no Repost Header */}
-            <div className="relative flex-shrink-0 ml-1.5" ref={menuRef}>
-              <button onClick={(e) => { e.stopPropagation(); setIsMenuOpen(!isMenuOpen); }} className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] rounded-full transition-all"><MoreVertical size={14} /></button>
-              {isMenuOpen && (
-                <div className="absolute right-0 top-full mt-1 w-48 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/80 dark:border-white/15 py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-200" onClick={(e) => e.stopPropagation()}>
-                  <button onClick={() => handleAction('profile')} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><User size={12} /> Ver perfil do autor</button>
-                  <button onClick={() => handleAction('bookmark')} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Bookmark size={12} /> {isBookmarked ? 'Remover dos salvos' : 'Salvar publicação'}</button>
-                  <button onClick={() => handleAction('copy')} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Copy size={12} /> Copiar link</button>
-                  <button onClick={() => handleAction('share')} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Share2 size={12} /> Compartilhar</button>
-                  <div className="h-px bg-slate-100 dark:bg-white/10 my-1 mx-2.5" />
-                  {user?.uid === post.author.id ? (
-                    <button onClick={() => handleDelete()} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-left transition-colors"><Trash2 size={12} /> Apagar repost</button>
-                  ) : (
-                    <>
-                      <button onClick={() => handleAction('hide')} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><EyeOff size={12} /> Não tenho interesse</button>
-                      <button onClick={() => handleAction('report')} className="w-full flex items-center gap-2 px-3 py-1.5 text-[11.5px] font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-left transition-colors"><AlertTriangle size={12} /> Denunciar</button>
-                    </>
-                  )}
-                </div>
-              )}
+            {/* Botão que abre o mesmo painel do arraste */}
+            <div className="relative flex-shrink-0 ml-1.5">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsQuickDrawerOpen((prev) => !prev);
+                }}
+                className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] rounded-full transition-all"
+                title="Opções da publicação"
+              >
+                <MoreVertical size={14} />
+              </button>
             </div>
           </div>
         )}
@@ -584,16 +556,17 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
         {/* HEADER EDITORIAL DO AUTOR PRINCIPAL */}
         <div className="flex items-center justify-between gap-2 mb-2.5 flex-shrink-0 relative">
           <div className="flex items-center gap-2.5 overflow-hidden flex-1 min-w-0">
-            <div className="relative flex-shrink-0 rounded-full ring-1 ring-slate-200/80 dark:ring-white/10 p-0.5">
+            <div className="relative flex-shrink-0">
               <ClickableAvatar
                 userId={displayAuthor.id}
                 username={currentDisplayUsername}
                 photoURL={getAuthorAvatar(displayAuthor.id, displayAuthor.avatar)}
                 displayName={currentDisplayName}
                 size="md"
+                shape="circle"
               />
               {displayAuthor.verified && (
-                <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-[#006c55] rounded-full flex items-center justify-center ring-2 ring-white dark:ring-slate-900">
+                <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-[#006c55] rounded-full flex items-center justify-center ring-2 ring-white dark:ring-slate-800">
                   <CheckCircle size={8} className="text-white" fill="white" />
                 </div>
               )}
@@ -644,36 +617,18 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
               </span>
             )}
 
-            {/* Menu de Opções - Só aparece aqui se NÃO for repost. */}
+            {/* Botão de Opções (abre o painel lateral unificado) */}
             {!isRepost && (
-              <div className="relative" ref={menuRef}>
-                <button onClick={(e) => { e.stopPropagation(); setIsMenuOpen(!isMenuOpen); }} className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] rounded-full transition-all">
-                  <MoreVertical size={15} />
-                </button>
-                {isMenuOpen && (
-                  <div className="absolute right-0 top-full mt-1.5 w-52 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/80 dark:border-white/15 py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-200" onClick={(e) => e.stopPropagation()}>
-                    <button onClick={() => handleAction('profile')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><User size={13} /> Ver perfil do autor</button>
-                    <button onClick={() => handleAction('bookmark')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Bookmark size={13} /> {isBookmarked ? 'Remover dos salvos' : 'Salvar publicação'}</button>
-                    <button onClick={() => handleAction('copy')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Copy size={13} /> Copiar link</button>
-                    <button onClick={() => handleAction('share')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Share2 size={13} /> Compartilhar</button>
-                    {!post.repostedBy?.some(u => u.uid === user?.uid) && (
-                      <button onClick={() => handleAction('repost')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Repeat2 size={13} /> Repostar no feed</button>
-                    )}
-                    <div className="h-px bg-slate-100 dark:bg-white/10 my-1 mx-3"></div>
-                    {user?.uid === displayAuthor.id ? (
-                      <>
-                        <button onClick={() => handleEdit()} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><Edit3 size={13} /> Editar publicação</button>
-                        <button onClick={handleDelete} disabled={isDeleting} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-left transition-colors disabled:opacity-50"><Trash2 size={13} /> {isDeleting ? 'Excluindo...' : 'Excluir publicação'}</button>
-                      </>
-                    ) : (
-                      <>
-                        <button onClick={() => handleAction('hide')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-left transition-colors"><EyeOff size={13} /> Não tenho interesse</button>
-                        <button onClick={() => handleAction('report')} className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-left transition-colors"><AlertTriangle size={13} /> Denunciar</button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsQuickDrawerOpen((prev) => !prev);
+                }}
+                className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] rounded-full transition-all"
+                title="Opções da publicação"
+              >
+                <MoreVertical size={15} />
+              </button>
             )}
           </div>
         </div>
@@ -746,8 +701,8 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
             </div>
           )}
 
-          <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-white/[0.06]">
-            <div className="inline-flex items-center gap-3 px-3 py-1 rounded-full bg-slate-50/95 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.07]">
+          <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-white/10">
+            <div className="inline-flex items-center gap-3 px-3 py-1 rounded-full bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200/60 dark:border-white/10">
               <motion.button
                 whileHover={{ scale: 1.1 }}
                 whileTap={{ scale: 0.86 }}
@@ -870,7 +825,11 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
                 </div>
 
                 <div className="pt-2.5 border-t border-slate-100 dark:border-white/10 space-y-1.5">
-                  {user?.uid === displayAuthor.id && !isRepost ? (
+                  {user?.uid === post.author.id && isRepost ? (
+                    <button onClick={handleDelete} disabled={isDeleting} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/25 text-[12px] font-semibold text-rose-600 dark:text-rose-400 transition-colors">
+                      <Trash2 size={14} /> {isDeleting ? 'Apagando...' : 'Apagar repost'}
+                    </button>
+                  ) : user?.uid === displayAuthor.id && !isRepost ? (
                     <>
                       <button onClick={() => handleEdit()} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-100/80 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/10 text-[12px] font-medium text-slate-800 dark:text-white transition-colors">
                         <Edit3 size={14} /> Editar publicação

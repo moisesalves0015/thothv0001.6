@@ -123,7 +123,7 @@ const EventSuggestionsBox: React.FC = () => {
     };
 
     return (
-        <div className="w-full liquid-glass rounded-[24px] flex flex-col px-0 pt-3 pb-0 shadow-xl relative overflow-hidden transition-all duration-500 group min-h-[180px]">
+        <div className="w-full liquid-glass rounded-[24px] flex flex-col px-0 pt-3 pb-0 shadow-xl relative overflow-hidden transition-all duration-500 group min-h-[212px]">
             <div className="flex items-center justify-between gap-2 px-3 pb-2">
                 <div className="flex flex-col">
                     <h3 className="text-lg font-black text-slate-900 dark:text-white leading-none">Eventos em Destaque</h3>
@@ -166,7 +166,7 @@ const EventSuggestionsBox: React.FC = () => {
                                     <motion.div
                                         onPanEnd={handlePanEnd(event.id)}
                                         onClick={() => !isDrawerOpen && navigate(`/eventos/${event.id}`)}
-                                        className="thoth-card-surface thoth-sheen-sweep relative w-full h-[126px] rounded-[18px] overflow-hidden cursor-pointer border border-white/30 dark:border-white/10 ring-1 ring-inset ring-white/20 group/card flex flex-col justify-between p-2.5"
+                                        className="thoth-card-surface thoth-sheen-sweep relative w-full h-[156px] rounded-[18px] overflow-hidden cursor-pointer border border-white/30 dark:border-white/10 ring-1 ring-inset ring-white/20 group/card flex flex-col justify-between p-2.5"
                                     >
                                         {/* Full-bleed Cover */}
                                         <img
@@ -175,11 +175,11 @@ const EventSuggestionsBox: React.FC = () => {
                                             className="absolute inset-0 w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-700 ease-out"
                                         />
                                         {/* Editorial Scrim */}
-                                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-slate-950/15 group-hover/card:from-slate-950/95 transition-all duration-500" />
+                                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/50 to-slate-950/20 group-hover/card:from-slate-950 transition-all duration-500" />
 
                                         {/* Top Row: Frosted Date Pill + Quick Menu */}
                                         <div className="relative z-10 flex items-center justify-between gap-1.5">
-                                            <span className="px-2 py-0.5 rounded-full bg-white/92 dark:bg-slate-900/85 backdrop-blur-md text-slate-900 dark:text-white text-[9.5px] font-semibold tracking-wide tabular-nums shadow-sm border border-white/60 dark:border-white/15">
+                                            <span className="px-2 py-0.5 rounded-full bg-slate-950/55 backdrop-blur-md text-white text-[9.5px] font-semibold tracking-wide tabular-nums shadow-sm border border-white/25">
                                                 {formatEventDate(event.date)}
                                             </span>
                                             <button
@@ -187,7 +187,7 @@ const EventSuggestionsBox: React.FC = () => {
                                                     e.stopPropagation();
                                                     setOpenDrawerId(isDrawerOpen ? null : event.id);
                                                 }}
-                                                className="w-6 h-6 rounded-full bg-slate-950/40 hover:bg-white text-white hover:text-slate-900 backdrop-blur-md border border-white/25 flex items-center justify-center transition-all duration-200"
+                                                className="w-6 h-6 rounded-full bg-slate-950/50 hover:bg-white text-white hover:text-slate-900 backdrop-blur-md border border-white/25 flex items-center justify-center transition-all duration-200"
                                                 title="Opções do evento"
                                             >
                                                 <MoreVertical size={11} />
@@ -196,12 +196,12 @@ const EventSuggestionsBox: React.FC = () => {
 
                                         {/* Bottom Editorial Caption */}
                                         <div className="relative z-10 min-w-0 group-hover/card:-translate-y-0.5 transition-transform duration-300">
-                                            <h4 className="text-[12.5px] font-semibold text-white tracking-[-0.015em] leading-snug truncate">
+                                            <h4 className="text-[12.5px] font-semibold text-white tracking-[-0.015em] leading-snug truncate drop-shadow-sm">
                                                 {event.title}
                                             </h4>
-                                            <div className="flex items-center gap-1 text-white/80 mt-0.5">
+                                            <div className="flex items-center gap-1 text-white/95 mt-0.5">
                                                 <MapPin size={10} className="shrink-0 text-emerald-300" />
-                                                <span className="truncate text-[10px] font-medium">{event.location}</span>
+                                                <span className="truncate text-[10px] font-medium text-white/95 drop-shadow-sm">{event.location}</span>
                                             </div>
                                         </div>
 
@@ -214,10 +214,10 @@ const EventSuggestionsBox: React.FC = () => {
                                                     exit={{ x: '100%', opacity: 0.6 }}
                                                     transition={{ type: 'spring', stiffness: 360, damping: 32 }}
                                                     onClick={(e) => e.stopPropagation()}
-                                                    className="absolute inset-0 z-20 bg-slate-950/82 backdrop-blur-xl p-2 flex flex-col justify-between"
+                                                    className="absolute inset-0 z-20 bg-slate-950/85 backdrop-blur-xl p-2.5 flex flex-col justify-between"
                                                 >
                                                     <div className="flex items-center justify-between">
-                                                        <span className="text-[9.5px] font-bold uppercase tracking-wider text-white/80">Configurações</span>
+                                                        <span className="text-[9.5px] font-bold uppercase tracking-wider text-white/85">Configurações</span>
                                                         <button
                                                             onClick={() => setOpenDrawerId(null)}
                                                             className="w-5 h-5 rounded-full bg-white/15 hover:bg-white/30 text-white flex items-center justify-center"
@@ -228,20 +228,20 @@ const EventSuggestionsBox: React.FC = () => {
                                                     <div className="grid grid-cols-2 gap-1.5">
                                                         <button
                                                             onClick={() => toggleSaveEvent(event.id, event.title)}
-                                                            className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-colors ${isSaved ? 'bg-[#006c55] text-white' : 'bg-white/12 hover:bg-white/22 text-white'}`}
+                                                            className={`flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-[10px] font-semibold transition-colors ${isSaved ? 'bg-[#006c55] text-white' : 'bg-white/15 hover:bg-white/25 text-white'}`}
                                                         >
                                                             <Bookmark size={10} fill={isSaved ? 'currentColor' : 'none'} />
                                                             {isSaved ? 'Salvo' : 'Salvar'}
                                                         </button>
                                                         <button
                                                             onClick={() => shareEvent(event)}
-                                                            className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-white/12 hover:bg-white/22 text-white text-[10px] font-semibold transition-colors"
+                                                            className="flex items-center justify-center gap-1 py-2 px-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-semibold transition-colors"
                                                         >
                                                             <Share2 size={10} /> Enviar
                                                         </button>
                                                         <button
                                                             onClick={() => navigate(`/eventos/${event.id}`)}
-                                                            className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-white text-slate-900 hover:bg-emerald-50 text-[10px] font-semibold transition-colors"
+                                                            className="flex items-center justify-center gap-1 py-2 px-2 rounded-lg bg-white text-slate-900 hover:bg-emerald-50 text-[10px] font-semibold transition-colors"
                                                         >
                                                             <ExternalLink size={10} /> Abrir
                                                         </button>
@@ -251,7 +251,7 @@ const EventSuggestionsBox: React.FC = () => {
                                                                 setOpenDrawerId(null);
                                                                 toast.info('Evento ocultado.');
                                                             }}
-                                                            className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 text-[10px] font-semibold transition-colors"
+                                                            className="flex items-center justify-center gap-1 py-2 px-2 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 text-rose-100 text-[10px] font-semibold transition-colors"
                                                         >
                                                             <EyeOff size={10} /> Ocultar
                                                         </button>

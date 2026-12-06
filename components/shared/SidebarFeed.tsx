@@ -419,7 +419,7 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.98 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="absolute inset-0 z-50 rounded-[24px] overflow-hidden bg-slate-950/92 backdrop-blur-2xl flex flex-col"
+            className="absolute inset-0 z-50 rounded-[24px] overflow-hidden bg-slate-950/95 backdrop-blur-2xl flex flex-col"
             onClick={() => setActiveImageViewer(null)}
           >
             {/* Ambient blurred backdrop */}
