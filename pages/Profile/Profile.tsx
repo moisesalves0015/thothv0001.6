@@ -15,6 +15,8 @@ import {
   Printer
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useShareToChat } from '../../contexts/ShareToChatContext';
+import { ChatShareService } from '../../modules/chat/chat-share.service';
 import PostCard from '../../components/shared/PostCard';
 import BadgeSystemBox from '../../components/shared/BadgeSystemBox';
 import SidebarFeed from '../../components/shared/SidebarFeed';
@@ -28,6 +30,7 @@ import ProfileTabs from './ProfileTabs';
 const Profile: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { openShareToChat } = useShareToChat();
   const { username } = useParams<{ username?: string }>();
 
   const [activeTab, setActiveTab] = useState('timeline');
@@ -210,8 +213,20 @@ const Profile: React.FC = () => {
             Conectar
           </button>
         )}
-        <button className="p-2 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all border border-slate-100 dark:border-white/5 shadow-sm">
-          <Share2 size={18} />
+        <button
+          onClick={() =>
+            openShareToChat(
+              ChatShareService.fromProfile({
+                id: targetUid || user?.uid || 'profile',
+                ...profileData,
+                username: profileData.username || username,
+              })
+            )
+          }
+          className="p-2 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all border border-slate-100 dark:border-white/5 shadow-sm"
+          title="Enviar perfil no Chat"
+        >
+          <Share2 size={18} strokeWidth={1.75} />
         </button>
         {isOwner && (
           <button className="p-2 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all border border-slate-100 dark:border-white/5 shadow-sm">

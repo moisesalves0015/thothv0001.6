@@ -7,9 +7,12 @@ import { ThothEvent } from '../../../types';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import KineticCard from '../../../components/shared/KineticCard';
+import { useShareToChat } from '../../../contexts/ShareToChatContext';
+import { ChatShareService } from '../../../modules/chat/chat-share.service';
 
 const EventSuggestionsBox: React.FC = () => {
     const navigate = useNavigate();
+    const { openShareToChat } = useShareToChat();
     const scrollRef = useRef<HTMLDivElement>(null);
     const [openDrawerId, setOpenDrawerId] = useState<string | null>(null);
     const [savedIds, setSavedIds] = useState<string[]>([]);
@@ -107,18 +110,8 @@ const EventSuggestionsBox: React.FC = () => {
         });
     };
 
-    const shareEvent = async (ev: any) => {
-        const url = `${window.location.origin}/eventos/${ev.id}`;
-        try {
-            if (navigator.share) {
-                await navigator.share({ title: ev.title, url });
-            } else {
-                await navigator.clipboard.writeText(url);
-                toast.success('Link do evento copiado!');
-            }
-        } catch {
-            // cancelled
-        }
+    const shareEvent = (ev: any) => {
+        openShareToChat(ChatShareService.fromEvent(ev));
         setOpenDrawerId(null);
     };
 

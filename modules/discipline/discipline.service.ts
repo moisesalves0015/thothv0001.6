@@ -26,25 +26,30 @@ export class DisciplineService {
     static async createDiscipline(disciplineData: Omit<Discipline, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
         const disciplineRef = collection(db, this.COLLECTION);
         
-        // 1. Create the Chat Group for the Discipline
-        const chatId = await ChatService.createGroup({
-            name: disciplineData.name,
-            avatar: disciplineData.bannerImage || `https://api.dicebear.com/7.x/initials/svg?seed=${disciplineData.name}`,
-            type: 'study',
-            members: disciplineData.members || [],
-            adminId: disciplineData.teacherId,
-            course: disciplineData.code,
-            subject: disciplineData.name,
-            tags: ['disciplina', disciplineData.code],
-        });
+        const initialMembers = Array.from(
+            new Set([disciplineData.teacherId, ...(disciplineData.members || [])].filter(Boolean))
+        );
 
         const docRef = await addDoc(disciplineRef, {
             ...disciplineData,
-            chatId,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
-            members: disciplineData.members || []
+            members: initialMembers
         });
+
+        // Cria o grupo único determinístico (disc_{disciplineId}) para a disciplina
+        const chatId = await ChatService.ensureUserInDisciplineChat(
+            {
+                ...(disciplineData as any),
+                id: docRef.id,
+                members: initialMembers,
+            },
+            disciplineData.teacherId
+        );
+
+        if (chatId) {
+            await updateDoc(docRef, { chatId });
+        }
         return docRef.id;
     }
 
@@ -57,6 +62,12 @@ export class DisciplineService {
             members: arrayUnion(userId),
             updatedAt: serverTimestamp()
         });
+
+        // Sincroniza o usuário no grupo de chat da disciplina
+        const disc = await this.getDiscipline(disciplineId);
+        if (disc) {
+            await ChatService.ensureUserInDisciplineChat(disc, userId);
+        }
     }
 
     /**
@@ -255,6 +266,11 @@ export class DisciplineService {
         await updateDoc(disciplineRef, {
             members: arrayUnion(userId)
         });
+
+        const disc = await this.getDiscipline(disciplineId);
+        if (disc) {
+            await ChatService.ensureUserInDisciplineChat(disc, userId);
+        }
     }
 
     /**

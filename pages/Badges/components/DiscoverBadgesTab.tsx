@@ -3,12 +3,15 @@ import { collection, query, where, orderBy, onSnapshot, doc, setDoc, getDoc } fr
 import { db } from '../../../firebase';
 import { useAuth } from '../../../contexts/AuthContext';
 import { Badge } from '../../../types';
-import { Search, Loader2, Bookmark, BookmarkCheck, Sparkles, TrendingUp, Clock } from 'lucide-react';
+import { Search, Loader2, Bookmark, BookmarkCheck, Sparkles, TrendingUp, Clock, Share2 } from 'lucide-react';
+import { useShareToChat } from '../../../contexts/ShareToChatContext';
+import { ChatShareService } from '../../../modules/chat/chat-share.service';
 
 type SortType = 'recent' | 'popular';
 
 const DiscoverBadgesTab: React.FC = () => {
     const { user } = useAuth();
+    const { openShareToChat } = useShareToChat();
     const [badges, setBadges] = useState<Badge[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
@@ -203,29 +206,38 @@ const DiscoverBadgesTab: React.FC = () => {
                                     </p>
 
                                     {/* Actions */}
-                                    <button
-                                        onClick={() => !isSaved && handleSave(badge)}
-                                        disabled={isSaved}
-                                        className={`
-                      w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-all
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            onClick={() => !isSaved && handleSave(badge)}
+                                            disabled={isSaved}
+                                            className={`
+                      flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-all
                       ${isSaved
-                                                ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
-                                                : 'bg-[#006c55] dark:bg-emerald-500 text-white hover:bg-[#005a46] dark:hover:bg-emerald-600 active:scale-95'
-                                            }
+                                                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                                                    : 'bg-[#006c55] dark:bg-emerald-500 text-white hover:bg-[#005a46] dark:hover:bg-emerald-600 active:scale-95'
+                                                }
                     `}
-                                    >
-                                        {isSaved ? (
-                                            <>
-                                                <BookmarkCheck size={14} />
-                                                Já Salvo
-                                            </>
-                                        ) : (
-                                            <>
-                                                <Bookmark size={14} />
-                                                Salvar
-                                            </>
-                                        )}
-                                    </button>
+                                        >
+                                            {isSaved ? (
+                                                <>
+                                                    <BookmarkCheck size={14} />
+                                                    Já Salvo
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Bookmark size={14} />
+                                                    Salvar
+                                                </>
+                                            )}
+                                        </button>
+                                        <button
+                                            onClick={() => openShareToChat(ChatShareService.fromBadge(badge))}
+                                            className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-[#006c55]/10 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-95 shrink-0"
+                                            title="Enviar emblema no Chat"
+                                        >
+                                            <Share2 size={14} strokeWidth={1.75} />
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         );

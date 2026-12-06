@@ -429,9 +429,28 @@ const SubjectDetail: React.FC = () => {
 
           {/* 6. CHAT DA DISCIPLINA */}
           <div className="glass-panel rounded-2xl overflow-hidden border border-white/40 flex flex-col h-[400px]">
-            <div className="px-6 pt-6 mb-4 flex flex-col shrink-0">
-               <h2 className="text-lg font-black text-slate-900 tracking-tight leading-none">Chat da Disciplina</h2>
-               <span className="text-[10px] uppercase tracking-[0.2em] font-extrabold text-[#006c55] mt-1 opacity-80">Conversa entre Alunos</span>
+            <div className="px-6 pt-6 mb-4 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex flex-col">
+                <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight leading-none">Chat da Disciplina</h2>
+                <span className="text-[10px] uppercase tracking-[0.2em] font-extrabold text-[#006c55] dark:text-emerald-400 mt-1 opacity-80">Conversa entre Alunos</span>
+              </div>
+              {subject && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!user) return;
+                    const resolvedChatId = await ChatService.ensureUserInDisciplineChat(subject, user.uid);
+                    if (resolvedChatId) {
+                      navigate(`/mensagens?chatId=${resolvedChatId}`);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-[#006c55]/10 hover:bg-[#006c55] text-[#006c55] hover:text-white dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500 dark:hover:text-slate-950 text-[10.5px] font-semibold transition-all flex items-center gap-1.5"
+                  title="Abrir grupo completo em Mensagens"
+                >
+                  <MessageCircle size={12} />
+                  <span>Abrir no Chat</span>
+                </button>
+              )}
             </div>
             <div className="flex-1 overflow-y-auto p-6 space-y-4 no-scrollbar bg-slate-50/20">
                {messages.length > 0 ? messages.map((msg) => (

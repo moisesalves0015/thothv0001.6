@@ -192,7 +192,33 @@ export interface Message {
 }
 
 export type ChatType = 'direct' | 'group' | 'study' | 'project';
-export type MessageType = 'text' | 'image' | 'file' | 'link' | 'assignment' | 'announcement';
+export type MessageType = 'text' | 'image' | 'file' | 'link' | 'assignment' | 'announcement' | 'shared_item';
+export type SharedItemKind = 'post' | 'event' | 'profile' | 'reminder' | 'badge';
+
+export interface SharedChatItem {
+  kind: SharedItemKind;
+  id: string;
+  title: string;
+  subtitle?: string;
+  description?: string;
+  imageUrl?: string;
+  route?: string;
+  meta?: {
+    authorName?: string;
+    authorUsername?: string;
+    authorAvatar?: string;
+    date?: string;
+    time?: string;
+    location?: string;
+    course?: string;
+    university?: string;
+    reminderType?: 'study' | 'work' | 'personal' | 'exam';
+    badgeSize?: string;
+    postType?: string;
+    isRepost?: boolean;
+    repostedByLabel?: string;
+  };
+}
 
 export interface ChatUser {
   id: string;
@@ -213,9 +239,19 @@ export interface ChatGroup {
   adminId: string;
   course?: string;
   subject?: string;
+  disciplineId?: string;
   tags?: string[];
   muted?: boolean;
   pinned?: boolean;
+  archived?: boolean;
+  pinnedBy?: string[];
+  mutedBy?: string[];
+  archivedBy?: string[];
+  unreadBy?: Record<string, number>;
+  messageReactions?: Record<string, { emoji: string; userIds: string[] }[]>;
+  pinnedMessageIds?: string[];
+  peerUsername?: string;
+  peerId?: string;
   lastMessage?: ChatMessage;
   unreadCount?: number;
   createdAt?: any;
@@ -225,6 +261,8 @@ export interface ChatGroup {
 export interface ChatMessage {
   id: string;
   senderId: string;
+  senderName?: string;
+  senderAvatar?: string;
   text: string;
   timestamp: number; // Unix timestamp for sorting
   time?: string; // Display time (optional, can be derived)
@@ -237,10 +275,17 @@ export interface ChatMessage {
     type: string;
     size?: string;
   }[];
+  sharedItem?: SharedChatItem;
   reactions?: { emoji: string; userIds: string[] }[];
   edited?: boolean;
   pinned?: boolean;
   replyToId?: string;
+  replyPreview?: {
+    id: string;
+    text: string;
+    senderName?: string;
+    type?: MessageType;
+  };
 }
 
 /**

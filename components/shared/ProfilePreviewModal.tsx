@@ -11,11 +11,14 @@ import {
     ExternalLink,
     UserPlus,
     Loader2,
-    Printer
+    Printer,
+    Share2
 } from 'lucide-react';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useAuth } from '../../contexts/AuthContext';
+import { useShareToChat } from '../../contexts/ShareToChatContext';
+import { ChatShareService } from '../../modules/chat/chat-share.service';
 import { PrinterService, PrinterStation } from '../../modules/print/printer.service';
 
 interface ProfilePreviewModalProps {
@@ -33,6 +36,7 @@ const ProfilePreviewModal: React.FC<ProfilePreviewModalProps> = ({
 }) => {
     const navigate = useNavigate();
     const { user } = useAuth();
+    const { openShareToChat } = useShareToChat();
     const [profileData, setProfileData] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [station, setStation] = useState<PrinterStation | null>(null);
@@ -235,6 +239,21 @@ const ProfilePreviewModal: React.FC<ProfilePreviewModalProps> = ({
                                 >
                                     <span>Ver Perfil</span>
                                     <ExternalLink size={16} />
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        openShareToChat(
+                                            ChatShareService.fromProfile({
+                                                id: userId,
+                                                ...profileData,
+                                                username: displayUsername,
+                                            })
+                                        );
+                                    }}
+                                    className="px-4 py-3.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-all active:scale-95"
+                                    title="Enviar perfil no Chat"
+                                >
+                                    <Share2 size={18} strokeWidth={1.75} />
                                 </button>
                                 {!isOwnProfile && (
                                     <button className="px-5 py-3.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-all active:scale-95">

@@ -3,13 +3,16 @@ import { collection, query, where, orderBy, onSnapshot, doc, deleteDoc, getDocs 
 import { db } from '../../../firebase';
 import { useAuth } from '../../../contexts/AuthContext';
 import { Badge } from '../../../types';
-import { Edit2, Trash2, Folder, Loader2, Bookmark, BookmarkX, ArrowLeft, MoreHorizontal, X, Maximize2 } from 'lucide-react';
+import { Edit2, Trash2, Folder, Loader2, Bookmark, BookmarkX, ArrowLeft, MoreHorizontal, X, Maximize2, Share2 } from 'lucide-react';
+import { useShareToChat } from '../../../contexts/ShareToChatContext';
+import { ChatShareService } from '../../../modules/chat/chat-share.service';
 import BadgeEditModal from './BadgeEditModal';
 
 type SubTab = 'created' | 'saved';
 
 const MyBadgesTab: React.FC = () => {
     const { user } = useAuth();
+    const { openShareToChat } = useShareToChat();
     const [activeSubTab, setActiveSubTab] = useState<SubTab>('created');
     const [createdBadges, setCreatedBadges] = useState<Badge[]>([]);
     const [savedBadges, setSavedBadges] = useState<Badge[]>([]);
@@ -196,6 +199,15 @@ const MyBadgesTab: React.FC = () => {
                             </p>
 
                             <div className="grid grid-cols-2 gap-3">
+                                <button
+                                    onClick={() => {
+                                        openShareToChat(ChatShareService.fromBadge(selectedBadge));
+                                        setSelectedBadge(null);
+                                    }}
+                                    className="col-span-2 flex items-center justify-center gap-2 py-2.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-xl text-xs font-semibold hover:opacity-90 transition-all"
+                                >
+                                    <Share2 size={14} strokeWidth={1.75} /> Enviar no Chat
+                                </button>
                                 {activeSubTab === 'created' ? (
                                     <>
                                         <button

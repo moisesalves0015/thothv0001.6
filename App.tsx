@@ -2,6 +2,7 @@ import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { HashRouter as Router, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { ShareToChatProvider } from './contexts/ShareToChatContext';
 import ProtectedRoute from './routes/ProtectedRoute';
 import AdminRoute from './routes/AdminRoute';
 import Sidebar from './components/layout/Sidebar';
@@ -220,10 +221,12 @@ const App: React.FC = () => {
     <AuthProvider>
       <ThemeProvider>
         <Router>
-          <OfflineNotification />
-          <InstallPWA />
-          <Toaster richColors position="top-center" />
-          <AppRoutes />
+          <ShareToChatProvider>
+            <OfflineNotification />
+            <InstallPWA />
+            <Toaster richColors position="top-center" />
+            <AppRoutes />
+          </ShareToChatProvider>
         </Router>
       </ThemeProvider>
     </AuthProvider>

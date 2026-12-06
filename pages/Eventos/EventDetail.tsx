@@ -11,10 +11,13 @@ import { ThothEvent } from '../../types';
 import { toast } from 'sonner';
 import InviteModal from './components/InviteModal';
 import CertificateIssuer from './components/CertificateIssuer';
+import { useShareToChat } from '../../contexts/ShareToChatContext';
+import { ChatShareService } from '../../modules/chat/chat-share.service';
 
 const EventDetail: React.FC = () => {
     const { id } = useParams();
     const navigate = useNavigate();
+    const { openShareToChat } = useShareToChat();
     const [event, setEvent] = useState<ThothEvent | null>(null);
     const [loading, setLoading] = useState(true);
     const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
@@ -256,8 +259,12 @@ const EventDetail: React.FC = () => {
                         </div>
 
                         <div className="flex items-center justify-center gap-6 pt-4 border-t border-slate-100 dark:border-white/5">
-                            <button className="p-3 rounded-full bg-slate-100 dark:bg-white/5 text-slate-400 hover:text-emerald-500 transition-all">
-                                <Share2 size={20} />
+                            <button
+                                onClick={() => openShareToChat(ChatShareService.fromEvent({ ...event, id: id || event.id }))}
+                                className="p-3 rounded-full bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 transition-all"
+                                title="Enviar evento no Chat"
+                            >
+                                <Share2 size={20} strokeWidth={1.75} />
                             </button>
                             <button className="p-3 rounded-full bg-slate-100 dark:bg-white/5 text-slate-400 hover:text-emerald-500 transition-all">
                                 <MessageSquare size={20} />

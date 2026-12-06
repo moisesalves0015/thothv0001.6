@@ -5,6 +5,8 @@ import { Reminder } from '../../../types';
 import KineticCard from '../../../components/shared/KineticCard';
 import SwipeableCard from '../../../components/shared/SwipeableCard';
 import { useMobileExpandFocus } from '../../../hooks/useMobileExpandFocus';
+import { useShareToChat } from '../../../contexts/ShareToChatContext';
+import { ChatShareService } from '../../../modules/chat/chat-share.service';
 import { auth } from '../../../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { ReminderService } from '../../../modules/reminder/reminder.service';
@@ -40,6 +42,7 @@ interface RemindersBoxProps {
 }
 
 const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
+  const { openShareToChat } = useShareToChat();
   const today = new Date();
   const tomorrow = new Date();
   tomorrow.setDate(today.getDate() + 1);
@@ -290,7 +293,7 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
         }
       }
     } else {
-      toast.success(`Compartilhando "${reminder.title}" com suas conexões Thoth...`);
+      openShareToChat(ChatShareService.fromReminder(reminder));
     }
   };
 

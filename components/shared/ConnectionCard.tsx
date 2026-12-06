@@ -3,9 +3,11 @@ import { motion, AnimatePresence, PanInfo } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
 import { Author } from '../../types';
-import { User, Layers, Plus, Check, Loader2, Clock, MessageCircle, X, UserCheck, UserX, MoreVertical, BookOpen, MapPin, GraduationCap, Shield, Star, Copy, EyeOff, SlidersHorizontal } from 'lucide-react';
+import { User, Layers, Plus, Check, Loader2, Clock, MessageCircle, X, UserCheck, UserX, MoreVertical, BookOpen, MapPin, GraduationCap, Shield, Star, Copy, EyeOff, SlidersHorizontal, Share2 } from 'lucide-react';
 import { ConnectionService } from '../../modules/connection/connection.service';
 import { NotificationService } from '../../modules/notification/notification.service';
+import { useShareToChat } from '../../contexts/ShareToChatContext';
+import { ChatShareService } from '../../modules/chat/chat-share.service';
 import ProfilePreviewModal from './ProfilePreviewModal';
 
 interface ConnectionCardProps {
@@ -25,6 +27,7 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
   onActionComplete,
   showRemoveOption = true
 }) => {
+  const { openShareToChat } = useShareToChat();
   const [status, setStatus] = useState<'none' | 'pending_sent' | 'pending_received' | 'accepted'>(initialStatus || 'none');
   const [loading, setLoading] = useState(false);
   const [isQuickDrawerOpen, setIsQuickDrawerOpen] = useState(false);
@@ -348,6 +351,15 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
                     <MessageCircle size={12} /> Mensagem
                   </button>
                 )}
+                <button
+                  onClick={() => {
+                    setIsQuickDrawerOpen(false);
+                    openShareToChat(ChatShareService.fromProfile(author));
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium transition-colors"
+                >
+                  <Share2 size={12} /> Enviar no chat
+                </button>
                 <button
                   onClick={handleCopyProfile}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium transition-colors"

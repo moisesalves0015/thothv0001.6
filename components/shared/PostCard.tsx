@@ -38,6 +38,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { PostService } from '../../modules/post/post.service';
 import { useAuth } from '../../contexts/AuthContext';
+import { useShareToChat } from '../../contexts/ShareToChatContext';
+import { ChatShareService } from '../../modules/chat/chat-share.service';
 import { toast } from 'sonner';
 
 import { useUserProfile } from '../../hooks/useUserProfile';
@@ -54,6 +56,7 @@ interface PostCardProps {
 
 const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggle, onDelete, onRepostSuccess, onOpenImage }) => {
   const { user, userProfile } = useAuth();
+  const { openShareToChat } = useShareToChat();
   const navigate = useNavigate();
 
   // 1. Identification of Repost vs Original
@@ -282,21 +285,7 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
         }
         break;
       case 'share':
-        try {
-          const link = `${window.location.origin}/post/${displayPost.id}`;
-          if (navigator.share) {
-            await navigator.share({
-              title: `Publicação de ${currentDisplayName}`,
-              text: safeContent.slice(0, 120),
-              url: link,
-            });
-          } else {
-            await navigator.clipboard.writeText(link);
-            toast.success('Link copiado para compartilhar!');
-          }
-        } catch (err) {
-          console.debug('Share cancelled:', err);
-        }
+        openShareToChat(ChatShareService.fromPost(displayPost));
         break;
       case 'profile':
         setIsProfileModalOpen(true);
@@ -741,6 +730,20 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
                   </motion.button>
                 </>
               )}
+
+              <span className="w-px h-3 bg-slate-200/90 dark:bg-white/10" />
+              <motion.button
+                whileHover={{ scale: 1.1 }}
+                whileTap={{ scale: 0.86 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openShareToChat(ChatShareService.fromPost(displayPost));
+                }}
+                className="flex items-center text-slate-500 dark:text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400 transition-colors"
+                title="Enviar no Chat"
+              >
+                <Share2 size={13.5} strokeWidth={1.85} />
+              </motion.button>
             </div>
 
             <motion.button
@@ -807,9 +810,9 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
                       <Copy size={14} className="text-slate-500 dark:text-slate-400" />
                       Copiar link
                     </button>
-                    <button onClick={() => handleAction('share')} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.05] hover:bg-slate-100 dark:hover:bg-white/10 text-[12px] font-medium text-slate-800 dark:text-slate-100 transition-colors">
-                      <Share2 size={14} className="text-slate-500 dark:text-slate-400" />
-                      Compartilhar
+                    <button onClick={() => handleAction('share')} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.05] hover:bg-[#006c55]/10 dark:hover:bg-emerald-500/15 text-[12px] font-medium text-slate-800 dark:text-slate-100 transition-colors">
+                      <Share2 size={14} className="text-[#006c55] dark:text-emerald-400" />
+                      Enviar no Chat
                     </button>
                     <button onClick={() => handleAction('profile')} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.05] hover:bg-slate-100 dark:hover:bg-white/10 text-[12px] font-medium text-slate-800 dark:text-slate-100 transition-colors">
                       <User size={14} className="text-slate-500 dark:text-slate-400" />

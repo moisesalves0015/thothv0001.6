@@ -34,6 +34,12 @@ service firebase.storage {
       allow write: if isAuthenticated() && request.auth.uid == userId;
     }
 
+    // Regra para anexos de chat
+    match /chats/{chatId}/{allPaths=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
     // Regra para arquivos de impressão
     match /print-files/{fileName} {
       allow read: if isAuthenticated();
