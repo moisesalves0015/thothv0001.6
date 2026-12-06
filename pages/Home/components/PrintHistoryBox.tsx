@@ -30,11 +30,11 @@ import {
   Copy
 } from 'lucide-react';
 import { PrinterService, PrinterStation } from '../../../modules/print/printer.service';
+import { generatePrintReceiptPdf } from '../../../modules/print/print-receipt.pdf';
 import KineticCard from '../../../components/shared/KineticCard';
 import SwipeableCard from '../../../components/shared/SwipeableCard';
 import * as pdfjsLib from 'pdfjs-dist';
-import { jsPDF } from 'jspdf';
-import { PDFDocument, rgb } from 'pdf-lib';
+import { PDFDocument } from 'pdf-lib';
 
 // Configurando o worker do PDF.js
 const PDF_WORKER_URL = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
@@ -63,133 +63,23 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
   const [isDetectingPages, setIsDetectingPages] = useState(false);
 
   const handleDownloadReceipt = async (req: PrintRequest, isCover = false) => {
-    const doc = new jsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4'
+    const matchedStation = stations.find(s => s.stationId === req.stationId);
+    const result = generatePrintReceiptPdf(req, {
+      customerName: userProfile?.fullName || userProfile?.displayName || user?.displayName || req.customerName || 'Estudante',
+      customerEmail: user?.email || undefined,
+      customerUsername: userProfile?.username || undefined,
+      university: userProfile?.university || undefined,
+      course: userProfile?.course || undefined,
+      stationAddress: matchedStation?.address || undefined,
+      queuePosition: req.status === 'pending' ? getQueuePosition(req) : undefined,
+      isCover,
+      isAdminFree: isAdmin && req.totalPrice === 0,
     });
 
-    // Brand Colors
-    const thothGreen = [0, 108, 85]; // #006c55
-    const lightGreen = [236, 253, 245]; // emerald-50
-    const darkText = [30, 41, 59]; // slate-800
-    const labelColor = [71, 85, 105]; // slate-600
-
-    // --- Header Background with Curve ---
-    doc.setFillColor(thothGreen[0], thothGreen[1], thothGreen[2]);
-    // Draw a big green rect at top
-    doc.rect(0, 0, 210, 50, 'F');
-
-    // Simulating a curve (simple method: white circle over bottom part or just a straight bar for cleanliness)
-    // Going for a clean modern straight bar as jsPDF curves are complex without SVG
-
-    // --- Logo (Text Only as requested) ---
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(48);
-    doc.text('thoth', 105, 32, { align: 'center', charSpace: 1 });
-
-    // --- Title ---
-    doc.setTextColor(thothGreen[0], thothGreen[1], thothGreen[2]);
-    doc.setFontSize(24);
-    doc.text('Pedido de Impressão', 105, 70, { align: 'center' });
-
-    // --- Main Details Box (Rounded) ---
-    const boxTop = 85;
-    const boxHeight = 75; // Increased depth to fit all items
-    const boxWidth = 160;
-    const boxX = (210 - boxWidth) / 2;
-
-    doc.setDrawColor(thothGreen[0], thothGreen[1], thothGreen[2]);
-    doc.setLineWidth(0.5);
-    doc.setFillColor(250, 250, 250);
-    doc.roundedRect(boxX, boxTop, boxWidth, boxHeight, 3, 3, 'FD');
-
-    // Content inside Box
-    const startX = boxX + 15;
-    const valueX = boxX + 50;
-    let currentY = boxTop + 15;
-    const lineHeight = 10;
-
-    // Helper to draw row
-    const drawRow = (label: string, value: string) => {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(11);
-      doc.setTextColor(thothGreen[0], thothGreen[1], thothGreen[2]);
-      doc.text(label, startX, currentY);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(darkText[0], darkText[1], darkText[2]);
-      doc.text(value, valueX, currentY);
-
-      // Underline
-      doc.setDrawColor(200, 200, 200);
-      doc.setLineWidth(0.1);
-      doc.line(startX, currentY + 2, boxX + boxWidth - 15, currentY + 2);
-
-      currentY += lineHeight;
-    };
-
-    const userName = user?.displayName || 'Estudante';
-
-    drawRow('Nome:', userName);
-    drawRow('Arquivo:', req.fileName.length > 30 ? req.fileName.substring(0, 28) + '...' : req.fileName);
-    drawRow('Gráfica:', req.printerName);
-    drawRow('Valor:', `R$ ${req.totalPrice.toFixed(2)}`);
-    drawRow('Data:', new Date(req.timestamp).toLocaleDateString('pt-BR'));
-    drawRow('Status:', req.paymentMethod === 'paid' ? 'Pago Online' : 'Pagamento na Retirada');
-
-
-    // --- Interaction / Footer Box ---
-    // Pushing it to the bottom of the page
-    const footerBoxTop = 200;
-    const footerBoxHeight = 55;
-
-    doc.setFillColor(241, 245, 249); // slate-100
-    doc.setDrawColor(200, 200, 200);
-    doc.roundedRect(boxX, footerBoxTop, boxWidth, footerBoxHeight, 3, 3, 'FD');
-
-    // QR Code Placeholder
-    const qrSize = 35;
-    doc.setFillColor(255, 255, 255);
-    doc.rect(boxX + 10, footerBoxTop + 10, qrSize, qrSize, 'F');
-    // Draw simple pattern to look like QR
-    doc.setFillColor(0, 0, 0);
-    doc.rect(boxX + 13, footerBoxTop + 13, 8, 8, 'F');
-    doc.rect(boxX + 34, footerBoxTop + 13, 8, 8, 'F');
-    doc.rect(boxX + 13, footerBoxTop + 34, 8, 8, 'F');
-    doc.rect(boxX + 25, footerBoxTop + 25, 4, 4, 'F');
-
-    // Footer Text
-    const textStartX = boxX + qrSize + 20;
-    doc.setTextColor(thothGreen[0], thothGreen[1], thothGreen[2]);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
-    doc.text('Retire seu pedido no ponto de', textStartX, footerBoxTop + 15);
-    doc.text('impressão do Thoth.', textStartX, footerBoxTop + 20);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    doc.setTextColor(labelColor[0], labelColor[1], labelColor[2]);
-    doc.text('Em caso de dúvida, apresente este comprovante.', textStartX, footerBoxTop + 32);
-
-    doc.text('www.plataformathoth.com.br', textStartX, footerBoxTop + 42);
-
-
-    // --- Bottom Logo ---
-    doc.setFillColor(thothGreen[0], thothGreen[1], thothGreen[2]);
-    // Small bottom bar decoration
-    doc.rect(0, 280, 210, 17, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(14);
-    doc.setFont('helvetica', 'bold');
-    doc.text('thoth', 105, 292, { align: 'center', charSpace: 1 });
-
-    if (isCover) {
-      return doc.output('arraybuffer');
-    } else {
-      doc.save(`comprovante_thoth_${req.id.slice(-5)}.pdf`);
+    if (!isCover) {
+      toast.success('Comprovante PDF baixado!');
     }
+    return result;
   };
 
   // Form states for new print
@@ -387,8 +277,9 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
     setIsUploading(true);
     try {
       let finalFile: File | Blob = newFile;
+      const generatedPickupCode = Math.floor(1000 + Math.random() * 9000).toString();
 
-      // Se for PDF, anexamos a capa
+      // Se for PDF, anexamos a folha de rosto/comprovante como 1ª página
       if (newFile.type === 'application/pdf') {
         try {
           console.log("[PrintBox] Mesclando capa ao PDF...");
@@ -405,6 +296,7 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
             isDuplex: newIsDuplex,
             status: 'pending',
             archived: false,
+            pickupCode: generatedPickupCode,
             stationId: selectedStation.stationId,
             stationOwnerEmail: selectedStation.ownerEmail,
             customerId: user.uid
@@ -413,7 +305,7 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
           if (coverArrayBuffer instanceof ArrayBuffer) {
             const pdfDoc = await PDFDocument.create();
             const coverDoc = await PDFDocument.load(coverArrayBuffer);
-            const userDoc = await PDFDocument.load(await newFile.arrayBuffer());
+            const userDoc = await PDFDocument.load(await newFile.arrayBuffer(), { ignoreEncryption: true });
 
             const [coverPage] = await pdfDoc.copyPages(coverDoc, [0]);
             pdfDoc.addPage(coverPage);
@@ -442,7 +334,8 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
         isDuplex: newIsDuplex,
         paymentMethod: newPaymentMethod,
         priority: newPriority,
-        totalPrice: currentPricing.total
+        totalPrice: currentPricing.total,
+        pickupCode: generatedPickupCode
       };
 
       await PrintService.createRequest(orderData);
@@ -977,6 +870,13 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
             </div>
 
             <div className="flex items-center gap-1.5 pt-2">
+              <button
+                onClick={() => handleDownloadReceipt(selectedRequest)}
+                className="flex-1 h-8 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[10px] font-bold flex items-center justify-center gap-1 hover:opacity-90 transition-opacity"
+                title="Baixar comprovante em PDF"
+              >
+                <Download size={11} /> PDF
+              </button>
               {selectedRequest.pickupCode && (
                 <button
                   onClick={async () => {

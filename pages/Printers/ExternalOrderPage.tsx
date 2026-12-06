@@ -45,7 +45,7 @@ import { PrintRequest, PrintRequestMessage } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
-import { jsPDF } from 'jspdf';
+import { generatePrintReceiptPdf } from '../../modules/print/print-receipt.pdf';
 import { PDFDocument } from 'pdf-lib';
 
 const ExternalOrderPage: React.FC = () => {
@@ -147,80 +147,14 @@ const ExternalOrderPage: React.FC = () => {
 
   const handleDownloadReceipt = () => {
     if (!station || !completedRequest) return;
-    
-    const doc = new jsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4'
+
+    generatePrintReceiptPdf(completedRequest, {
+      customerName: user?.displayName || completedRequest.customerName || 'Estudante',
+      customerEmail: user?.email || undefined,
+      stationAddress: station.address || undefined,
+      queuePosition: completedRequest.status === 'pending' ? getQueuePosition() : undefined,
+      isCover: false,
     });
-
-    const thothGreen = [0, 108, 85];
-    const darkText = [30, 41, 59];
-
-    // Header
-    doc.setFillColor(thothGreen[0], thothGreen[1], thothGreen[2]);
-    doc.rect(0, 0, 210, 50, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(48);
-    doc.text('thoth', 105, 32, { align: 'center', charSpace: 1 });
-
-    // Title
-    doc.setTextColor(thothGreen[0], thothGreen[1], thothGreen[2]);
-    doc.setFontSize(24);
-    doc.text('Comprovante de Pedido', 105, 70, { align: 'center' });
-
-    // Details Box
-    const boxX = 25;
-    const boxTop = 85;
-    const boxWidth = 160;
-    const boxHeight = 75;
-
-    doc.setDrawColor(thothGreen[0], thothGreen[1], thothGreen[2]);
-    doc.setLineWidth(0.5);
-    doc.setFillColor(250, 250, 250);
-    doc.roundedRect(boxX, boxTop, boxWidth, boxHeight, 3, 3, 'FD');
-
-    const drawRow = (label: string, value: string, y: number) => {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(11);
-      doc.setTextColor(thothGreen[0], thothGreen[1], thothGreen[2]);
-      doc.text(label, boxX + 15, y);
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(darkText[0], darkText[1], darkText[2]);
-      doc.text(value, boxX + 55, y);
-      doc.setDrawColor(200, 200, 200);
-      doc.setLineWidth(0.1);
-      doc.line(boxX + 15, y + 2, boxX + boxWidth - 15, y + 2);
-    };
-
-    drawRow('Pedido:', `#${completedRequest.id?.slice(-8).toUpperCase()}`, boxTop + 15);
-    drawRow('Arquivo:', completedRequest.fileName, boxTop + 25);
-    drawRow('Gráfica:', station.name, boxTop + 35);
-    drawRow('Valor:', `R$ ${completedRequest.totalPrice.toFixed(2)}`, boxTop + 45);
-    drawRow('Data:', new Date(completedRequest.timestamp).toLocaleDateString(), boxTop + 55);
-    drawRow('Pagamento:', completedRequest.paymentMethod === 'paid' ? 'Pago Online' : 'No Balcão', boxTop + 65);
-
-    // Footer Box
-    const fTop = 200;
-    doc.setFillColor(241, 245, 249);
-    doc.roundedRect(boxX, fTop, boxWidth, 55, 3, 3, 'FD');
-    
-    doc.setTextColor(thothGreen[0], thothGreen[1], thothGreen[2]);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
-    doc.text('Retire seu pedido no Thoth Print', boxX + 50, fTop + 20);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    doc.text('Apresente este comprovante se necessário.', boxX + 50, fTop + 32);
-
-    // Bottom Bar
-    doc.setFillColor(thothGreen[0], thothGreen[1], thothGreen[2]);
-    doc.rect(0, 280, 210, 17, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.text('thoth creative group', 105, 292, { align: 'center' });
-
-    doc.save(`comprovante_${completedRequest.id?.slice(-8)}.pdf`);
     toast.success('Comprovante baixado!');
   };
 

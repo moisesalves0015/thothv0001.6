@@ -33,7 +33,7 @@ export class PrintService {
       timestamp: Date.now(),
       status: 'pending' as const,
       archived: false,
-      pickupCode: Math.floor(1000 + Math.random() * 9000).toString()
+      pickupCode: data.pickupCode || Math.floor(1000 + Math.random() * 9000).toString()
     };
     
     // Deep strip any invalid Firestore types (undefined, NaN, Proxy, Functions) before network call
