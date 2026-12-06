@@ -15,11 +15,16 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { DisciplineService } from '../../../modules/discipline/discipline.service';
+import { ChatService } from '../../../modules/chat/chat.service';
 import { Discipline } from '../../../types';
 import CreateDisciplineModal from './CreateDisciplineModal';
 import JoinDisciplineModal from './JoinDisciplineModal';
 
-const MySubjectsBox: React.FC = () => {
+interface MySubjectsBoxProps {
+  disciplines?: Discipline[];
+}
+
+const MySubjectsBox: React.FC<MySubjectsBoxProps> = ({ disciplines: externalDisciplines }) => {
   const { user } = useAuth();
   const [filter, setFilter] = useState<'Todas' | 'Inscritas' | 'Criadas'>('Todas');
   const [isFilterOpen, setIsFilterOpen] = useState(false);
@@ -30,25 +35,31 @@ const MySubjectsBox: React.FC = () => {
   const navigate = useNavigate();
 
   // New States for Real Logic
-  const [disciplines, setDisciplines] = useState<Discipline[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [internalDisciplines, setInternalDisciplines] = useState<Discipline[]>([]);
+  const [loading, setLoading] = useState(!externalDisciplines);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isJoinModalOpen, setIsJoinModalOpen] = useState(false);
 
-  // Real-time Subscription
+  const disciplines = externalDisciplines ?? internalDisciplines;
+
+  // Real-time Subscription (somente se não vierem via props da página pai)
   useEffect(() => {
+    if (externalDisciplines) {
+      setLoading(false);
+      return;
+    }
     if (!user) {
       setLoading(false);
       return;
     }
 
     const unsubscribe = DisciplineService.subscribeToUserDisciplines(user.uid, (data) => {
-      setDisciplines(data);
+      setInternalDisciplines(data);
       setLoading(false);
     });
 
     return () => unsubscribe();
-  }, [user]);
+  }, [user, externalDisciplines]);
 
   // Handle click outside for filter and card menus
   useEffect(() => {
@@ -127,40 +138,39 @@ const MySubjectsBox: React.FC = () => {
   };
 
   return (
-    <div className="relative w-full liquid-glass rounded-[32px] pt-6 md:pt-8 pb-1 md:pb-2 px-0 shadow-2xl border border-white/60 dark:border-white/10 overflow-visible group/subjects">
-      {/* Decorative Accent (Clipped to radius) */}
-      <div className="absolute inset-0 rounded-[32px] overflow-hidden pointer-events-none">
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 via-[#006c55] to-blue-500 opacity-0 group-hover/subjects:opacity-100 transition-opacity duration-300" />
-      </div>
-
-      {/* Header Estilo Home Feed */}
-      <div className="flex items-center justify-between px-6 md:px-8">
+    <div className="relative w-full liquid-glass rounded-[24px] pt-3 pb-0 px-0 shadow-2xl border border-white/40 dark:border-white/10 overflow-hidden group/subjects">
+      {/* Header Padronizado Estilo Home */}
+      <div className="flex items-center justify-between gap-2 px-3 pb-2">
         <div className="flex flex-col">
-          <h2 className="text-xl font-black text-slate-900 dark:text-white tracking-tight leading-none">Minhas Disciplinas</h2>
-          <span className="text-[10px] uppercase tracking-[0.2em] font-black text-[#006c55] mt-1">
-            Gestão de Grade
+          <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
+            Minhas Disciplinas
+          </h2>
+          <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1">
+            gestão de grade · {disciplines.length} {disciplines.length === 1 ? 'disciplina' : 'disciplinas'}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Botão de Filtro Estilo SidebarFeed */}
+        <div className="flex items-center gap-1.5">
+          {/* Botão de Filtro */}
           <div className="relative" ref={filterRef}>
             <button
               onClick={() => setIsFilterOpen(!isFilterOpen)}
-              className={`w-9 h-9 rounded-full flex items-center justify-center transition-all ${isFilterOpen ?
-                'bg-[#006c55] text-white shadow-lg shadow-[#006c55]/20' :
-                'bg-white/60 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 border border-white/90 dark:border-white/10 shadow-sm'
-                } active:scale-95`}
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
+                isFilterOpen || filter !== 'Todas'
+                  ? 'bg-[#006c55] text-white shadow-md shadow-[#006c55]/20'
+                  : 'bg-white/75 dark:bg-slate-800/75 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 border border-slate-200/70 dark:border-white/10 shadow-sm'
+              } active:scale-95`}
               title="Filtrar disciplinas"
             >
-              <Filter size={18} />
+              <Filter size={15} strokeWidth={1.75} />
             </button>
 
-            {/* Dropdown de Filtros */}
             {isFilterOpen && (
-              <div className="absolute right-0 top-full mt-2 w-48 bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl border border-white/40 dark:border-white/10 rounded-2xl shadow-2xl z-50 py-2 animate-in fade-in slide-in-from-top-2 duration-200">
-                <div className="px-4 py-2 border-b border-slate-100 dark:border-slate-700">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">Filtrar por</span>
+              <div className="absolute right-0 top-full mt-1.5 w-44 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/70 dark:border-white/10 rounded-2xl shadow-2xl z-50 py-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
+                <div className="px-3 py-1.5 border-b border-slate-100 dark:border-white/10">
+                  <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                    Filtrar por
+                  </span>
                 </div>
                 {['Todas', 'Inscritas', 'Criadas'].map((f) => {
                   const isActive = filter === f;
@@ -171,10 +181,11 @@ const MySubjectsBox: React.FC = () => {
                         setFilter(f as any);
                         setIsFilterOpen(false);
                       }}
-                      className={`w-full flex items-center justify-between px-4 py-2.5 text-left transition-colors ${isActive ?
-                        'bg-emerald-50 dark:bg-emerald-900/20 text-[#006c55] dark:text-emerald-400 font-bold' :
-                        'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                        }`}
+                      className={`w-full flex items-center justify-between px-3 py-2 text-left transition-colors ${
+                        isActive
+                          ? 'bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 font-semibold'
+                          : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5'
+                      }`}
                     >
                       <span className="text-[12px] font-medium">{f}</span>
                       {isActive && <div className="w-1.5 h-1.5 rounded-full bg-[#006c55] dark:bg-emerald-400" />}
@@ -188,34 +199,36 @@ const MySubjectsBox: React.FC = () => {
           {/* Botão Buscar/Entrar */}
           <button
             onClick={() => setIsJoinModalOpen(true)}
-            className="w-9 h-9 rounded-full bg-white/60 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-white/90 dark:border-white/10 shadow-sm active:scale-95 flex items-center justify-center"
-            title="Buscar Disciplina"
+            className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-slate-200/70 dark:border-white/10 shadow-sm active:scale-95 flex items-center justify-center"
+            title="Buscar ou entrar em disciplina"
           >
-            <Search size={18} strokeWidth={3} />
+            <Search size={15} strokeWidth={1.75} />
           </button>
 
           {/* Botão Criar */}
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="w-9 h-9 rounded-full bg-slate-900 dark:bg-emerald-500 text-white hover:bg-black dark:hover:bg-emerald-600 transition-all shadow-lg active:scale-95 flex items-center justify-center transform hover:rotate-90 duration-300"
+            className="w-8 h-8 rounded-full bg-[#006c55] hover:bg-[#005a46] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 transition-all shadow-sm active:scale-95 flex items-center justify-center"
             title="Nova Disciplina"
           >
-            <Plus size={18} strokeWidth={3} />
+            <Plus size={16} strokeWidth={1.75} />
           </button>
 
           {/* Controles de Scroll (Desktop Only) */}
-          <div className="hidden md:flex gap-2 ml-2">
+          <div className="hidden md:flex gap-1.5 ml-0.5">
             <button
               onClick={() => handleScroll('left')}
-              className="w-9 h-9 rounded-full bg-white/60 dark:bg-slate-800/60 text-[#006c55] dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 flex items-center justify-center transition-all border border-white/90 dark:border-white/10 shadow-sm active:scale-95"
+              className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 text-[#006c55] dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 flex items-center justify-center transition-all border border-slate-200/70 dark:border-white/10 shadow-sm active:scale-95"
+              aria-label="Rolar para esquerda"
             >
-              <ChevronLeft size={18} />
+              <ChevronLeft size={15} strokeWidth={1.75} />
             </button>
             <button
               onClick={() => handleScroll('right')}
-              className="w-9 h-9 rounded-full bg-white/60 dark:bg-slate-800/60 text-[#006c55] dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 flex items-center justify-center transition-all border border-white/90 dark:border-white/10 shadow-sm active:scale-95"
+              className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 text-[#006c55] dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 flex items-center justify-center transition-all border border-slate-200/70 dark:border-white/10 shadow-sm active:scale-95"
+              aria-label="Rolar para direita"
             >
-              <ChevronRight size={18} />
+              <ChevronRight size={15} strokeWidth={1.75} />
             </button>
           </div>
         </div>
@@ -223,192 +236,193 @@ const MySubjectsBox: React.FC = () => {
 
       {/* Badge do Filtro Ativo */}
       {filter !== 'Todas' && (
-        <div className="flex items-center gap-2 mb-6 px-6 md:px-8">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-900/30">
-            <Filter size={12} className="text-[#006c55] dark:text-emerald-400" />
-            <span className="text-[10px] font-black uppercase tracking-wider text-[#006c55] dark:text-emerald-400">
+        <div className="flex items-center gap-1.5 mb-2 px-3">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/85 dark:bg-slate-800/90 border border-slate-200/80 dark:border-white/15 shadow-sm">
+            <Filter size={11} strokeWidth={1.75} className="text-[#006c55] dark:text-emerald-400" />
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-800 dark:text-slate-100">
               {filter}
             </span>
             <button
               onClick={() => setFilter('Todas')}
-              className="ml-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-100"
+              className="ml-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white"
             >
               <X size={10} />
             </button>
           </div>
         </div>
       )}
+
       {/* GRID / FEED DE DISCIPLINAS */}
-      <div 
+      <div
         ref={scrollContainerRef}
-        className="flex items-stretch gap-[30px] overflow-x-auto no-scrollbar scroll-px-6 md:scroll-px-8 pt-4 pb-4 snap-x snap-mandatory scroll-smooth flex-1 min-h-0"
+        className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pl-3 pr-3 pt-1 pb-3 scroll-pl-3 snap-x snap-mandatory scroll-smooth flex-1 min-h-0"
       >
-        {filteredSubjects.length === 0 ? (
-          <div className="w-full px-6 md:px-8">
-            <div className="w-full py-20 flex flex-col items-center justify-center glass-panel rounded-3xl border-2 border-dashed border-slate-200 dark:border-white/10">
-              <BookOpen size={48} className="mb-4 text-slate-300 opacity-50" />
-              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Nenhuma disciplina na grade</p>
+        {loading ? (
+          <div className="w-full py-16 flex justify-center items-center">
+            <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-[#006c55] dark:border-emerald-400" />
+          </div>
+        ) : filteredSubjects.length === 0 ? (
+          <div className="w-full py-12 flex flex-col items-center justify-center rounded-2xl bg-white/50 dark:bg-slate-900/40 border border-dashed border-slate-200/80 dark:border-white/10 text-center px-4">
+            <BookOpen size={28} strokeWidth={1.5} className="mb-2 text-slate-400 opacity-60" />
+            <p className="text-[12.5px] font-semibold text-slate-700 dark:text-slate-200">
+              Nenhuma disciplina na grade
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 mb-3">
+              Busque uma turma existente ou crie uma nova disciplina.
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setIsJoinModalOpen(true)}
+                className="h-8 px-3.5 rounded-full bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-white/10 text-[11.5px] font-medium text-slate-700 dark:text-slate-200"
+              >
+                Buscar Turma
+              </button>
+              <button
+                onClick={() => setIsCreateModalOpen(true)}
+                className="h-8 px-3.5 rounded-full bg-[#006c55] dark:bg-emerald-500 text-white dark:text-slate-950 text-[11.5px] font-semibold"
+              >
+                Criar Disciplina
+              </button>
             </div>
           </div>
         ) : (
           <>
-            {/* Espaçador Inicial Físico (Mais confiável para snap horizontal) */}
-            <div className="flex-shrink-0 w-px h-px snap-start ml-6 md:ml-8 -mr-[30px]" />
-            
             {filteredSubjects.map((subject) => {
-              const isTeacher = subject.teacherId === user?.uid;
               return (
                 <div key={subject.id} className="snap-start flex-shrink-0">
                   <div
-                    className={`group h-full flex-shrink-0 w-[340px] bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-white/5 rounded-[2.5rem] shadow-sm hover:shadow-[0_20px_50px_rgba(0,0,0,0.1)] dark:hover:shadow-[0_20px_50px_rgba(0,0,0,0.3)] flex flex-col transition-all duration-500 hover:-translate-y-2 overflow-hidden ${
+                    className={`group h-full flex-shrink-0 w-[min(84vw,305px)] sm:w-[305px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/75 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 rounded-[20px] shadow-sm hover:shadow-xl flex flex-col transition-all duration-300 overflow-hidden ${
                       activeMenuId === subject.id ? 'z-[60] relative' : 'z-10'
                     }`}
                   >
-                    {/* Banner do Card com Pattern Geométrico Dinâmico */}
-                    <div className="h-24 relative overflow-hidden">
-                      <div 
-                        className="absolute inset-0 opacity-15"
-                        style={{ 
-                          backgroundColor: subject.themeColor,
-                          backgroundImage: `radial-gradient(circle at 2px 2px, white 1px, transparent 0)`,
-                          backgroundSize: '12px 12px'
+                    {/* Banner */}
+                    <div className="h-20 relative overflow-hidden">
+                      <div
+                        className="absolute inset-0"
+                        style={{
+                          background: `linear-gradient(135deg, ${subject.themeColor || '#006c55'}, #0f172a)`,
                         }}
                       />
-                      <div 
-                        className="absolute inset-0 opacity-40 mix-blend-overlay"
-                        style={{ 
-                          background: `linear-gradient(45deg, ${subject.themeColor}, transparent)`
+                      <div
+                        className="absolute inset-0 opacity-20"
+                        style={{
+                          backgroundImage: 'radial-gradient(circle at 2px 2px, white 1px, transparent 0)',
+                          backgroundSize: '12px 12px',
                         }}
                       />
-                      
-                      {/* Decorative Pattern - Abstract Shapes */}
-                      <div className="absolute top-0 left-0 w-full h-full opacity-20 pointer-events-none overflow-hidden">
-                         <div className="absolute -top-4 -right-4 w-24 h-24 rounded-full border-[12px] border-white" />
-                         <div className="absolute top-8 left-12 w-8 h-8 rounded-full border-4 border-white" />
-                         <div className="absolute -bottom-6 left-1/4 w-16 h-16 rotate-45 border-8 border-white rounded-2xl" />
-                      </div>
 
-                      {/* Notificações e Chat (Top Left - Estilo Inspiração) */}
-                      <div className="absolute top-4 left-6 flex gap-3">
-                        <div className="relative group/notif cursor-pointer">
-                          <MessageCircle size={20} className="text-white drop-shadow-md" />
-                          <div className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-white rounded-full flex items-center justify-center shadow-sm">
-                             <span className="text-[8px] font-black" style={{ color: subject.themeColor }}>2</span>
-                          </div>
-                        </div>
-                        <div className="relative group/notif cursor-pointer">
-                          <Bell size={20} className="text-white drop-shadow-md" />
-                          <div className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-white rounded-full flex items-center justify-center shadow-sm">
-                             <span className="text-[8px] font-black" style={{ color: subject.themeColor }}>2</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Menu do Card (Top Right) */}
-                      <div className="absolute top-4 right-5" ref={activeMenuId === subject.id ? menuRef : null}>
-                        <button 
-                          onClick={(e) => {
+                      {/* Ações rápidas do banner (Chat + Menu) */}
+                      <div className="absolute top-2.5 left-3 right-3 flex items-center justify-between">
+                        <button
+                          type="button"
+                          onClick={async (e) => {
                             e.stopPropagation();
-                            setActiveMenuId(activeMenuId === subject.id ? null : subject.id);
+                            if (!user) return;
+                            const chatId = await ChatService.ensureUserInDisciplineChat(subject, user.uid);
+                            if (chatId) navigate(`/mensagens?chatId=${chatId}`);
                           }}
-                          className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/40 backdrop-blur-md flex items-center justify-center text-white transition-all active:scale-90"
+                          className="h-7 px-2.5 rounded-full bg-slate-950/40 hover:bg-slate-950/65 backdrop-blur-md border border-white/20 text-white text-[10px] font-medium flex items-center gap-1.5 transition-all"
+                          title="Abrir chat da disciplina"
                         >
-                          <MoreVertical size={16} />
+                          <MessageCircle size={11} strokeWidth={1.85} />
+                          <span>Chat</span>
                         </button>
-                        {activeMenuId === subject.id && (
-                          <div className="absolute right-0 top-full mt-2 w-48 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl z-[200] py-2 border border-slate-100 dark:border-white/5 animate-in fade-in zoom-in-95 duration-200">
-                            <button 
-                              onClick={() => navigate(`/disciplinas/${subject.id}`)}
-                              className="w-full text-left px-5 py-3 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors"
-                            >
-                              Detalhes da Turma
-                            </button>
-                            <button className="w-full text-left px-5 py-3 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">Materiais de Apoio</button>
-                            <div className="h-px bg-slate-100 dark:bg-white/5 my-1" />
-                            <button className="w-full text-left px-5 py-3 text-[11px] font-bold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors">Remover da Grade</button>
-                          </div>
-                        )}
+
+                        <div className="relative" ref={activeMenuId === subject.id ? menuRef : null}>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveMenuId(activeMenuId === subject.id ? null : subject.id);
+                            }}
+                            className="w-7 h-7 rounded-full bg-slate-950/40 hover:bg-white text-white hover:text-slate-900 backdrop-blur-md border border-white/20 flex items-center justify-center transition-all"
+                          >
+                            <MoreVertical size={13} strokeWidth={1.75} />
+                          </button>
+                          {activeMenuId === subject.id && (
+                            <div className="absolute right-0 top-full mt-1.5 w-44 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl shadow-2xl z-[200] py-1.5 border border-slate-200/75 dark:border-white/15">
+                              <button
+                                onClick={() => navigate(`/disciplinas/${subject.id}`)}
+                                className="w-full text-left px-3.5 py-2 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors"
+                              >
+                                Abrir Disciplina
+                              </button>
+                              <button
+                                onClick={async () => {
+                                  if (!user) return;
+                                  const chatId = await ChatService.ensureUserInDisciplineChat(subject, user.uid);
+                                  if (chatId) navigate(`/mensagens?chatId=${chatId}`);
+                                }}
+                                className="w-full text-left px-3.5 py-2 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors"
+                              >
+                                Abrir Grupo no Chat
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
 
                     {/* Conteúdo do Card */}
-                    <div className="px-7 py-6 flex-1 flex flex-col relative bg-white dark:bg-slate-900 min-h-[340px]">
-                      
-                      {/* Avatar do Professor (Right - Estilo Inspiração) */}
-                      <div className="absolute right-7 top-6 group/avatar cursor-pointer">
-                        <div className="w-16 h-16 rounded-full bg-white dark:bg-slate-800 p-0.5 shadow-xl transition-transform duration-500 group-hover/avatar:scale-105">
-                          <div className="w-full h-full rounded-full overflow-hidden border border-slate-100 dark:border-white/10">
-                            <img src={subject.teacherAvatar} className="w-full h-full object-cover" alt="Instrutor" />
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Header Section com Título e Código - Flex-1 para empurrar o rodapé */}
-                      <div className="flex-1">
-                        <div className="mb-6 max-w-[70%]">
-                          <div 
-                            className="w-1 h-8 rounded-full absolute left-0 top-7"
-                            style={{ backgroundColor: subject.themeColor }}
-                          />
-                          <h3 
+                    <div className="p-3.5 flex-1 flex flex-col relative">
+                      <div className="flex items-start justify-between gap-2.5 mb-2.5">
+                        <div className="min-w-0 flex-1">
+                          <span className="inline-block text-[9.5px] font-semibold uppercase tracking-[0.16em] text-[#006c55] dark:text-emerald-400">
+                            {subject.code}{subject.semester ? ` · ${subject.semester}` : ''}
+                          </span>
+                          <h3
                             onClick={() => navigate(`/disciplinas/${subject.id}`)}
-                            className="text-xl font-black text-slate-900 dark:text-white leading-tight tracking-tight hover:opacity-80 transition-opacity cursor-pointer mb-1"
+                            className="text-[15px] font-semibold text-slate-900 dark:text-white leading-snug tracking-[-0.015em] hover:text-[#006c55] dark:hover:text-emerald-400 transition-colors cursor-pointer line-clamp-2 mt-0.5"
                           >
                             {subject.name}
                           </h3>
-                          <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Cod: {subject.code}</span>
                         </div>
-
-                        {/* Horários */}
-                        <div className="space-y-1.5 mb-6">
-                          {subject.schedule.map((item, idx) => (
-                            <div key={idx} className="flex items-center gap-3 text-slate-500 dark:text-slate-400">
-                              <span className="text-[11px] font-black min-w-[60px] uppercase tracking-tighter">{item.day}:</span>
-                              <span className="text-[11px] font-bold tabular-nums">{item.time}</span>
-                            </div>
-                          ))}
-                        </div>
+                        <img
+                          src={subject.teacherAvatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(subject.teacherName || 'Prof')}`}
+                          className="w-10 h-10 rounded-full object-cover border border-slate-200/80 dark:border-white/15 shrink-0"
+                          alt={subject.teacherName}
+                          title={subject.teacherName}
+                        />
                       </div>
 
-                      {/* Rodapé Fixo (Participantes + Botão) */}
-                      <div className="mt-auto space-y-6 pt-4 border-t border-slate-100/50 dark:border-white/5">
-                        {/* Participantes */}
-                        <div>
-                          <h4 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-3">Participantes</h4>
-                          <div className="flex items-center -space-x-2">
-                            {subject.members.slice(0, 7).map((uid, idx) => (
-                              <div key={idx} className="w-8 h-8 rounded-full overflow-hidden border-2 border-white dark:border-slate-900 shadow-md bg-slate-100 dark:bg-slate-800 transition-transform hover:-translate-y-1 hover:z-20">
-                                <img src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${uid}`} alt="Estudante" className="w-full h-full object-cover" />
-                              </div>
-                            ))}
-                            {subject.members.length > 7 && (
-                              <div className="w-8 h-8 rounded-full bg-slate-50 dark:bg-slate-800 border-2 border-white dark:border-slate-900 flex items-center justify-center shadow-md z-10">
-                                <span className="text-[9px] font-black text-slate-400">+{subject.members.length - 7}</span>
-                              </div>
-                            )}
+                      {/* Horários */}
+                      <div className="space-y-1 mb-3 flex-1">
+                        {subject.schedule?.slice(0, 2).map((item, idx) => (
+                          <div key={idx} className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
+                            <span className="font-medium text-slate-500 dark:text-slate-400">{item.day}</span>
+                            <span className="font-semibold tabular-nums">{item.time}</span>
                           </div>
+                        ))}
+                        {subject.teacherName && (
+                          <p className="text-[10.5px] text-slate-400 dark:text-slate-500 truncate pt-1">
+                            Prof. {subject.teacherName}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Rodapé */}
+                      <div className="pt-2.5 border-t border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2">
+                        <div className="flex items-center -space-x-1.5">
+                          {(subject.members || []).slice(0, 4).map((uid, idx) => (
+                            <div
+                              key={idx}
+                              className="w-6 h-6 rounded-full overflow-hidden border border-white dark:border-slate-900 bg-slate-100 dark:bg-slate-800"
+                            >
+                              <img src={`https://api.dicebear.com/7.x/initials/svg?seed=${uid}`} alt="Estudante" className="w-full h-full object-cover" />
+                            </div>
+                          ))}
+                          {(subject.members?.length || 0) > 4 && (
+                            <span className="pl-2.5 text-[10px] font-medium text-slate-400 tabular-nums">
+                              +{subject.members.length - 4}
+                            </span>
+                          )}
                         </div>
 
-                        {/* Footer Action Button (Stylized) */}
-                        <button 
+                        <button
                           onClick={() => navigate(`/disciplinas/${subject.id}`)}
-                          className="w-full h-12 rounded-xl flex items-center justify-center gap-3 transition-all relative overflow-hidden group/btn active:scale-[0.97]"
+                          className="h-8 px-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-[#006c55] dark:hover:bg-emerald-400 text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95"
                         >
-                          <div 
-                             className="absolute inset-0 opacity-10 transition-opacity group-hover/btn:opacity-15"
-                             style={{ backgroundColor: subject.themeColor }}
-                          />
-                          <div 
-                             className="absolute inset-0 border-2 transition-colors"
-                             style={{ borderColor: `${subject.themeColor}20`, borderRadius: 'inherit' }}
-                          />
-                          <span className="relative text-[13px] font-black tracking-widest uppercase" style={{ color: subject.themeColor }}>Abrir Disciplina</span>
-                          <div 
-                             className="w-7 h-7 rounded-lg flex items-center justify-center text-white shadow-lg transition-all group-hover/btn:translate-x-1"
-                             style={{ backgroundColor: subject.themeColor }}
-                          >
-                            <ChevronRight size={16} strokeWidth={3} />
-                          </div>
+                          <span>Abrir</span>
+                          <ChevronRight size={13} strokeWidth={1.85} />
                         </button>
                       </div>
                     </div>
@@ -416,19 +430,19 @@ const MySubjectsBox: React.FC = () => {
                 </div>
               );
             })}
-            <div className="flex-shrink-0 w-8" />
+            <div className="flex-shrink-0 w-1" />
           </>
         )}
       </div>
 
-      <CreateDisciplineModal 
-        isOpen={isCreateModalOpen} 
-        onClose={() => setIsCreateModalOpen(false)} 
+      <CreateDisciplineModal
+        isOpen={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
       />
-      
-      <JoinDisciplineModal 
-        isOpen={isJoinModalOpen} 
-        onClose={() => setIsJoinModalOpen(false)} 
+
+      <JoinDisciplineModal
+        isOpen={isJoinModalOpen}
+        onClose={() => setIsJoinModalOpen(false)}
       />
 
       <style>{`

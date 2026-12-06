@@ -6,6 +6,7 @@ import {
     getDocs,
     addDoc,
     updateDoc,
+    deleteDoc,
     doc,
     onSnapshot,
     orderBy,
@@ -14,7 +15,16 @@ import {
     getDoc,
     limit
 } from "firebase/firestore";
-import { Discipline, Author, DisciplineLesson, DisciplineMaterial, DisciplineFAQ, DisciplineEvaluation } from "../../types";
+import {
+    Discipline,
+    Author,
+    DisciplineLesson,
+    DisciplineMaterial,
+    DisciplineFAQ,
+    DisciplineEvaluation,
+    DisciplineAutoReminder,
+    DisciplineAnnouncement,
+} from "../../types";
 import { ChatService } from "../chat/chat.service";
 
 export class DisciplineService {
@@ -199,6 +209,259 @@ export class DisciplineService {
     }
 
     /**
+     * Registra um lembrete automático de alteração dentro da disciplina
+     */
+    static async addAutoReminder(
+        disciplineId: string,
+        data: Omit<DisciplineAutoReminder, 'id' | 'disciplineId' | 'disciplineName' | 'disciplineCode' | 'createdAt'> & {
+            disciplineName?: string;
+            disciplineCode?: string;
+        }
+    ): Promise<void> {
+        try {
+            let disciplineName = data.disciplineName;
+            let disciplineCode = data.disciplineCode;
+            if (!disciplineName) {
+                const disc = await this.getDiscipline(disciplineId);
+                disciplineName = disc?.name || 'Disciplina';
+                disciplineCode = disc?.code;
+            }
+            const ref = collection(db, this.COLLECTION, disciplineId, "autoReminders");
+            await addDoc(ref, {
+                disciplineId,
+                disciplineName,
+                disciplineCode: disciplineCode || '',
+                category: data.category,
+                title: data.title,
+                message: data.message,
+                createdAt: serverTimestamp(),
+            });
+        } catch (error) {
+            console.warn("[DisciplineService] Could not log autoReminder:", error);
+        }
+    }
+
+    /**
+     * Busca lembretes automáticos de uma disciplina (com derivação inteligente caso ainda não haja logs explícitos)
+     */
+    static async getAutoReminders(discipline: Discipline): Promise<DisciplineAutoReminder[]> {
+        const items: DisciplineAutoReminder[] = [];
+        const extractTs = (val: any): number => {
+            if (!val) return Date.now();
+            if (typeof val === 'number') return val;
+            if (typeof val?.toMillis === 'function') return val.toMillis();
+            if (typeof val?.seconds === 'number') return val.seconds * 1000;
+            const parsed = new Date(val).getTime();
+            return isNaN(parsed) ? Date.now() : parsed;
+        };
+
+        try {
+            const ref = collection(db, this.COLLECTION, discipline.id, "autoReminders");
+            const snap = await getDocs(query(ref, limit(25)));
+            snap.docs.forEach((d) => {
+                const raw = d.data() as any;
+                items.push({
+                    id: d.id,
+                    disciplineId: discipline.id,
+                    disciplineName: raw.disciplineName || discipline.name,
+                    disciplineCode: raw.disciplineCode || discipline.code,
+                    category: raw.category || 'update',
+                    title: raw.title || discipline.name,
+                    message: raw.message || '',
+                    createdAt: extractTs(raw.createdAt),
+                });
+            });
+        } catch (err) {
+            console.debug("[DisciplineService] autoReminders fetch skipped:", err);
+        }
+
+        // Se ainda não houver logs explícitos, deriva automaticamente das últimas atividades cadastradas
+        if (items.length === 0) {
+            const [assignments, evaluations, materials, lessons] = await Promise.all([
+                this.getAssignments(discipline.id).catch(() => []),
+                this.getEvaluations(discipline.id).catch(() => []),
+                this.getMaterials(discipline.id).catch(() => []),
+                this.getLessons(discipline.id).catch(() => []),
+            ]);
+
+            assignments.slice(0, 3).forEach((a: any) => {
+                const due = a.dueDate ? a.dueDate.split('-').reverse().join('/') : '';
+                items.push({
+                    id: `derived-assign-${a.id}`,
+                    disciplineId: discipline.id,
+                    disciplineName: discipline.name,
+                    disciplineCode: discipline.code,
+                    category: 'assignment',
+                    title: a.title || 'Entrega de trabalho',
+                    message: `Entrega "${a.title}"${due ? ` agendada para ${due}${a.dueTime ? ` às ${a.dueTime}` : ''}` : ''}. Verifique as instruções na disciplina.`,
+                    createdAt: extractTs(a.createdAt || a.dueDate),
+                });
+            });
+
+            evaluations.slice(0, 2).forEach((ev: any) => {
+                items.push({
+                    id: `derived-eval-${ev.id}`,
+                    disciplineId: discipline.id,
+                    disciplineName: discipline.name,
+                    disciplineCode: discipline.code,
+                    category: 'evaluation',
+                    title: ev.title || 'Avaliação',
+                    message: `Avaliação "${ev.title}" marcada para ${ev.date || 'em breve'} (${ev.status || 'Agendada'}).`,
+                    createdAt: extractTs(ev.createdAt || ev.date),
+                });
+            });
+
+            materials.slice(0, 2).forEach((m: any) => {
+                items.push({
+                    id: `derived-mat-${m.id}`,
+                    disciplineId: discipline.id,
+                    disciplineName: discipline.name,
+                    disciplineCode: discipline.code,
+                    category: 'material',
+                    title: m.name || 'Novo material',
+                    message: `Novo material (${m.type || 'Arquivo'}) disponível: "${m.name}".`,
+                    createdAt: extractTs(m.createdAt || m.date),
+                });
+            });
+
+            lessons.slice(-2).forEach((l: any) => {
+                items.push({
+                    id: `derived-lesson-${l.id}`,
+                    disciplineId: discipline.id,
+                    disciplineName: discipline.name,
+                    disciplineCode: discipline.code,
+                    category: 'lesson',
+                    title: l.title || 'Aula registrada',
+                    message: `Aula adicionada ao roteiro: "${l.title}"${l.date ? ` (${l.date})` : ''}.`,
+                    createdAt: extractTs(l.createdAt || l.date),
+                });
+            });
+        }
+
+        items.sort((a, b) => b.createdAt - a.createdAt);
+        return items;
+    }
+
+    /**
+     * Reúne todos os lembretes automáticos de múltiplas disciplinas (página geral)
+     */
+    static async getAggregatedAutoReminders(disciplines: Discipline[]): Promise<DisciplineAutoReminder[]> {
+        if (!disciplines.length) return [];
+        const batches = await Promise.all(disciplines.map((d) => this.getAutoReminders(d)));
+        return batches.flat().sort((a, b) => b.createdAt - a.createdAt);
+    }
+
+    /**
+     * Busca avisos de uma disciplina
+     */
+    static async getAnnouncements(discipline: Discipline): Promise<DisciplineAnnouncement[]> {
+        const extractTs = (val: any): number => {
+            if (!val) return Date.now();
+            if (typeof val === 'number') return val;
+            if (typeof val?.toMillis === 'function') return val.toMillis();
+            if (typeof val?.seconds === 'number') return val.seconds * 1000;
+            const parsed = new Date(val).getTime();
+            return isNaN(parsed) ? Date.now() : parsed;
+        };
+
+        try {
+            const ref = collection(db, this.COLLECTION, discipline.id, "announcements");
+            const snap = await getDocs(query(ref, limit(25)));
+            const list = snap.docs.map((d) => {
+                const raw = d.data() as any;
+                return {
+                    id: d.id,
+                    disciplineId: discipline.id,
+                    disciplineName: raw.disciplineName || discipline.name,
+                    disciplineCode: raw.disciplineCode || discipline.code,
+                    authorId: raw.authorId || discipline.teacherId,
+                    authorName: raw.authorName || discipline.teacherName || 'Professor(a)',
+                    authorRole: raw.authorRole || 'Responsável',
+                    authorAvatar: raw.authorAvatar || discipline.teacherAvatar,
+                    title: raw.title,
+                    content: raw.content || '',
+                    priority: raw.priority || 'normal',
+                    createdAt: extractTs(raw.createdAt),
+                } as DisciplineAnnouncement;
+            });
+            return list.sort((a, b) => b.createdAt - a.createdAt);
+        } catch (err) {
+            console.debug("[DisciplineService] announcements fetch skipped:", err);
+            return [];
+        }
+    }
+
+    /**
+     * Reúne todos os avisos de múltiplas disciplinas (página geral)
+     */
+    static async getAggregatedAnnouncements(disciplines: Discipline[]): Promise<DisciplineAnnouncement[]> {
+        if (!disciplines.length) return [];
+        const batches = await Promise.all(disciplines.map((d) => this.getAnnouncements(d)));
+        return batches.flat().sort((a, b) => b.createdAt - a.createdAt);
+    }
+
+    /**
+     * Publica um novo aviso na disciplina (e dispara lembrete automático)
+     */
+    static async addAnnouncement(
+        discipline: Discipline,
+        data: {
+            authorId: string;
+            authorName: string;
+            authorAvatar?: string;
+            authorRole?: string;
+            title?: string;
+            content: string;
+            priority?: 'normal' | 'important';
+        }
+    ): Promise<DisciplineAnnouncement> {
+        const ref = collection(db, this.COLLECTION, discipline.id, "announcements");
+        const docRef = await addDoc(ref, {
+            disciplineId: discipline.id,
+            disciplineName: discipline.name,
+            disciplineCode: discipline.code || '',
+            authorId: data.authorId,
+            authorName: data.authorName,
+            authorAvatar: data.authorAvatar || discipline.teacherAvatar || '',
+            authorRole: data.authorRole || 'Docente',
+            title: data.title || '',
+            content: data.content,
+            priority: data.priority || 'normal',
+            createdAt: serverTimestamp(),
+        });
+
+        await this.addAutoReminder(discipline.id, {
+            disciplineName: discipline.name,
+            disciplineCode: discipline.code,
+            category: 'update',
+            title: data.title || 'Novo aviso publicado',
+            message: `${data.authorName} publicou um aviso: "${data.content.slice(0, 110)}${data.content.length > 110 ? '...' : ''}"`,
+        });
+
+        return {
+            id: docRef.id,
+            disciplineId: discipline.id,
+            disciplineName: discipline.name,
+            disciplineCode: discipline.code,
+            authorId: data.authorId,
+            authorName: data.authorName,
+            authorAvatar: data.authorAvatar || discipline.teacherAvatar,
+            authorRole: data.authorRole || 'Docente',
+            title: data.title,
+            content: data.content,
+            priority: data.priority || 'normal',
+            createdAt: Date.now(),
+        };
+    }
+
+    /**
+     * Remove um aviso da disciplina
+     */
+    static async deleteAnnouncement(disciplineId: string, announcementId: string): Promise<void> {
+        await deleteDoc(doc(db, this.COLLECTION, disciplineId, "announcements", announcementId));
+    }
+
+    /**
      * Adiciona uma aula a uma disciplina
      */
     static async addLesson(disciplineId: string, lessonData: Omit<DisciplineLesson, 'id'>): Promise<string> {
@@ -206,6 +469,11 @@ export class DisciplineService {
         const docRef = await addDoc(lessonsRef, {
             ...lessonData,
             createdAt: serverTimestamp()
+        });
+        await this.addAutoReminder(disciplineId, {
+            category: 'lesson',
+            title: `Nova aula: ${lessonData.title}`,
+            message: `Aula "${lessonData.title}" adicionada ao roteiro${lessonData.date ? ` para ${lessonData.date}` : ''}.`,
         });
         return docRef.id;
     }
@@ -219,6 +487,11 @@ export class DisciplineService {
             ...materialData,
             createdAt: serverTimestamp()
         });
+        await this.addAutoReminder(disciplineId, {
+            category: 'material',
+            title: `Novo material: ${materialData.name}`,
+            message: `Novo arquivo (${materialData.type}) disponível na biblioteca da disciplina: "${materialData.name}".`,
+        });
         return docRef.id;
     }
 
@@ -230,6 +503,11 @@ export class DisciplineService {
         const docRef = await addDoc(evalRef, {
             ...evalData,
             createdAt: serverTimestamp()
+        });
+        await this.addAutoReminder(disciplineId, {
+            category: 'evaluation',
+            title: `Nova avaliação: ${evalData.title}`,
+            message: `Avaliação "${evalData.title}" marcada para ${evalData.date} (${evalData.status}).`,
         });
         return docRef.id;
     }
@@ -243,6 +521,12 @@ export class DisciplineService {
             ...assignmentData,
             createdAt: serverTimestamp()
         });
+        const due = assignmentData.dueDate ? assignmentData.dueDate.split('-').reverse().join('/') : '';
+        await this.addAutoReminder(disciplineId, {
+            category: 'assignment',
+            title: `Novo trabalho: ${assignmentData.title}`,
+            message: `Entrega "${assignmentData.title}" publicada${due ? ` com prazo em ${due}${assignmentData.dueTime ? ` às ${assignmentData.dueTime}` : ''}` : ''}.`,
+        });
         return docRef.id;
     }
 
@@ -254,6 +538,11 @@ export class DisciplineService {
         const docRef = await addDoc(faqsRef, {
             ...faqData,
             createdAt: serverTimestamp()
+        });
+        await this.addAutoReminder(disciplineId, {
+            category: 'faq',
+            title: 'Dúvida adicionada ao FAQ',
+            message: `Nova resposta publicada: "${faqData.question}".`,
         });
         return docRef.id;
     }

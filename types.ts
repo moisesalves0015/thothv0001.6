@@ -368,6 +368,32 @@ export interface DisciplineAssignment {
   attachments?: { name: string; url: string }[];
 }
 
+export interface DisciplineAutoReminder {
+  id: string;
+  disciplineId: string;
+  disciplineName: string;
+  disciplineCode?: string;
+  category: 'lesson' | 'material' | 'assignment' | 'evaluation' | 'faq' | 'update';
+  title: string;
+  message: string;
+  createdAt: number;
+}
+
+export interface DisciplineAnnouncement {
+  id: string;
+  disciplineId: string;
+  disciplineName: string;
+  disciplineCode?: string;
+  authorId: string;
+  authorName: string;
+  authorRole?: string;
+  authorAvatar?: string;
+  title?: string;
+  content: string;
+  priority?: 'normal' | 'important';
+  createdAt: number;
+}
+
 export interface Discipline {
   id: string;
   name: string;

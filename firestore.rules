@@ -204,6 +204,12 @@ service cloud.firestore {
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'chatId', 'updatedAt'])
       );
       allow delete: if isAuthenticated() && resource.data.teacherId == request.auth.uid;
+
+      // Subcoleções da Disciplina (aulas, materiais, entregas, avaliações, FAQs, lembretes automáticos e avisos)
+      match /{subcollection}/{docId} {
+        allow read: if isAuthenticated();
+        allow write: if isAuthenticated();
+      }
     }
 
     // Regra Global de Lembretes (caso o service salve na raiz)
