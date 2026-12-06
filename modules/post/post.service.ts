@@ -246,23 +246,34 @@ export const PostService = {
 
             if (allowedAuthorIds.length === 0) return [];
 
-            // 3. Query posts
-            const q = query(
-                collection(db, POSTS_COLLECTION),
-                where('author.id', 'in', allowedAuthorIds),
-                orderBy('createdAt', 'desc'),
-                limit(FEED_LIMIT)
-            );
+            // 3. Query posts (com fallback caso o índice composto não esteja ativo)
+            let docs;
+            try {
+                const q = query(
+                    collection(db, POSTS_COLLECTION),
+                    where('author.id', 'in', allowedAuthorIds),
+                    orderBy('createdAt', 'desc'),
+                    limit(FEED_LIMIT)
+                );
+                const querySnapshot = await getDocs(q);
+                docs = querySnapshot.docs;
+            } catch (indexError) {
+                console.warn('[PostService.getFeedPosts] Fallback sem orderBy:', indexError);
+                const fallbackQ = query(
+                    collection(db, POSTS_COLLECTION),
+                    where('author.id', 'in', allowedAuthorIds)
+                );
+                const fallbackSnap = await getDocs(fallbackQ);
+                docs = fallbackSnap.docs;
+            }
 
-            const querySnapshot = await getDocs(q);
-
-            return querySnapshot.docs.map(doc => {
+            const mapped: Post[] = docs.map(doc => {
                 const data = doc.data();
                 return {
                     id: doc.id,
                     author: data.author,
                     content: data.content,
-                    timestamp: data.createdAt,
+                    timestamp: data.createdAt || data.timestamp,
                     likes: data.likes || 0,
                     likedBy: data.likedBy || [],
                     repostedBy: data.repostedBy || [],
@@ -277,6 +288,14 @@ export const PostService = {
                     postType: data.postType || 'general',
                 };
             });
+
+            return mapped
+                .sort((a, b) => {
+                    const aMs = (a.timestamp as any)?.toMillis ? (a.timestamp as any).toMillis() : 0;
+                    const bMs = (b.timestamp as any)?.toMillis ? (b.timestamp as any).toMillis() : 0;
+                    return bMs - aMs;
+                })
+                .slice(0, FEED_LIMIT);
         } catch (error) {
             console.error('Error fetching feed posts:', error);
             throw error;

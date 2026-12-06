@@ -1,47 +1,90 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, PanInfo } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { Search, ArrowRight, BookOpen, FlaskConical, MoreVertical, Bookmark, Share2, EyeOff, X, ExternalLink } from 'lucide-react';
+import { ArrowRight, BookOpen, MoreVertical, Bookmark, Share2, EyeOff, X, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import KineticCard from '../../../components/shared/KineticCard';
+import { ResearchService } from '../../../modules/research/research.service';
+import { Research } from '../../../types';
+import { useAuth } from '../../../contexts/AuthContext';
+
+const COVER_IMAGES = [
+    'https://images.unsplash.com/photo-1507668077129-56e32842fceb?w=400&auto=format&fit=crop&q=80',
+    'https://images.unsplash.com/photo-1497366216548-37526070297c?w=400&auto=format&fit=crop&q=80',
+    'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=400&auto=format&fit=crop&q=80',
+    'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=400&auto=format&fit=crop&q=80',
+];
+
+const FALLBACK_RESEARCHES = [
+    {
+        id: 'fallback-1',
+        title: 'Inteligência Artificial na Educação',
+        category: 'Tecnologia',
+        subtitle: 'Explorar pesquisas',
+        imageUrl: COVER_IMAGES[0],
+        isLive: false,
+    },
+    {
+        id: 'fallback-2',
+        title: 'Sustentabilidade Urbana',
+        category: 'Meio Ambiente',
+        subtitle: 'Explorar pesquisas',
+        imageUrl: COVER_IMAGES[1],
+        isLive: false,
+    },
+    {
+        id: 'fallback-3',
+        title: 'Data Science & Humanidades',
+        category: 'Ciência de Dados',
+        subtitle: 'Explorar pesquisas',
+        imageUrl: COVER_IMAGES[2],
+        isLive: false,
+    },
+    {
+        id: 'fallback-4',
+        title: 'Exploração Espacial e Sensores',
+        category: 'Astronomia',
+        subtitle: 'Explorar pesquisas',
+        imageUrl: COVER_IMAGES[3],
+        isLive: false,
+    },
+];
 
 const ResearchSuggestionsBox: React.FC = () => {
+    const { user } = useAuth();
     const navigate = useNavigate();
     const scrollRef = useRef<HTMLDivElement>(null);
-    const [openDrawerId, setOpenDrawerId] = useState<number | null>(null);
-    const [savedIds, setSavedIds] = useState<number[]>([]);
-    const [hiddenIds, setHiddenIds] = useState<number[]>([]);
-    // Placeholder data since Pesquisas is "Coming Soon"
-    const researches = [
-        { 
-            id: 1, 
-            title: 'Inteligência Artificial na Educação', 
-            category: 'Tecnologia',
-            imageUrl: 'https://images.unsplash.com/photo-1507668077129-56e32842fceb?w=400&auto=format&fit=crop&q=80'
-        },
-        { 
-            id: 2, 
-            title: 'Sustentabilidade Urbana', 
-            category: 'Meio Ambiente',
-            imageUrl: 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=400&auto=format&fit=crop&q=80'
-        },
-        { 
-            id: 3, 
-            title: 'Data Science & Humanidades', 
-            category: 'Ciência de Dados',
-            imageUrl: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=400&auto=format&fit=crop&q=80'
-        },
-        { 
-            id: 4, 
-            title: 'Exploração Espacial e Sensores', 
-            category: 'Astronomia',
-            imageUrl: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=400&auto=format&fit=crop&q=80'
+    const [openDrawerId, setOpenDrawerId] = useState<string | null>(null);
+    const [savedIds, setSavedIds] = useState<string[]>([]);
+    const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+    const [liveResearches, setLiveResearches] = useState<Research[]>([]);
+
+    useEffect(() => {
+        if (!user) {
+            setLiveResearches([]);
+            return;
         }
-    ];
+        const unsub = ResearchService.subscribeToPublishedResearches((data) => {
+            setLiveResearches(data.slice(0, 8));
+        });
+        return () => unsub();
+    }, [user]);
+
+    const researches =
+        liveResearches.length > 0
+            ? liveResearches.map((r, idx) => ({
+                  id: r.id,
+                  title: r.title,
+                  category: r.area,
+                  subtitle: `${r.responseCount} resp. · ~${r.settings?.estimatedMinutes || 2} min`,
+                  imageUrl: COVER_IMAGES[idx % COVER_IMAGES.length],
+                  isLive: true,
+              }))
+            : FALLBACK_RESEARCHES;
 
     const visibleResearches = researches.filter(item => !hiddenIds.includes(item.id));
 
-    const handlePanEnd = (id: number) => (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+    const handlePanEnd = (id: string) => (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
         if (Math.abs(info.offset.x) > Math.abs(info.offset.y) * 1.25) {
             if (info.offset.x < -45) {
                 setOpenDrawerId(id);
@@ -51,7 +94,7 @@ const ResearchSuggestionsBox: React.FC = () => {
         }
     };
 
-    const toggleSaveResearch = (id: number, title: string) => {
+    const toggleSaveResearch = (id: string, title: string) => {
         setSavedIds(prev => {
             const exists = prev.includes(id);
             toast.success(exists ? `"${title}" removido dos salvos` : `"${title}" salvo para leitura!`);
@@ -59,8 +102,10 @@ const ResearchSuggestionsBox: React.FC = () => {
         });
     };
 
-    const shareResearch = async (item: { id: number; title: string }) => {
-        const url = `${window.location.origin}/pesquisas`;
+    const shareResearch = async (item: { id: string; title: string; isLive: boolean }) => {
+        const url = item.isLive
+            ? `${window.location.origin}/#/pesquisas?researchId=${item.id}`
+            : `${window.location.origin}/#/pesquisas`;
         try {
             if (navigator.share) {
                 await navigator.share({ title: item.title, url });
@@ -72,6 +117,10 @@ const ResearchSuggestionsBox: React.FC = () => {
             // cancelled
         }
         setOpenDrawerId(null);
+    };
+
+    const openResearch = (item: { id: string; isLive: boolean }) => {
+        navigate(item.isLive ? `/pesquisas?researchId=${item.id}` : '/pesquisas');
     };
 
     return (
@@ -112,7 +161,7 @@ const ResearchSuggestionsBox: React.FC = () => {
                             >
                                 <motion.div
                                     onPanEnd={handlePanEnd(item.id)}
-                                    onClick={() => !isDrawerOpen && navigate('/pesquisas')}
+                                    onClick={() => !isDrawerOpen && openResearch(item)}
                                     className="thoth-card-surface thoth-sheen-sweep relative w-full h-[156px] rounded-[18px] overflow-hidden cursor-pointer border border-white/30 dark:border-white/10 ring-1 ring-inset ring-white/20 group/card flex flex-col justify-between p-1.5"
                                 >
                                     {/* Full-bleed Atmospheric Cover */}
@@ -149,7 +198,7 @@ const ResearchSuggestionsBox: React.FC = () => {
                                         <div className="flex items-center justify-between gap-1 mt-0.5">
                                             <div className="flex items-center gap-1 text-white/90 min-w-0">
                                                 <BookOpen size={9.5} className="shrink-0 text-emerald-300" />
-                                                <span className="truncate text-[9.5px] font-medium text-white/90">Artigo & Estudo</span>
+                                                <span className="truncate text-[9.5px] font-medium text-white/90">{item.subtitle}</span>
                                             </div>
                                             <ArrowRight size={10} className="text-white/80 group-hover/card:text-emerald-300 group-hover/card:translate-x-0.5 transition-all shrink-0" />
                                         </div>
@@ -190,7 +239,7 @@ const ResearchSuggestionsBox: React.FC = () => {
                                                         <Share2 size={10} /> Enviar
                                                     </button>
                                                     <button
-                                                        onClick={() => navigate('/pesquisas')}
+                                                        onClick={() => openResearch(item)}
                                                         className="flex items-center justify-center gap-1 py-2 px-2 rounded-lg bg-white text-slate-900 hover:bg-emerald-50 text-[10px] font-semibold transition-colors"
                                                     >
                                                         <ExternalLink size={10} /> Abrir

@@ -55,15 +55,24 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
       setUserPostsLoading(true);
       const q = query(
         collection(db, 'posts'),
-        where('author.id', '==', userId),
-        orderBy('timestamp', 'desc')
+        where('author.id', '==', userId)
       );
 
       const unsubscribe = onSnapshot(q, (snapshot) => {
-        const posts = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        })) as Post[];
+        const posts = snapshot.docs
+          .map(doc => {
+            const data = doc.data();
+            return {
+              id: doc.id,
+              ...data,
+              timestamp: data.createdAt || data.timestamp,
+            } as Post;
+          })
+          .sort((a, b) => {
+            const aMs = (a.timestamp as any)?.toMillis ? (a.timestamp as any).toMillis() : 0;
+            const bMs = (b.timestamp as any)?.toMillis ? (b.timestamp as any).toMillis() : 0;
+            return bMs - aMs;
+          });
         setUserPosts(posts);
         setUserPostsLoading(false);
       }, (error) => {
@@ -589,7 +598,13 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
       <NewPost
         isOpen={isPostModalOpen}
         onClose={() => setPostModalOpen(false)}
-        onPostCreated={fetchPosts}
+        onPostCreated={() => {
+          if (activeFilter === 'bookmarks') {
+            setActiveFilter('all');
+          } else {
+            fetchPosts();
+          }
+        }}
       />
 
       <style>{`

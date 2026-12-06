@@ -160,44 +160,34 @@ export class PrintService {
 
   /**
    * Assina todos os pedidos pendentes de uma gráfica específica (para calcular posição na fila)
+   * Filtra status/archived e ordena por timestamp no cliente para evitar dependência de índice composto.
    */
   static subscribeToStationPendingRequests(stationId: string, callback: (requests: PrintRequest[]) => void): Unsubscribe {
     const q = query(
       collection(db, this.collectionName),
-      where('stationId', '==', stationId),
-      where('status', '==', 'pending'),
-      where('archived', '==', false),
-      orderBy('timestamp', 'asc')
+      where('stationId', '==', stationId)
     );
 
-    // Add options to detect cache vs server data
-    return onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
-      const requests = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      } as PrintRequest));
+    return onSnapshot(
+      q,
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (snapshot.metadata.fromCache) return;
 
-      console.log(`🔍 [PrintService] subscribeToStationPendingRequests for ${stationId}:`, {
-        totalDocs: snapshot.docs.length,
-        fromCache: snapshot.metadata.fromCache,
-        hasPendingWrites: snapshot.metadata.hasPendingWrites,
-        docIds: snapshot.docs.map(d => d.id),
-        archivedValues: snapshot.docs.map(d => ({
-          id: d.id,
-          archived: d.data().archived,
-          archivedType: typeof d.data().archived,
-          hasArchivedField: d.data().hasOwnProperty('archived'),
-          fromCache: d.metadata.fromCache
-        }))
-      });
+        const requests = snapshot.docs
+          .map(doc => ({
+            id: doc.id,
+            ...doc.data()
+          } as PrintRequest))
+          .filter(req => req.status === 'pending' && req.archived === false)
+          .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
 
-      // Only call callback with server data, ignore cache-only updates
-      if (!snapshot.metadata.fromCache) {
-        console.log(`✅ [PrintService] Using SERVER data for station ${stationId}`);
         callback(requests);
-      } else {
-        console.log(`⚠️ [PrintService] Ignoring CACHE data for station ${stationId}, waiting for server...`);
+      },
+      (error) => {
+        console.warn(`[PrintService] Error subscribing to station ${stationId} queue:`, error);
+        callback([]);
       }
-    });
+    );
   }
 }

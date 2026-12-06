@@ -84,7 +84,11 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
   // Se não foi passado status inicial, verifica
   useEffect(() => {
     if (!initialStatus && currentUid) {
-      ConnectionService.getConnectionStatus(currentUid, author.id).then(res => setStatus(res.status));
+      ConnectionService.getConnectionStatus(currentUid, author.id)
+        .then(res => setStatus(res.status))
+        .catch(() => {
+          // Ignora silenciosamente quando offline/temporariamente indisponível
+        });
     }
   }, [currentUid, author.id, initialStatus]);
 
@@ -149,11 +153,15 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
   };
 
   const getCourseAbbreviation = (course?: string) => {
-    if (!course) return '';
-    const words = course.split(' ');
-    if (words.length === 1) return course.substring(0, 10);
-    return words.map(word => word[0].toUpperCase()).join('');
+    const trimmed = (course || '').trim();
+    if (!trimmed) return '';
+    const words = trimmed.split(/\s+/).filter(Boolean);
+    if (words.length === 0) return '';
+    if (words.length === 1) return words[0].substring(0, 10);
+    return words.map(word => word.charAt(0).toUpperCase()).join('');
   };
+
+  const courseAbbreviation = getCourseAbbreviation(author?.course);
 
   return (
     <motion.div
@@ -176,9 +184,9 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
 
       {/* Top Editorial Floating Meta & Unified Drawer Trigger */}
       <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-1.5 z-20">
-        {author.course ? (
+        {courseAbbreviation ? (
           <span className="max-w-[116px] truncate px-2 py-0.5 rounded-full bg-slate-950/45 backdrop-blur-md border border-white/20 text-[9px] font-medium tracking-wide text-white/95 pointer-events-none">
-            {getCourseAbbreviation(author.course)}
+            {courseAbbreviation}
           </span>
         ) : <span />}
 

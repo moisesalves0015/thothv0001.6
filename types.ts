@@ -432,3 +432,72 @@ export interface ThothEvent {
   coverImage?: string;
   createdAt: any;
 }
+
+/**
+ * Pesquisas Acadêmicas (Questionários e Coleta Colaborativa)
+ */
+export type ResearchQuestionType =
+  | 'short_text'
+  | 'long_text'
+  | 'single_choice'
+  | 'multiple_choice'
+  | 'scale'
+  | 'yes_no';
+
+export type ResearchStatus = 'draft' | 'published' | 'closed';
+
+export interface ResearchQuestion {
+  id: string;
+  type: ResearchQuestionType;
+  title: string;
+  description?: string;
+  required: boolean;
+  options?: string[];
+  scaleMin?: number;
+  scaleMax?: number;
+  scaleMinLabel?: string;
+  scaleMaxLabel?: string;
+}
+
+export interface ResearchSettings {
+  anonymous: boolean;
+  oneResponsePerUser: boolean;
+  targetResponses?: number;
+  estimatedMinutes: number;
+  deadline?: string;
+  consentText?: string;
+  targetAudience?: string;
+}
+
+export interface Research {
+  id: string;
+  title: string;
+  description: string;
+  area: string;
+  tags: string[];
+  status: ResearchStatus;
+  authorId: string;
+  authorName: string;
+  authorUsername?: string;
+  authorAvatar?: string;
+  authorUniversity?: string;
+  authorCourse?: string;
+  questions: ResearchQuestion[];
+  settings: ResearchSettings;
+  responseCount: number;
+  respondentIds: string[];
+  createdAt: any;
+  updatedAt: any;
+  publishedAt?: any;
+}
+
+export interface ResearchResponse {
+  id: string;
+  researchId: string;
+  respondentId?: string | null;
+  respondentName?: string | null;
+  respondentUniversity?: string | null;
+  respondentCourse?: string | null;
+  answers: Record<string, string | string[] | number>;
+  submittedAt: any;
+}

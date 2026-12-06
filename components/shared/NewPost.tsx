@@ -55,10 +55,9 @@ const NewPost: React.FC<NewPostProps> = ({ isOpen, onClose, onPostCreated, mode 
   const [characterCount, setCharacterCount] = useState(0);
   const maxCharacters = 2000;
 
-  const [selectedImages, setSelectedImages] = useState<string[]>([]);
-  const [rawImageFiles, setRawImageFiles] = useState<File[]>([]);
-  const [imagesToDelete, setImagesToDelete] = useState<string[]>([]); // URLs to delete on update
+  const [imageItems, setImageItems] = useState<Array<{ url: string; file?: File }>>([]);
   const [selectedFile, setSelectedFile] = useState<{ name: string; size: string; url: string; raw?: File } | null>(null);
+  const selectedImages = imageItems.map((item) => item.url);
   const [selectedLink, setSelectedLink] = useState<{ url: string; title: string } | null>(null);
   const [isLinkInputOpen, setIsLinkInputOpen] = useState(false);
   const [tempLink, setTempLink] = useState('');
@@ -77,27 +76,37 @@ const NewPost: React.FC<NewPostProps> = ({ isOpen, onClose, onPostCreated, mode 
       setPostType(initialData.postType || 'general');
 
       if (initialData.images && initialData.images.length > 0) {
-        setSelectedImages(initialData.images);
+        setImageItems(initialData.images.map((url) => ({ url })));
         setActiveAttachment('image');
+      } else {
+        setImageItems([]);
       }
 
       if (initialData.externalLink) {
         setSelectedLink(initialData.externalLink);
         setActiveAttachment('link');
+      } else {
+        setSelectedLink(null);
       }
 
       if (initialData.attachmentFile) {
         setSelectedFile(initialData.attachmentFile);
         setActiveAttachment('file');
+      } else {
+        setSelectedFile(null);
       }
     } else if (isOpen && mode === 'create') {
       // Reset for create mode
       setText('');
+      setCharacterCount(0);
       setHashtags([]);
+      setCurrentTagInput('');
       setPostType('general');
-      setSelectedImages([]);
+      setImageItems([]);
       setSelectedLink(null);
       setSelectedFile(null);
+      setIsLinkInputOpen(false);
+      setTempLink('');
       setActiveAttachment('none');
     }
   }, [isOpen, mode, initialData]);
@@ -142,13 +151,14 @@ const NewPost: React.FC<NewPostProps> = ({ isOpen, onClose, onPostCreated, mode 
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && e.ctrlKey) {
+      e.preventDefault();
       handlePost();
     }
     if (e.key === 'Enter' && e.target === tagInputRef.current) {
       e.preventDefault();
       addHashtag();
     }
-    if (e.key === 'Backspace' && currentTagInput === '' && hashtags.length > 0) {
+    if (e.key === 'Backspace' && e.target === tagInputRef.current && currentTagInput === '' && hashtags.length > 0) {
       removeHashtag(hashtags.length - 1);
     }
   };
@@ -156,44 +166,36 @@ const NewPost: React.FC<NewPostProps> = ({ isOpen, onClose, onPostCreated, mode 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
-    const remainingSlots = 10 - selectedImages.length;
+    const remainingSlots = 10 - imageItems.length;
     if (remainingSlots <= 0) {
-      alert("Você pode adicionar no máximo 10 imagens.");
+      toast.error("Você pode adicionar no máximo 10 imagens.");
       return;
     }
     const newFiles = files.slice(0, remainingSlots);
-    const newUrls = newFiles.map(file => URL.createObjectURL(file as Blob));
-    setRawImageFiles(prev => [...prev, ...newFiles]);
-    setSelectedImages(prev => [...prev, ...newUrls]);
+    const newItems = newFiles.map((file) => ({
+      url: URL.createObjectURL(file as Blob),
+      file,
+    }));
+    setImageItems((prev) => [...prev, ...newItems]);
     if (!selectedFile && !selectedLink) setActiveAttachment('image');
     if (imageInputRef.current) imageInputRef.current.value = '';
   };
 
   const removeImage = (index: number) => {
-    // If removing an existing image in edit mode, track it ? (Not implemented deep deletion, just removing from list)
-    // Actually if it's a blob url we revoke, if it's a remote url we just remove from list.
-    const urlToRemove = selectedImages[index];
-    if (urlToRemove.startsWith('blob:')) {
-      URL.revokeObjectURL(urlToRemove);
-      // Also remove from rawImageFiles (need to match index properly, bit tricky if mixed)
-      // Simplified: we only add raws for new files.
-      // We can assume new files are at the END or correspond to blob urls.
-      // Better logic needed if mixing old and new images deletion.
-      // For MVP: filter raw files if blob.
+    const itemToRemove = imageItems[index];
+    if (itemToRemove?.url.startsWith('blob:')) {
+      URL.revokeObjectURL(itemToRemove.url);
     }
 
-    setSelectedImages(prev => prev.filter((_, i) => i !== index));
-    // Remove from raw files if it was a new file
-    // This is imperfect but works if we remove based on list index assumed alignment or just simple append.
-    // For robust edit, complex. MVP: Just remove from UI list.
-
-    if (selectedImages.length === 1 && !selectedFile && !selectedLink) setActiveAttachment('none');
+    setImageItems((prev) => prev.filter((_, i) => i !== index));
+    if (imageItems.length === 1 && !selectedFile && !selectedLink) setActiveAttachment('none');
   };
 
   const clearImage = () => {
-    selectedImages.forEach(url => { if (url.startsWith('blob:')) URL.revokeObjectURL(url); });
-    setSelectedImages([]);
-    setRawImageFiles([]);
+    imageItems.forEach((item) => {
+      if (item.url.startsWith('blob:')) URL.revokeObjectURL(item.url);
+    });
+    setImageItems([]);
     if (!selectedFile && !selectedLink) setActiveAttachment('none');
   };
 
@@ -237,17 +239,27 @@ const NewPost: React.FC<NewPostProps> = ({ isOpen, onClose, onPostCreated, mode 
   };
 
   const clearAttachments = () => {
-    selectedImages.forEach(url => { if (url.startsWith('blob:')) URL.revokeObjectURL(url); });
+    imageItems.forEach((item) => {
+      if (item.url.startsWith('blob:')) URL.revokeObjectURL(item.url);
+    });
     if (selectedFile?.url && selectedFile.url.startsWith('blob:')) URL.revokeObjectURL(selectedFile.url);
     setActiveAttachment('none');
-    setSelectedImages([]);
-    setRawImageFiles([]);
+    setImageItems([]);
     setSelectedFile(null);
     setSelectedLink(null);
   };
 
+  const uploadPostMediaWithFallback = async (primaryPath: string, fallbackPath: string, file: File): Promise<string> => {
+    try {
+      return await StorageService.uploadFile(primaryPath, file);
+    } catch (primaryErr) {
+      console.warn('[NewPost] Primary storage path failed, trying fallback:', primaryPath, primaryErr);
+      return await StorageService.uploadFile(fallbackPath, file);
+    }
+  };
+
   const handlePost = async () => {
-    const hasMedia = selectedImages.length > 0 || selectedFile || selectedLink;
+    const hasMedia = imageItems.length > 0 || Boolean(selectedFile) || Boolean(selectedLink);
     if (!text.trim() && !hasMedia) {
       toast.error("Escreva algo ou adicione uma mídia antes de publicar.");
       return;
@@ -259,39 +271,59 @@ const NewPost: React.FC<NewPostProps> = ({ isOpen, onClose, onPostCreated, mode 
     }
     setIsSubmitting(true);
     try {
-      let finalImages: string[] = selectedImages.filter(img => !img.startsWith('blob:')); // Keep existing remote URLs
-      let finalFileAttachment = selectedFile?.raw ? null : selectedFile; // Keep existing if not new
+      let finalImages: string[] = imageItems
+        .filter((item) => !item.file && !item.url.startsWith('blob:'))
+        .map((item) => item.url);
+      let finalFileAttachment = selectedFile?.raw
+        ? null
+        : selectedFile
+          ? { name: selectedFile.name, size: selectedFile.size, url: selectedFile.url }
+          : null;
 
       const timestamp = Date.now();
+      const pendingImageFiles = imageItems.filter((item): item is { url: string; file: File } => Boolean(item.file));
 
-      // Upload new images
-      if (rawImageFiles.length > 0) {
-        const uploadPromises = rawImageFiles.map((file, idx) =>
-          StorageService.uploadFile(`posts/${user.uid}/images/${timestamp}_${idx}_${file.name}`, file)
-        );
+      // Upload new images (uses users/{uid}/posts/... authorized in Storage rules, with fallback to posts/{uid}/...)
+      if (pendingImageFiles.length > 0) {
+        const uploadPromises = pendingImageFiles.map((item, idx) => {
+          const safeName = item.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+          return uploadPostMediaWithFallback(
+            `users/${user.uid}/posts/images/${timestamp}_${idx}_${safeName}`,
+            `posts/${user.uid}/images/${timestamp}_${idx}_${safeName}`,
+            item.file
+          );
+        });
         const newUploadedUrls = await Promise.all(uploadPromises);
         finalImages = [...finalImages, ...newUploadedUrls];
       }
 
       // Upload new file
       if (selectedFile?.raw) {
-        const fileUrl = await StorageService.uploadFile(`posts/${user.uid}/files/${timestamp}_${selectedFile.name}`, selectedFile.raw);
+        const safeName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const fileUrl = await uploadPostMediaWithFallback(
+          `users/${user.uid}/posts/files/${timestamp}_${safeName}`,
+          `posts/${user.uid}/files/${timestamp}_${safeName}`,
+          selectedFile.raw
+        );
         finalFileAttachment = { name: selectedFile.name, size: selectedFile.size, url: fileUrl };
       }
 
       if (mode === 'create') {
+        const rawUsername = userProfile?.username || user.email?.split('@')[0] || 'usuario';
         const author = {
           id: user.uid,
-          name: userProfile?.name || user.displayName || 'Usuário',
-          username: userProfile?.username || user.email?.split('@')[0] || 'usuario',
-          avatar: user.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.uid}`,
-          verified: userProfile?.verified || false
+          name: userProfile?.fullName || userProfile?.name || userProfile?.displayName || user.displayName || 'Usuário',
+          username: String(rawUsername).replace(/^@/, ''),
+          avatar: userProfile?.photoURL || userProfile?.avatar || user.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.uid}`,
+          verified: Boolean(userProfile?.verified),
+          university: userProfile?.university || '',
         };
-        await PostService.createPost(text, hashtags, finalImages, author, selectedLink, finalFileAttachment, postType);
+        await PostService.createPost(text.trim(), hashtags, finalImages, author, selectedLink, finalFileAttachment, postType);
+        toast.success('Publicação enviada com sucesso!');
         if (onPostCreated) onPostCreated();
       } else if (mode === 'edit' && initialData?.id) {
         await PostService.updatePost(initialData.id, {
-          content: text,
+          content: text.trim(),
           tags: hashtags,
           images: finalImages,
           postType: postType,
@@ -302,14 +334,16 @@ const NewPost: React.FC<NewPostProps> = ({ isOpen, onClose, onPostCreated, mode 
       }
 
       setText('');
+      setCharacterCount(0);
       setHashtags([]);
       setCurrentTagInput('');
       clearAttachments();
       setPostType('general');
       onClose();
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error submitting post:", error);
-      alert("Erro ao publicar. Tente novamente.");
+      const code = error?.code ? ` (${error.code})` : '';
+      toast.error(`Erro ao publicar${code}. Tente novamente.`);
     } finally {
       setIsSubmitting(false);
     }
