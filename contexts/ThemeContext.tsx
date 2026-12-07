@@ -97,21 +97,25 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return () => unsubscribe();
 
     } else {
-      // Logout: Limpa tudo e restaura padrões
-      setIsDarkMode(false);
-      root.classList.remove('dark');
+      // Visitante sem login: respeita preferência local de visitante se existir
+      const guestTheme = localStorage.getItem('thoth-theme-guest');
+      const shouldBeDark = guestTheme === 'dark';
+      setIsDarkMode(shouldBeDark);
+      if (shouldBeDark) {
+        root.classList.add('dark');
+      } else {
+        root.classList.remove('dark');
+      }
       setBackgroundImage(null);
       applyBackground(null);
     }
   }, [user]);
 
-  // Função para alternar tema
+  // Função para alternar tema (funciona tanto para logados quanto para visitantes na vitrine pública)
   const toggleTheme = () => {
-    if (!user) return;
-
     const root = window.document.documentElement;
     const newMode = !isDarkMode;
-    const themeKey = `thoth-theme-${user.uid}`;
+    const themeKey = user ? `thoth-theme-${user.uid}` : 'thoth-theme-guest';
 
     setIsDarkMode(newMode);
     if (newMode) {

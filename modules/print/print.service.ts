@@ -28,8 +28,8 @@ export class PrintService {
   static async createRequest(data: Partial<PrintRequest>) {
     const payload = {
       ...data,
-      customerName: auth.currentUser?.displayName || 'Usuário Thoth',
-      customerId: auth.currentUser?.uid || 'anonymous',
+      customerName: data.customerName?.trim() || auth.currentUser?.displayName || 'Cliente Visitante',
+      customerId: data.customerId || auth.currentUser?.uid || 'guest',
       timestamp: Date.now(),
       status: 'pending' as const,
       archived: false,
@@ -42,6 +42,26 @@ export class PrintService {
     console.log('[PrintService] Sending clean payload to Firestore:', cleanPayload);
     
     return addDoc(collection(db, this.collectionName), cleanPayload);
+  }
+
+  /**
+   * Assina um único pedido pelo ID (útil para visitantes sem login acompanharem pedidos feitos na vitrine)
+   */
+  static subscribeToOrderById(orderId: string, callback: (order: PrintRequest | null) => void): Unsubscribe {
+    return onSnapshot(
+      doc(db, this.collectionName, orderId),
+      (snap) => {
+        if (!snap.exists()) {
+          callback(null);
+          return;
+        }
+        callback({ id: snap.id, ...snap.data() } as PrintRequest);
+      },
+      (error) => {
+        console.warn(`[PrintService] Error subscribing to order ${orderId}:`, error);
+        callback(null);
+      }
+    );
   }
 
   /**

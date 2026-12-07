@@ -95,6 +95,7 @@ export interface PrintRequest {
   stationId: string; // ID amigável (ex: CAMPUS-01)
   stationOwnerEmail: string; // Email do dono para Security Rules
   pages: string;
+  copies?: number;
   isColor: boolean;
   isDuplex: boolean;
   totalPrice: number;
@@ -103,14 +104,22 @@ export interface PrintRequest {
   archived?: boolean;
   pickupCode?: string;
   customerName?: string;
+  customerPhone?: string;
+  customerEmail?: string;
   customerId: string;
   paymentMethod: 'paid' | 'on_pickup';
   priority: 'normal' | 'urgent';
   queuePosition?: number;
   nUp?: 1 | 2 | 4;
   binding?: 'none' | 'spiral' | 'thermal' | 'hardcover';
-  finishing?: ('none' | 'stapled' | 'punched')[];
+  finishing?: ('none' | 'stapled' | 'punched' | 'laminating')[];
   additionalServices?: string[];
+  serviceId?: string;
+  serviceName?: string;
+  paperSize?: string;
+  paperType?: string;
+  notes?: string;
+  source?: 'thoth_app' | 'public_storefront';
 }
 
 /**

@@ -40,10 +40,16 @@ service firebase.storage {
       allow write: if isAuthenticated();
     }
 
-    // Regra para arquivos de impressão
+    // Regra para arquivos de impressão (suporta clientes logados e pedidos na vitrine pública /pd/:stationId)
     match /print-files/{fileName} {
-      allow read: if isAuthenticated();
-      allow write: if isAuthenticated();
+      allow read: if true;
+      allow write: if request.resource.size < 25 * 1024 * 1024;
+    }
+
+    // Regra para ativos da vitrine da gráfica (logo, capa e fotos de serviços)
+    match /printer-stations/{stationId}/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAuthenticated() && request.resource.size < 10 * 1024 * 1024;
     }
 
     // Regra genérica (fallback seguro)
