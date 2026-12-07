@@ -995,7 +995,7 @@ const PrintShopPage: React.FC = () => {
                                     type="button"
                                     onClick={() =>
                                       handleWhatsApp(
-                                        `Olá ${station.name}! Gostaria de acompanhar meu pedido #${ord.id.slice(-6).toUpperCase()} (${ord.fileName}, código ${ord.pickupCode}).`
+                                        `Olá ${station.name}! Gostaria de acompanhar meu pedido #${ord.id.slice(-6).toUpperCase()} (${ord.fileName}).`
                                       )
                                     }
                                     className="h-8 px-2.5 rounded-xl bg-[#006c55]/10 text-[#006c55] dark:text-emerald-300 hover:bg-[#006c55] hover:text-white text-[11px] font-semibold flex items-center gap-1.5 transition-all"

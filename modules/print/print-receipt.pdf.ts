@@ -75,11 +75,6 @@ function formatFinishing(finishing?: PrintRequest['finishing']): string {
   return labels.length > 0 ? labels.join(' · ') : 'Acabamento padrão';
 }
 
-function formatCodeSpaced(code?: string): string {
-  const clean = (code || '----').toString().trim();
-  return clean.split('').join(' ');
-}
-
 function sanitizePdfText(value: string): string {
   // jsPDF Helvetica uses WinAnsiEncoding; strip unsupported emoji/surrogates gracefully
   return value.replace(/[^\x20-\x7E\xA0-\xFF]/g, '').trim();
@@ -119,7 +114,7 @@ export function generatePrintReceiptPdf(
   const orderShortId =
     req.id && req.id !== 'PREVIEW'
       ? `#${req.id.slice(-8).toUpperCase()}`
-      : `#TH-${(req.pickupCode || '0000').toUpperCase()}`;
+      : '#TH-PRINT';
 
   const customerName = sanitizePdfText(
     ctx.customerName || req.customerName || 'Estudante Thoth'
@@ -181,7 +176,7 @@ export function generatePrintReceiptPdf(
   });
 
   // =========================================================================
-  // 2. HERO STRIP: PICKUP CODE + FINANCIAL & STATUS SUMMARY (y: 35 -> 67mm)
+  // 2. HERO STRIP: ORDER PROTOCOL + FINANCIAL & STATUS SUMMARY (y: 35 -> 67mm)
   // =========================================================================
   const heroY = 35;
   const heroH = 31;
@@ -189,7 +184,7 @@ export function generatePrintReceiptPdf(
   const summaryBoxX = marginX + codeBoxW + 5;
   const summaryBoxW = contentW - codeBoxW - 5;
 
-  // Left: Pickup Code Card
+  // Left: Order Protocol Card (pickupCode is strictly private to the customer app)
   doc.setFillColor(...COLORS.brandTint);
   doc.setDrawColor(...COLORS.brand);
   doc.setLineWidth(0.55);
@@ -198,19 +193,19 @@ export function generatePrintReceiptPdf(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7);
   doc.setTextColor(...COLORS.brand);
-  doc.text('CÓDIGO DE RETIRADA', marginX + codeBoxW / 2, heroY + 7, { align: 'center' });
+  doc.text('PROTOCOLO DO PEDIDO', marginX + codeBoxW / 2, heroY + 7, { align: 'center' });
 
   doc.setFont('courier', 'bold');
-  doc.setFontSize(22);
+  doc.setFontSize(15.5);
   doc.setTextColor(...COLORS.brandDark);
-  doc.text(formatCodeSpaced(req.pickupCode), marginX + codeBoxW / 2, heroY + 19, {
+  doc.text(orderShortId, marginX + codeBoxW / 2, heroY + 18.5, {
     align: 'center',
   });
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.8);
+  doc.setFontSize(6.6);
   doc.setTextColor(...COLORS.text);
-  doc.text('Apresente este código no balcão', marginX + codeBoxW / 2, heroY + 26.5, {
+  doc.text('Retirada mediante código no app', marginX + codeBoxW / 2, heroY + 26.5, {
     align: 'center',
   });
 
@@ -637,6 +632,6 @@ export function generatePrintReceiptPdf(
     return doc.output('arraybuffer');
   }
 
-  const safeSuffix = (req.id || req.pickupCode || 'pedido').slice(-6);
+  const safeSuffix = (req.id || 'pedido').slice(-6);
   doc.save(`comprovante_thoth_${safeSuffix}.pdf`);
 }

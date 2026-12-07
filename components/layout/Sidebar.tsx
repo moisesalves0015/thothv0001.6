@@ -14,7 +14,8 @@ import {
     Printer,
     Globe,
     Sun,
-    Moon
+    Moon,
+    ShieldCheck
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -30,6 +31,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, setIsCollapsed }) => {
     const { user, userProfile } = useAuth();
     const { isDarkMode, toggleTheme } = useTheme();
     const [hasPrinterAccess, setHasPrinterAccess] = React.useState(false);
+    const isAdmin = userProfile?.role?.toLowerCase() === 'admin';
 
     React.useEffect(() => {
         const checkAccess = async () => {
@@ -150,7 +152,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, setIsCollapsed }) => {
                     )}
                 </button>
 
-                {(userProfile?.role?.toLowerCase() === 'admin' || hasPrinterAccess) && (
+                {(isAdmin || hasPrinterAccess) && (
                     <button
                         onClick={() => navigate('/printers/login')}
                         title={isCollapsed ? 'Área Gráfica' : undefined}
@@ -163,6 +165,24 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, setIsCollapsed }) => {
                             <div className="flex flex-col text-left overflow-hidden">
                                 <span className="text-[12px] font-semibold text-slate-900 dark:text-white leading-tight truncate">Área Gráfica</span>
                                 <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">Portal Parceiro</span>
+                            </div>
+                        )}
+                    </button>
+                )}
+
+                {isAdmin && (
+                    <button
+                        onClick={() => navigate('/portal-ultra-secreto-thoth-crm')}
+                        title={isCollapsed ? 'Painel Admin' : undefined}
+                        className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2' : 'gap-2.5 p-2.5'} rounded-2xl bg-white/75 dark:bg-white/[0.04] hover:bg-slate-900/5 dark:hover:bg-white/[0.09] border border-slate-200/70 dark:border-white/[0.08] transition-all group`}
+                    >
+                        <div className="w-9 h-9 rounded-xl bg-slate-900/10 dark:bg-white/10 flex items-center justify-center text-slate-800 dark:text-white group-hover:bg-slate-900 dark:group-hover:bg-white group-hover:text-white dark:group-hover:text-slate-900 transition-all shrink-0">
+                            <ShieldCheck size={17} />
+                        </div>
+                        {!isCollapsed && (
+                            <div className="flex flex-col text-left overflow-hidden">
+                                <span className="text-[12px] font-semibold text-slate-900 dark:text-white leading-tight truncate">Painel Admin</span>
+                                <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">Gestão Thoth</span>
                             </div>
                         )}
                     </button>

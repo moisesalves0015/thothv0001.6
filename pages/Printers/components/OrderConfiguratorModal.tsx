@@ -366,7 +366,7 @@ const OrderConfiguratorModal: React.FC<OrderConfiguratorModalProps> = ({
     }
     const phone = rawPhone.startsWith('55') ? rawPhone : `55${rawPhone}`;
     const text = encodeURIComponent(
-      `Olá ${station.name}! Acabei de enviar o pedido #${completedOrder.id.slice(-6).toUpperCase()} (${service.name} - ${completedOrder.fileName}). Código de retirada: ${completedOrder.pickupCode}. Valor: R$ ${completedOrder.totalPrice.toFixed(2)}.`
+      `Olá ${station.name}! Acabei de enviar o pedido #${completedOrder.id.slice(-6).toUpperCase()} (${service.name} - ${completedOrder.fileName}). Valor: R$ ${completedOrder.totalPrice.toFixed(2)}.`
     );
     window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
   };

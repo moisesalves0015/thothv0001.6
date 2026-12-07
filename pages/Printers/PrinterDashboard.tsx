@@ -239,7 +239,7 @@ const PrinterDashboard: React.FC = () => {
           !q ||
           (r.fileName || '').toLowerCase().includes(q) ||
           (r.customerName || '').toLowerCase().includes(q) ||
-          (r.pickupCode || '').toLowerCase().includes(q) ||
+          (r.id || '').toLowerCase().includes(q) ||
           (r.serviceName || '').toLowerCase().includes(q);
         return matchesArchive && matchesPriority && matchesSearch;
       })
@@ -398,7 +398,7 @@ const PrinterDashboard: React.FC = () => {
     const clean = raw.startsWith('55') ? raw : `55${raw}`;
     const text = encodeURIComponent(
       order
-        ? `Olá ${customerName || ''}! Aqui é da ${currentStation?.name}. Sobre seu pedido (${order.fileName}, cód. ${order.pickupCode}): `
+        ? `Olá ${customerName || ''}! Aqui é da ${currentStation?.name}. Sobre seu pedido #${order.id.slice(-6).toUpperCase()} (${order.fileName}): `
         : `Olá ${customerName || ''}! Aqui é da ${currentStation?.name}.`
     );
     window.open(`https://wa.me/${clean}?text=${text}`, '_blank');
@@ -633,7 +633,7 @@ const PrinterDashboard: React.FC = () => {
                   <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
-                    placeholder="Buscar por cliente, arquivo, serviço ou código de retirada..."
+                    placeholder="Buscar por cliente, arquivo, serviço ou ID do pedido..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="w-full h-9 pl-9 pr-3 rounded-xl bg-white/85 dark:bg-slate-900/70 border border-slate-200/80 dark:border-white/10 text-xs font-medium text-slate-900 dark:text-white outline-none focus:border-[#006c55]"
@@ -775,11 +775,6 @@ const PrinterDashboard: React.FC = () => {
                                   {req.isDuplex && (
                                     <span className="inline-flex items-center gap-0.5 text-indigo-500">
                                       <Layers size={11} /> F/V
-                                    </span>
-                                  )}
-                                  {req.pickupCode && (
-                                    <span className="font-mono font-bold text-[#006c55] dark:text-emerald-400">
-                                      {req.pickupCode}
                                     </span>
                                   )}
                                 </div>
@@ -980,7 +975,7 @@ const PrinterDashboard: React.FC = () => {
                       {activeChat ? `Chat · ${activeChat.customerName}` : 'Central de Atendimento'}
                     </h3>
                     <span className="text-[9.5px] uppercase tracking-[0.2em] font-medium text-[#006c55] dark:text-emerald-400 mt-1 block">
-                      {activeChat ? `${activeChat.fileName} (Cód. ${activeChat.pickupCode || '----'})` : 'selecione um pedido para conversar'}
+                      {activeChat ? `${activeChat.fileName} · Pedido #${activeChat.id.slice(-6).toUpperCase()}` : 'selecione um pedido para conversar'}
                     </span>
                   </div>
 
@@ -1017,7 +1012,7 @@ const PrinterDashboard: React.FC = () => {
                                 {req.customerName || 'Cliente'}
                               </div>
                               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                {req.fileName} · Cód. {req.pickupCode || '----'}
+                                {req.fileName} · Pedido #{req.id.slice(-6).toUpperCase()}
                               </div>
                             </div>
                             <div className="flex items-center gap-2 flex-shrink-0">
@@ -1241,7 +1236,7 @@ const PrinterDashboard: React.FC = () => {
                     {detailOrder.fileName}
                   </h3>
                   <span className="text-[10px] uppercase tracking-[0.18em] font-semibold text-[#006c55] dark:text-emerald-400">
-                    Pedido #{detailOrder.id.slice(-8).toUpperCase()} · Código {detailOrder.pickupCode || '----'}
+                    Pedido #{detailOrder.id.slice(-8).toUpperCase()}
                   </span>
                 </div>
                 <button
