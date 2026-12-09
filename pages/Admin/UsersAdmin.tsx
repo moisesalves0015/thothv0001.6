@@ -11,11 +11,13 @@ import {
     AlertTriangle,
     X,
     Save,
-    Check
+    Check,
+    Download
 } from 'lucide-react';
 import { collection, query, onSnapshot, doc, deleteDoc, orderBy, limit } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { UserService } from '../../modules/user/user.service';
+import { filterAdminUsers, normalizeUserRole, downloadCsv } from '../../modules/admin/admin.utils';
 import { toast } from 'sonner';
 
 interface User {
@@ -64,19 +66,7 @@ const UsersAdmin: React.FC = () => {
     }, []);
 
     const filteredUsers = useMemo(() => {
-        return users.filter(user => {
-            const name = user.fullName || user.name || '';
-            const matchesSearch =
-                name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                (user.email || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-                user.id.includes(searchTerm);
-
-            const matchesRole = roleFilter === 'all'
-                ? true
-                : (user.role || 'Estudante') === roleFilter;
-
-            return matchesSearch && matchesRole;
-        });
+        return filterAdminUsers(users, searchTerm, roleFilter) as User[];
     }, [users, searchTerm, roleFilter]);
 
     const handleEditUser = (user: User) => {
@@ -118,79 +108,102 @@ const UsersAdmin: React.FC = () => {
         }
     };
 
-    // Stats
+    // Stats (normalizado case-insensitive)
     const stats = useMemo(() => ({
         total: users.length,
-        admins: users.filter(u => u.role === 'Admin').length,
-        professors: users.filter(u => u.role === 'Professor').length,
-        students: users.filter(u => u.role !== 'Admin' && u.role !== 'Professor').length
+        admins: users.filter(u => normalizeUserRole(u.role) === 'Admin').length,
+        professors: users.filter(u => normalizeUserRole(u.role) === 'Professor').length,
+        students: users.filter(u => normalizeUserRole(u.role) === 'Estudante').length
     }), [users]);
 
+    const handleExportUsersCsv = () => {
+        downloadCsv(
+            `thoth_usuarios_${new Date().toISOString().slice(0, 10)}.csv`,
+            ['UID', 'Nome', 'Email', 'Função', 'Universidade', 'Curso'],
+            filteredUsers.map(u => [
+                u.id,
+                u.fullName || u.name || '',
+                u.email || '',
+                normalizeUserRole(u.role),
+                u.university || '',
+                u.course || ''
+            ])
+        );
+        toast.success(`${filteredUsers.length} usuários exportados para CSV.`);
+    };
+
     return (
-        <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20">
+        <div className="space-y-4 pb-10">
             {/* Header Stats */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-                <div className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[32px] p-8 shadow-sm group transition-all hover:shadow-md">
-                    <div className="flex items-center gap-3 mb-2 text-slate-400">
-                        <Users size={18} />
-                        <span className="text-[10px] font-black uppercase tracking-[0.2em]">Base Total</span>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                    <div className="flex items-center justify-between mb-1.5 text-slate-500 dark:text-slate-400">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.14em]">Base Total</span>
+                        <Users size={15} />
                     </div>
-                    <div className="text-4xl font-black text-slate-900 dark:text-white tracking-tighter">{stats.total}</div>
+                    <div className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight tabular-nums">{stats.total}</div>
                 </div>
-                <div className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[32px] p-8 shadow-sm group transition-all hover:shadow-md">
-                    <div className="flex items-center gap-3 mb-2 text-red-500">
-                        <Shield size={18} />
-                        <span className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Administradores</span>
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                    <div className="flex items-center justify-between mb-1.5 text-slate-500 dark:text-slate-400">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.14em]">Admins</span>
+                        <Shield size={15} className="text-[#006c55] dark:text-emerald-400" />
                     </div>
-                    <div className="text-4xl font-black text-slate-900 dark:text-white tracking-tighter">{stats.admins}</div>
+                    <div className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight tabular-nums">{stats.admins}</div>
                 </div>
-                <div className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[32px] p-8 shadow-sm group transition-all hover:shadow-md">
-                    <div className="flex items-center gap-3 mb-2 text-blue-500">
-                        <Users size={18} />
-                        <span className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Professores</span>
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                    <div className="flex items-center justify-between mb-1.5 text-slate-500 dark:text-slate-400">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.14em]">Professores</span>
+                        <Users size={15} />
                     </div>
-                    <div className="text-4xl font-black text-slate-900 dark:text-white tracking-tighter">{stats.professors}</div>
+                    <div className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight tabular-nums">{stats.professors}</div>
                 </div>
-                <div className="bg-[#006c55] rounded-[32px] p-8 shadow-sm transition-all hover:shadow-lg hover:shadow-[#006c55]/20">
-                    <div className="flex items-center gap-3 mb-2 text-white/70">
-                        <Users size={18} />
-                        <span className="text-[10px] font-black uppercase tracking-[0.2em]">Estudantes</span>
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                    <div className="flex items-center justify-between mb-1.5 text-slate-500 dark:text-slate-400">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.14em]">Estudantes</span>
+                        <Users size={15} />
                     </div>
-                    <div className="text-4xl font-black text-white tracking-tighter">{stats.students}</div>
+                    <div className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight tabular-nums">{stats.students}</div>
                 </div>
             </div>
 
             {/* Filter Bar */}
-            <div className="flex flex-col md:flex-row gap-4 items-center justify-between bg-white dark:bg-slate-800/40 p-4 rounded-[28px] border border-slate-100 dark:border-white/5 shadow-sm">
-                <div className="relative w-full md:w-96 group">
-                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#006c55] transition-colors" size={18} />
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row gap-2.5 items-stretch md:items-center justify-between p-3 rounded-xl">
+                <div className="relative flex-1 min-w-0 group">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#006c55] transition-colors" size={15} />
                     <input
                         type="text"
-                        placeholder="Buscar por nome, email ou UID..."
+                        placeholder="Buscar por nome, email, universidade ou UID..."
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full h-12 pl-12 pr-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-white/5 rounded-2xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all placeholder:text-slate-400 font-medium"
+                        className="w-full h-9 pl-9 pr-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:border-[#006c55] transition-all placeholder:text-slate-400"
                     />
                 </div>
-                <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto pb-2 md:pb-0">
+                <div className="flex flex-wrap items-center gap-2">
                     <button
                         onClick={() => setDiagnosticMode(!diagnosticMode)}
-                        className={`px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 shrink-0 ${diagnosticMode ? 'bg-purple-50 text-purple-600 border border-purple-100' : 'text-slate-400 hover:bg-slate-50'}`}
+                        className={`h-9 px-3 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 shrink-0 border ${diagnosticMode ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white' : 'bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'}`}
                     >
-                        <AlertTriangle size={14} />
-                        Diag
+                        <AlertTriangle size={13} />
+                        JSON
                     </button>
-                    <div className="w-px h-6 bg-slate-100 dark:bg-white/10 mx-2 shrink-0"></div>
                     <select
                         value={roleFilter}
                         onChange={(e) => setRoleFilter(e.target.value)}
-                        className="h-10 px-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-white/5 rounded-xl text-[10px] font-black uppercase tracking-widest text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 transition-all shrink-0"
+                        className="h-9 px-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:border-[#006c55] transition-all shrink-0"
                     >
                         <option value="all">Todas as Funções</option>
                         <option value="Admin">Admin</option>
                         <option value="Professor">Professor</option>
                         <option value="Estudante">Estudante</option>
                     </select>
+                    <button
+                        type="button"
+                        onClick={handleExportUsersCsv}
+                        className="h-9 px-3 rounded-lg bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                    >
+                        <Download size={13} />
+                        <span>CSV</span>
+                    </button>
                 </div>
             </div>
 
@@ -216,7 +229,7 @@ const UsersAdmin: React.FC = () => {
             )}
 
             {/* Users Display */}
-            <div className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[32px] overflow-hidden shadow-sm">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 {/* Desktop View */}
                 <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left">

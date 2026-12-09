@@ -26,6 +26,7 @@ import {
   ChevronDown,
   ChevronUp,
   Eye,
+  EyeOff,
   Clock,
 } from 'lucide-react';
 import { PDFDocument } from 'pdf-lib';
@@ -98,6 +99,7 @@ const OrderConfiguratorModal: React.FC<OrderConfiguratorModalProps> = ({
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [completedOrder, setCompletedOrder] = useState<PrintRequest | null>(null);
+  const [showPickupCode, setShowPickupCode] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -429,12 +431,35 @@ const OrderConfiguratorModal: React.FC<OrderConfiguratorModalProps> = ({
                 </p>
               </div>
 
-              <div className="w-full max-w-md rounded-2xl bg-[#006c55]/8 dark:bg-emerald-500/10 border border-[#006c55]/25 p-5 space-y-1">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#006c55] dark:text-emerald-400">
-                  Código de Retirada
+              <div className="w-full max-w-md rounded-2xl bg-[#006c55]/8 dark:bg-emerald-500/10 border border-[#006c55]/25 p-5 space-y-2">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#006c55] dark:text-emerald-400 block">
+                  Código de Retirada (Uso exclusivo do cliente)
                 </span>
-                <div className="text-4xl font-black font-mono tracking-[0.35em] text-slate-900 dark:text-white pl-3">
-                  {completedOrder.pickupCode}
+                <div className="text-4xl font-black font-mono tracking-[0.35em] text-slate-900 dark:text-white pl-3 select-none">
+                  {showPickupCode ? completedOrder.pickupCode : '••••'}
+                </div>
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowPickupCode((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/85 dark:bg-slate-900/80 border border-[#006c55]/25 text-[#006c55] dark:text-emerald-300 text-[11px] font-semibold hover:bg-[#006c55] hover:text-white transition-all"
+                  >
+                    {showPickupCode ? <EyeOff size={13} /> : <Eye size={13} />}
+                    <span>{showPickupCode ? 'Ocultar código' : 'Ver código'}</span>
+                  </button>
+                  {showPickupCode && completedOrder.pickupCode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(completedOrder.pickupCode || '');
+                        toast.success('Código copiado!');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/85 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-semibold hover:border-[#006c55] transition-all"
+                    >
+                      <Copy size={13} />
+                      <span>Copiar</span>
+                    </button>
+                  )}
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
                   {completedOrder.fileName} · {completedOrder.copies || 1}x · R$ {completedOrder.totalPrice.toFixed(2).replace('.', ',')}

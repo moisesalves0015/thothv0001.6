@@ -205,9 +205,14 @@ export function generatePrintReceiptPdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.6);
   doc.setTextColor(...COLORS.text);
-  doc.text('Retirada mediante código no app', marginX + codeBoxW / 2, heroY + 26.5, {
-    align: 'center',
-  });
+  doc.text(
+    isCover ? 'Solicite o código ao cliente no balcão' : 'Retirada mediante código no app',
+    marginX + codeBoxW / 2,
+    heroY + 26.5,
+    {
+      align: 'center',
+    }
+  );
 
   // Right: Financial & Status Summary Card
   doc.setFillColor(...COLORS.white);

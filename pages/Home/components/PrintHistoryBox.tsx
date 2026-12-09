@@ -136,33 +136,25 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
     chatMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages]);
 
+  const stationIdsKey = useMemo(() => {
+    return [...new Set(requests.map(r => r.stationId).filter((id): id is string => !!id))]
+      .sort()
+      .join(',');
+  }, [requests]);
+
   // Subscribe to all pending requests for each station (to calculate queue positions)
   useEffect(() => {
-    if (requests.length === 0) return;
+    if (!stationIdsKey) return;
 
-    // Get unique station IDs from user's requests
-    const stationIds = [...new Set(requests.map(r => r.stationId).filter((id): id is string => !!id))];
-    console.log('[PrintHistoryBox] Subscribing to station queues:', stationIds);
-
+    const stationIds = stationIdsKey.split(',').filter(Boolean);
     const unsubscribers = stationIds.map((stationId: string) =>
       PrintService.subscribeToStationPendingRequests(stationId, (stationRequests) => {
-        console.log(`[PrintHistoryBox] Station ${stationId} queue updated:`, stationRequests.length, 'requests');
-        console.log(`[PrintHistoryBox] Queue details:`, stationRequests.map(r => ({
-          id: r.id,
-          customerId: r.customerId,
-          customerName: r.customerName,
-          fileName: r.fileName,
-          status: r.status,
-          archived: r.archived,
-          timestamp: r.timestamp,
-          date: new Date(r.timestamp).toLocaleString('pt-BR')
-        })));
         setStationQueues(prev => ({ ...prev, [stationId]: stationRequests }));
       })
     );
 
     return () => unsubscribers.forEach(unsub => unsub());
-  }, [requests]);
+  }, [stationIdsKey]);
 
   const selectedStation = useMemo(() =>
     stations.find(s => s.stationId === selectedStationId) || null
@@ -298,7 +290,6 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
             isDuplex: newIsDuplex,
             status: 'pending',
             archived: false,
-            pickupCode: generatedPickupCode,
             stationId: selectedStation.stationId,
             stationOwnerEmail: selectedStation.ownerEmail,
             customerId: user.uid

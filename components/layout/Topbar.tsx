@@ -15,12 +15,18 @@ import {
   GraduationCap,
   MessageCircle,
   Bell,
-  Globe
+  Globe,
+  Printer,
+  ShieldCheck,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { auth } from '../../firebase/index';
 import { useAuth } from '../../contexts/AuthContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { ChatService } from '../../modules/chat/chat.service';
+import { PrinterService } from '../../modules/print/printer.service';
 
 const avatarUrls = [
   "https://api.dicebear.com/7.x/avataaars/svg?seed=Moisés",
@@ -97,9 +103,30 @@ const Topbar = () => {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const { user } = useAuth();
+  const { user, userProfile } = useAuth();
+  const { isDarkMode, toggleTheme } = useTheme();
+  const [hasPrinterAccess, setHasPrinterAccess] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+
+  const isAdmin = userProfile?.role?.toLowerCase() === 'admin';
+
+  useEffect(() => {
+    const checkAccess = async () => {
+      const role = userProfile?.role ? String(userProfile.role).toLowerCase() : '';
+      if (role === 'admin' || role === 'administrator' || userProfile?.isAdmin === true) {
+        setHasPrinterAccess(true);
+        return;
+      }
+      if (user?.email) {
+        const access = await PrinterService.checkUserPrinterAccess(user.email);
+        setHasPrinterAccess(access);
+      } else {
+        setHasPrinterAccess(false);
+      }
+    };
+    checkAccess();
+  }, [user, userProfile]);
 
   const avatarAtual = user?.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.displayName || 'Thoth'}`;
 
@@ -252,6 +279,59 @@ const Topbar = () => {
               </NavLink>
             );
           })}
+
+          {/* Rodapé Mobile: Tema + Área Gráfica + Painel Admin */}
+          <div className="mt-2 pt-3 border-t border-slate-200/70 dark:border-white/10 flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-slate-100/80 dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/[0.08] text-slate-700 dark:text-slate-200 transition-all active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-slate-700 dark:text-amber-300 shadow-sm">
+                  {isDarkMode ? <Sun size={15} /> : <Moon size={15} />}
+                </div>
+                <span className="text-[13px] font-semibold">
+                  {isDarkMode ? 'Modo Claro' : 'Modo Escuro'}
+                </span>
+              </div>
+              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white/90 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/70 dark:border-white/10">
+                {isDarkMode ? 'Dark' : 'Light'}
+              </span>
+            </button>
+
+            {(isAdmin || hasPrinterAccess) && (
+              <button
+                type="button"
+                onClick={() => navigateTo('/printers/login')}
+                className="w-full flex items-center gap-3 p-2.5 rounded-2xl bg-white/75 dark:bg-white/[0.04] hover:bg-[#006c55]/10 dark:hover:bg-emerald-500/10 border border-slate-200/70 dark:border-white/[0.08] transition-all active:scale-[0.99]"
+              >
+                <div className="w-9 h-9 rounded-xl bg-[#006c55]/10 dark:bg-emerald-400/15 flex items-center justify-center text-[#006c55] dark:text-emerald-400 shrink-0">
+                  <Printer size={18} />
+                </div>
+                <div className="flex flex-col text-left overflow-hidden">
+                  <span className="text-[13px] font-semibold text-slate-900 dark:text-white leading-tight truncate">Área Gráfica</span>
+                  <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">CRM & Portal Parceiro</span>
+                </div>
+              </button>
+            )}
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => navigateTo('/portal-ultra-secreto-thoth-crm')}
+                className="w-full flex items-center gap-3 p-2.5 rounded-2xl bg-white/75 dark:bg-white/[0.04] hover:bg-slate-900/5 dark:hover:bg-white/[0.09] border border-slate-200/70 dark:border-white/[0.08] transition-all active:scale-[0.99]"
+              >
+                <div className="w-9 h-9 rounded-xl bg-slate-900/10 dark:bg-white/10 flex items-center justify-center text-slate-800 dark:text-white shrink-0">
+                  <ShieldCheck size={18} />
+                </div>
+                <div className="flex flex-col text-left overflow-hidden">
+                  <span className="text-[13px] font-semibold text-slate-900 dark:text-white leading-tight truncate">Painel Admin</span>
+                  <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">CRM Geral Thoth</span>
+                </div>
+              </button>
+            )}
+          </div>
         </nav>
       </header>
     </>

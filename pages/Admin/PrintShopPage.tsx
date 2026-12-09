@@ -40,6 +40,8 @@ import {
   Tag,
   ChevronRight,
   LogIn,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -122,6 +124,7 @@ const PrintShopPage: React.FC = () => {
   const [orders, setOrders] = useState<PrintRequest[]>([]);
   const [guestOrderIds, setGuestOrderIds] = useState<string[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [revealedCodes, setRevealedCodes] = useState<Record<string, boolean>>({});
 
   // Order Chat modal (for logged-in users)
   const [chatOrder, setChatOrder] = useState<PrintRequest | null>(null);
@@ -954,9 +957,31 @@ const PrintShopPage: React.FC = () => {
                                 <div className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
                                   R$ {(ord.totalPrice || 0).toFixed(2).replace('.', ',')}
                                 </div>
-                                <span className="text-[10px] font-mono font-bold text-[#006c55] dark:text-emerald-400">
-                                  Cód: {ord.pickupCode || '----'}
-                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRevealedCodes((prev) => ({
+                                      ...prev,
+                                      [ord.id]: !prev[ord.id],
+                                    }))
+                                  }
+                                  className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#006c55]/10 dark:bg-emerald-500/15 hover:bg-[#006c55]/20 text-[10px] font-semibold text-[#006c55] dark:text-emerald-300 transition-colors"
+                                  title={revealedCodes[ord.id] ? 'Ocultar código de retirada' : 'Ver código de retirada'}
+                                >
+                                  {revealedCodes[ord.id] ? (
+                                    <>
+                                      <EyeOff size={11} />
+                                      <span className="font-mono font-bold tracking-wider">
+                                        {ord.pickupCode || '----'}
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Eye size={11} />
+                                      <span>Ver código</span>
+                                    </>
+                                  )}
+                                </button>
                               </div>
                             </div>
 

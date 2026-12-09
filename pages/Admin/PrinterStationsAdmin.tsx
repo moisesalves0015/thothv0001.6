@@ -22,11 +22,14 @@ import {
     Percent,
     ArrowUpRight,
     ArrowDownRight,
-    Loader2
+    Loader2,
+    Download
 } from 'lucide-react';
 import { collection, query, onSnapshot, orderBy, where, getDocs } from 'firebase/firestore';
+import { toast } from 'sonner';
 import { db } from '../../firebase';
 import { PrinterService, PrinterStation } from '../../modules/print/printer.service';
+import { downloadCsv } from '../../modules/admin/admin.utils';
 import { PrintRequest } from '../../types';
 
 interface StationMetrics {
@@ -210,59 +213,90 @@ const PrinterStationsAdmin: React.FC = () => {
         setIsShopModalOpen(true);
     };
 
+    const handleExportStationsCsv = () => {
+        downloadCsv(
+            `thoth_graficas_${new Date().toISOString().slice(0, 10)}.csv`,
+            ['Nome', 'Estação ID', 'Status', 'Responsável', 'Email', 'Telefone', 'Comissão (%)', 'Pedidos', 'Receita (R$)'],
+            filteredStations.map(st => {
+                const m = stationMetrics[st.id];
+                return [
+                    st.name,
+                    st.stationId,
+                    st.status === 'active' ? 'Ativa' : 'Inativa',
+                    st.managerName || '',
+                    st.ownerEmail || '',
+                    st.phoneNumber || '',
+                    st.commissionRate || 0,
+                    m?.totalOrders || 0,
+                    (m?.totalRevenue || 0).toFixed(2)
+                ];
+            })
+        );
+        toast.success(`${filteredStations.length} gráficas exportadas para CSV.`);
+    };
+
     return (
-        <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20">
+        <div className="space-y-4 pb-10">
             {/* Header / Stats Overlay */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[32px] p-8 shadow-sm group transition-all hover:shadow-md">
-                    <div className="relative z-10">
-                        <div className="flex items-center gap-3 mb-2 text-slate-400">
-                            <Activity size={18} />
-                            <span className="text-[10px] font-black uppercase tracking-[0.2em]">Volume de Rede</span>
-                        </div>
-                        <div className="text-4xl font-black text-slate-900 dark:text-white tracking-tighter">
-                            {orders.length}
-                            <span className="text-sm text-slate-400 font-bold ml-2">jobs</span>
-                        </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                    <div className="flex items-center justify-between mb-1.5 text-slate-500 dark:text-slate-400">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.14em]">Volume de Rede</span>
+                        <Activity size={15} />
+                    </div>
+                    <div className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight tabular-nums">
+                        {orders.length}
+                        <span className="text-xs text-slate-400 font-medium ml-1.5">pedidos</span>
                     </div>
                 </div>
 
-                <div className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[32px] p-8 shadow-sm group transition-all hover:shadow-md">
-                    <div className="relative z-10">
-                        <div className="flex items-center gap-3 mb-2 text-[#006c55]">
-                            <DollarSign size={18} />
-                            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Receita Bruta</span>
-                        </div>
-                        <div className="text-4xl font-black text-[#006c55] tracking-tighter">
-                            R$ {orders.reduce((acc, curr) => acc + (curr.totalPrice || 0), 0).toFixed(2)}
-                        </div>
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                    <div className="flex items-center justify-between mb-1.5 text-slate-500 dark:text-slate-400">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.14em]">Receita Bruta</span>
+                        <DollarSign size={15} className="text-[#006c55] dark:text-emerald-400" />
+                    </div>
+                    <div className="text-2xl font-bold text-[#006c55] dark:text-emerald-400 tracking-tight tabular-nums">
+                        R$ {orders.reduce((acc, curr) => acc + (curr.totalPrice || 0), 0).toFixed(2).replace('.', ',')}
                     </div>
                 </div>
 
-                <div className="bg-[#006c55] rounded-[32px] p-8 relative overflow-hidden group cursor-pointer hover:shadow-2xl hover:shadow-[#006c55]/30 transition-all" onClick={() => { resetForm(); setIsShopModalOpen(true); }}>
-                    <div className="absolute -right-4 -bottom-4 opacity-10">
-                        <Landmark size={120} />
+                <button
+                    type="button"
+                    onClick={() => { resetForm(); setIsShopModalOpen(true); }}
+                    className="text-left bg-[#006c55] hover:bg-[#005845] rounded-xl p-4 transition-colors flex items-center justify-between gap-3 text-white"
+                >
+                    <div>
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/80 block mb-1">Expansão</span>
+                        <h3 className="text-base font-bold tracking-tight leading-none">Nova Parceria</h3>
+                        <p className="text-[11px] text-white/80 mt-1">Cadastrar gráfica na rede</p>
                     </div>
-                    <div className="relative z-10 h-full flex flex-col justify-center">
-                        <div className="w-12 h-12 bg-white/20 rounded-2xl flex items-center justify-center mb-4 backdrop-blur-md border border-white/20">
-                            <Plus size={24} className="text-white" />
-                        </div>
-                        <h3 className="text-xl font-black text-white uppercase tracking-tight leading-none">Nova Parceria</h3>
-                        <p className="text-[10px] text-white/70 font-bold uppercase tracking-widest mt-2">Expandir rede Thoth</p>
+                    <div className="w-10 h-10 bg-white/15 rounded-lg flex items-center justify-center shrink-0">
+                        <Plus size={20} className="text-white" />
                     </div>
-                </div>
+                </button>
+            </div>
+
+            <div className="flex justify-end">
+                <button
+                    type="button"
+                    onClick={handleExportStationsCsv}
+                    className="h-9 px-3 rounded-lg bg-white dark:bg-slate-900 hover:border-[#006c55] border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition-colors"
+                >
+                    <Download size={13} />
+                    <span>Exportar Gráficas CSV</span>
+                </button>
             </div>
 
             {/* Filter Bar */}
-            <div className="flex flex-col md:flex-row gap-4 items-center justify-between bg-white dark:bg-slate-800/40 p-4 rounded-[28px] border border-slate-100 dark:border-white/5 shadow-sm">
-                <div className="relative w-full md:w-96 group">
-                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#006c55] transition-colors" size={18} />
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row gap-2.5 items-stretch md:items-center justify-between p-3 rounded-xl">
+                <div className="relative flex-1 min-w-0 group">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#006c55] transition-colors" size={15} />
                     <input
                         type="text"
                         placeholder="Buscar por nome, ID ou gerente..."
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full h-12 pl-12 pr-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-white/5 rounded-2xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#006c55]/20 focus:border-[#006c55] transition-all placeholder:text-slate-400 font-medium"
+                        className="w-full h-9 pl-9 pr-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:border-[#006c55] transition-all placeholder:text-slate-400"
                     />
                 </div>
                 <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto pb-2 md:pb-0">

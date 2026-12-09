@@ -1,165 +1,452 @@
-
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
-    ShieldAlert,
-    Users,
-    Activity,
-    Lock,
-    Settings,
-    Search,
-    Filter,
-    Database,
-    Server,
-    Key,
-    Eye,
-    Trash2,
-    AlertTriangle,
-    Printer,
-    Landmark,
-    X
+  ShieldCheck,
+  Users,
+  Activity,
+  Lock,
+  Database,
+  Printer,
+  Landmark,
+  FileText,
+  BookOpen,
+  Calendar,
+  FlaskConical,
+  Award,
+  X,
+  Menu,
+  Sun,
+  Moon,
+  LogOut,
+  ArrowLeft,
+  ChevronRight,
 } from 'lucide-react';
-import { db } from '../../firebase';
-import PrintShopPage from './PrintShopPage';
-import PrinterStationsAdmin from './PrinterStationsAdmin';
-import UsersAdmin from './UsersAdmin';
+import { signOut } from 'firebase/auth';
+import { toast } from 'sonner';
+import { auth } from '../../firebase';
+import { useAuth } from '../../contexts/AuthContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import OverviewAdmin from './OverviewAdmin';
+import UsersAdmin from './UsersAdmin';
+import PrintHubAdmin from './PrintHubAdmin';
+import PlatformModuleAdmin from './PlatformModuleAdmin';
+import GovernanceAdmin from './GovernanceAdmin';
+
+type AdminTab =
+  | 'overview'
+  | 'users'
+  | 'posts'
+  | 'disciplines'
+  | 'events'
+  | 'researches'
+  | 'badges'
+  | 'graficas'
+  | 'rules'
+  | 'logs';
+
+interface NavItem {
+  id: AdminTab;
+  label: string;
+  shortLabel: string;
+  group: 'Geral' | 'Plataforma' | 'Operação' | 'Sistema';
+  description: string;
+  icon: React.ReactNode;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  {
+    id: 'overview',
+    label: 'Monitoramento Global',
+    shortLabel: 'Geral',
+    group: 'Geral',
+    description: 'Visão consolidada de toda a rede Thoth em tempo real.',
+    icon: <Activity size={15} />,
+  },
+  {
+    id: 'users',
+    label: 'Usuários & Papéis',
+    shortLabel: 'Usuários',
+    group: 'Plataforma',
+    description: 'Gestão de contas, funções, edições e auditoria de base.',
+    icon: <Users size={15} />,
+  },
+  {
+    id: 'posts',
+    label: 'Feed & Posts',
+    shortLabel: 'Posts',
+    group: 'Plataforma',
+    description: 'Moderação, busca e exportação de publicações do feed.',
+    icon: <FileText size={15} />,
+  },
+  {
+    id: 'disciplines',
+    label: 'Disciplinas',
+    shortLabel: 'Disciplinas',
+    group: 'Plataforma',
+    description: 'Administração de turmas, professores e status acadêmico.',
+    icon: <BookOpen size={15} />,
+  },
+  {
+    id: 'events',
+    label: 'Eventos',
+    shortLabel: 'Eventos',
+    group: 'Plataforma',
+    description: 'Gestão da agenda de eventos, workshops e inscrições.',
+    icon: <Calendar size={15} />,
+  },
+  {
+    id: 'researches',
+    label: 'Pesquisas',
+    shortLabel: 'Pesquisas',
+    group: 'Plataforma',
+    description: 'Controle de pesquisas científicas, coleta e respostas.',
+    icon: <FlaskConical size={15} />,
+  },
+  {
+    id: 'badges',
+    label: 'Emblemas',
+    shortLabel: 'Badges',
+    group: 'Plataforma',
+    description: 'Catálogo global de emblemas e conquistas da rede.',
+    icon: <Award size={15} />,
+  },
+  {
+    id: 'graficas',
+    label: 'Gráficas & Ganhos',
+    shortLabel: 'Gráficas',
+    group: 'Operação',
+    description: 'Estações parceiras, pedidos globais, receita, comissões e fluxo operacional.',
+    icon: <Landmark size={15} />,
+  },
+  {
+    id: 'rules',
+    label: 'Governança & Acesso',
+    shortLabel: 'Acesso',
+    group: 'Sistema',
+    description: 'Matriz RBAC, políticas de segurança e controle de acesso.',
+    icon: <Lock size={15} />,
+  },
+  {
+    id: 'logs',
+    label: 'Auditoria & Logs',
+    shortLabel: 'Logs',
+    group: 'Sistema',
+    description: 'Fluxo de eventos ao vivo e diagnóstico técnico do sistema.',
+    icon: <Database size={15} />,
+  },
+];
+
+const GROUPS: Array<NavItem['group']> = ['Geral', 'Plataforma', 'Operação', 'Sistema'];
 
 const AdminPortal: React.FC = () => {
-    const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'graficas' | 'pedidos' | 'rules' | 'logs'>('overview');
-    const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const navigate = useNavigate();
+  const { user, userProfile } = useAuth();
+  const { isDarkMode, toggleTheme } = useTheme();
 
-    const tabs = [
-        { id: 'overview', label: 'Monitoramento', icon: <Activity size={18} /> },
-        { id: 'users', label: 'Gestão de Usuários', icon: <Users size={18} /> },
-        { id: 'graficas', label: 'Gráficas Parceiras', icon: <Landmark size={18} /> },
-        { id: 'pedidos', label: 'Pedidos de Impressão', icon: <Printer size={18} /> },
-        { id: 'rules', label: 'Regras de Acesso', icon: <Lock size={18} /> },
-        { id: 'logs', label: 'Kernel Logs', icon: <Database size={18} /> },
-    ];
+  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-    return (
-        <div className="min-h-screen bg-slate-50/50 text-slate-900 font-sans selection:bg-[#006c55] selection:text-white">
-            {/* Background Decoration */}
-            <div className="fixed top-0 left-0 w-full h-full pointer-events-none overflow-hidden z-0">
-                <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-emerald-100/30 rounded-full blur-[120px]"></div>
-                <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-blue-100/20 rounded-full blur-[120px]"></div>
+  const currentItem = NAV_ITEMS.find((item) => item.id === activeTab) || NAV_ITEMS[0];
+  const adminName =
+    userProfile?.fullName || userProfile?.displayName || user?.displayName || 'Administrador';
+  const adminAvatar =
+    userProfile?.photoURL ||
+    user?.photoURL ||
+    `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(adminName)}`;
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+      toast.success('Sessão administrativa encerrada.');
+      navigate('/login');
+    } catch (error) {
+      console.error('Erro ao encerrar sessão:', error);
+      toast.error('Não foi possível encerrar a sessão.');
+    }
+  };
+
+  const handleNavigateTab = (tabId: string) => {
+    if (NAV_ITEMS.some((i) => i.id === tabId)) {
+      setActiveTab(tabId as AdminTab);
+      setIsMobileMenuOpen(false);
+    }
+  };
+
+  const renderSidebarNav = () => (
+    <div className="space-y-5 flex-1 overflow-y-auto no-scrollbar pr-1">
+      {GROUPS.map((groupName) => {
+        const items = NAV_ITEMS.filter((i) => i.group === groupName);
+        return (
+          <div key={groupName}>
+            <div className="px-2.5 mb-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500">
+              {groupName}
+            </div>
+            <div className="space-y-0.5">
+              {items.map((item) => {
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavigateTab(item.id)}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12.5px] font-medium transition-colors ${
+                      isActive
+                        ? 'bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-400 font-semibold border-l-2 border-[#006c55] dark:border-emerald-400'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    <span className="shrink-0">{item.icon}</span>
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans selection:bg-[#006c55] selection:text-white flex">
+      {/* Desktop Fixed Operational Sidebar */}
+      <aside className="hidden lg:flex w-60 shrink-0 flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 sticky top-0 h-screen px-3.5 py-4">
+        <div className="flex items-center gap-2.5 px-2 pb-4 mb-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="w-8 h-8 rounded-lg bg-[#006c55] text-white flex items-center justify-center shrink-0">
+            <ShieldCheck size={17} />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white leading-none">
+              Thoth <span className="text-[#006c55] dark:text-emerald-400">CRM</span>
+            </h1>
+            <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 block mt-0.5">
+              Administração Geral
+            </span>
+          </div>
+        </div>
+
+        {renderSidebarNav()}
+
+        {/* Sidebar Footer */}
+        <div className="pt-3 mt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+          <button
+            type="button"
+            onClick={() => navigate('/printers/dashboard')}
+            className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-[#006c55] text-xs font-medium text-slate-700 dark:text-slate-300 transition-colors"
+          >
+            <span className="flex items-center gap-2">
+              <Printer size={14} className="text-[#006c55] dark:text-emerald-400" />
+              CRM da Gráfica
+            </span>
+            <ChevronRight size={13} className="text-slate-400" />
+          </button>
+
+          <div className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <img
+              src={adminAvatar}
+              alt={adminName}
+              className="w-7 h-7 rounded-md object-cover shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-[11.5px] font-semibold text-slate-900 dark:text-white truncate">
+                {adminName}
+              </p>
+              <p className="text-[10px] text-slate-500 truncate">Admin Global</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Encerrar Sessão"
+              className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
+            >
+              <LogOut size={14} />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Operational Command Bar */}
+        <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+          <div className="h-14 px-3 sm:px-6 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setIsMobileMenuOpen(true)}
+                aria-label="Abrir navegação CRM"
+                className="lg:hidden w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 shrink-0"
+              >
+                <Menu size={16} />
+              </button>
+
+              {/* Breadcrumb */}
+              <div className="flex items-center gap-1.5 text-xs min-w-0">
+                <span className="hidden sm:inline text-slate-400 dark:text-slate-500 font-medium">
+                  Thoth CRM
+                </span>
+                <ChevronRight size={13} className="hidden sm:inline text-slate-300 dark:text-slate-700" />
+                <span className="hidden md:inline text-slate-500 dark:text-slate-400 font-medium">
+                  {currentItem.group}
+                </span>
+                <ChevronRight size={13} className="hidden md:inline text-slate-300 dark:text-slate-700" />
+                <span className="font-semibold text-slate-900 dark:text-white truncate">
+                  {currentItem.label}
+                </span>
+              </div>
             </div>
 
-            <div className="flex flex-col lg:flex-row min-h-screen relative z-10">
-                {/* Mobile Header */}
-                <div className="lg:hidden flex items-center justify-between p-4 bg-white border-b border-slate-100 sticky top-0 z-[60] shadow-sm">
-                    <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 bg-[#006c55] rounded-lg flex items-center justify-center shadow-md">
-                            <ShieldAlert size={18} className="text-white" />
-                        </div>
-                        <h1 className="text-lg font-black tracking-tight">THOTH <span className="text-[#006c55]">CRM</span></h1>
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                Sistema Operacional
+              </span>
+
+              <button
+                type="button"
+                onClick={() => navigate('/home')}
+                className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#006c55] text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors"
+              >
+                <ArrowLeft size={13} />
+                <span className="hidden sm:inline">Voltar ao App</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                title={isDarkMode ? 'Modo Claro' : 'Modo Escuro'}
+                className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-amber-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                {isDarkMode ? <Sun size={14} /> : <Moon size={14} />}
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile Quick Scrollable Strip (< lg) */}
+          <div className="lg:hidden px-3 pb-2 flex items-center gap-1 overflow-x-auto no-scrollbar border-t border-slate-100 dark:border-slate-800/80 pt-2">
+            {NAV_ITEMS.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                    active
+                      ? 'bg-[#006c55] text-white'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </header>
+
+        {/* Mobile Slide-Over Drawer */}
+        <AnimatePresence>
+          {isMobileMenuOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[100] bg-slate-950/60 backdrop-blur-sm lg:hidden"
+              onClick={() => setIsMobileMenuOpen(false)}
+            >
+              <motion.aside
+                initial={{ x: '-100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '-100%' }}
+                transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-[270px] max-w-[85vw] h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col"
+              >
+                <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-[#006c55] text-white flex items-center justify-center">
+                      <ShieldCheck size={15} />
                     </div>
-                    <button 
-                        onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                        className="p-2 text-slate-500 hover:bg-slate-50 rounded-lg transition-colors"
-                    >
-                        {isMobileMenuOpen ? <X size={24} /> : <Filter size={24} />}
-                    </button>
+                    <span className="text-sm font-bold text-slate-900 dark:text-white">
+                      Thoth CRM
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500"
+                  >
+                    <X size={16} />
+                  </button>
                 </div>
 
-                {/* Sidebar */}
-                <aside className={`
-                    w-72 border-r border-slate-100 bg-white/80 backdrop-blur-xl flex flex-col p-6 
-                    fixed lg:sticky top-0 h-screen z-50 transition-transform duration-300
-                    ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
-                `}>
-                    <div className="hidden lg:flex items-center gap-3 mb-10">
-                        <div className="w-10 h-10 bg-[#006c55] rounded-xl flex items-center justify-center shadow-[0_8px_16px_rgba(0,108,85,0.2)] border border-white/20">
-                            <ShieldAlert size={22} className="text-white" />
-                        </div>
-                        <div>
-                            <h1 className="text-xl font-black tracking-tighter leading-none">THOTH <span className="text-[#006c55]">CRM</span></h1>
-                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mt-1 block">Painel Administrativo</span>
-                        </div>
-                    </div>
+                {renderSidebarNav()}
 
-                    <nav className="space-y-1.5 flex-1">
-                        {tabs.map(tab => (
-                            <button
-                                key={tab.id}
-                                onClick={() => {
-                                    setActiveTab(tab.id as any);
-                                    setIsMobileMenuOpen(false);
-                                }}
-                                className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-[13px] font-black transition-all ${activeTab === tab.id
-                                    ? 'bg-[#006c55]/5 text-[#006c55] border border-[#006c55]/10 shadow-[0_4px_12px_rgba(0,108,85,0.05)]'
-                                    : 'text-slate-400 hover:text-slate-600 hover:bg-slate-50/80'
-                                    }`}
-                            >
-                                <span className={activeTab === tab.id ? 'text-[#006c55]' : 'text-slate-300 group-hover:text-slate-500 transition-colors'}>
-                                    {tab.icon}
-                                </span>
-                                {tab.label}
-                            </button>
-                        ))}
-                    </nav>
+                <div className="pt-3 mt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileMenuOpen(false);
+                      navigate('/printers/dashboard');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Printer size={14} className="text-[#006c55] dark:text-emerald-400" />
+                      CRM da Gráfica
+                    </span>
+                    <ChevronRight size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-semibold"
+                  >
+                    <LogOut size={14} />
+                    Encerrar Sessão
+                  </button>
+                </div>
+              </motion.aside>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-                    <div className="pt-6 border-t border-slate-50">
-                        <div className="p-4 bg-slate-50 rounded-2xl mb-4 border border-slate-100">
-                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Usuário Atual</p>
-                            <div className="flex items-center gap-2">
-                                <div className="w-8 h-8 rounded-full bg-[#006c55] text-white flex items-center justify-center text-xs font-black">A</div>
-                                <div className="flex-1 min-w-0">
-                                    <p className="text-xs font-black text-slate-900 truncate">Administrador</p>
-                                    <p className="text-[9px] font-bold text-slate-400 uppercase">Acesso Global</p>
-                                </div>
-                            </div>
-                        </div>
-                        <button className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-black text-red-500 hover:bg-red-50 transition-all uppercase tracking-widest">
-                            <Settings size={16} />
-                            Encerrar Sessão
-                        </button>
-                    </div>
-                </aside>
-
-                {/* Content Area */}
-                <main className="flex-1 p-4 md:p-8 lg:p-12 overflow-y-auto w-full max-w-full">
-                    <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-10">
-                        <div>
-                            <p className="text-[10px] font-black text-[#006c55] uppercase tracking-[0.3em] mb-1">Módulo de {activeTab}</p>
-                            <h2 className="text-3xl md:text-4xl font-black tracking-tight text-slate-900 capitalize">
-                                {tabs.find(t => t.id === activeTab)?.label || activeTab}
-                            </h2>
-                        </div>
-                        <div className="flex items-center gap-4 w-full md:w-auto">
-                            <div className="px-5 py-2.5 bg-white border border-slate-100 rounded-2xl flex items-center gap-3 shadow-sm">
-                                <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.5)]"></div>
-                                <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">Servidores Online</span>
-                            </div>
-                        </div>
-                    </header>
-
-                    <div className="animate-in fade-in slide-in-from-bottom-2 duration-500 w-full overflow-hidden">
-                        {activeTab === 'overview' && <OverviewAdmin />}
-                        {activeTab === 'users' && <UsersAdmin />}
-                        {activeTab === 'graficas' && <PrinterStationsAdmin />}
-                        {activeTab === 'pedidos' && <PrintShopPage />}
-
-                        {(activeTab === 'rules' || activeTab === 'logs') && (
-                            <div className="h-[500px] bg-white border border-slate-100 rounded-[32px] p-8 flex flex-col items-center justify-center text-center shadow-sm relative overflow-hidden group">
-                                <div className="absolute inset-0 bg-gradient-to-br from-emerald-50/30 to-transparent"></div>
-                                <div className="w-20 h-20 bg-slate-50 rounded-[28px] flex items-center justify-center text-slate-400 mb-6 border border-slate-100 group-hover:scale-110 transition-transform duration-500">
-                                    <Database size={36} strokeWidth={1.5} />
-                                </div>
-                                <h3 className="text-xl font-black mb-3 tracking-tighter uppercase text-slate-900">Módulo Bloqueado</h3>
-                                <p className="text-[11px] text-slate-400 max-w-xs font-bold uppercase tracking-widest leading-relaxed">
-                                    Esta seção requer permissões de nível Alpha. O Kernel está protegido.
-                                </p>
-                                <button className="mt-8 px-8 h-12 bg-[#006c55]/5 border border-[#006c55]/10 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-[#006c55] hover:text-white transition-all shadow-sm flex items-center gap-3 text-[#006c55]">
-                                    <ShieldAlert size={16} /> Solicitar Elevação
-                                </button>
-                            </div>
-                        )}
-                    </div>
-                </main>
+        {/* Main Workspace */}
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-5">
+          {/* Crisp Operational Page Header */}
+          <div className="mb-5 pb-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#006c55] dark:text-emerald-400">
+                {currentItem.group}
+              </span>
+              <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white mt-0.5">
+                {currentItem.label}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {currentItem.description}
+              </p>
             </div>
-        </div>
-    );
+          </div>
+
+          {/* Active Module */}
+          <div className="w-full min-w-0">
+            {activeTab === 'overview' && <OverviewAdmin onNavigateTab={handleNavigateTab} />}
+            {activeTab === 'users' && <UsersAdmin />}
+            {activeTab === 'posts' && <PlatformModuleAdmin moduleKey="posts" />}
+            {activeTab === 'disciplines' && <PlatformModuleAdmin moduleKey="disciplines" />}
+            {activeTab === 'events' && <PlatformModuleAdmin moduleKey="events" />}
+            {activeTab === 'researches' && <PlatformModuleAdmin moduleKey="researches" />}
+            {activeTab === 'badges' && <PlatformModuleAdmin moduleKey="badges" />}
+            {activeTab === 'graficas' && <PrintHubAdmin />}
+            {activeTab === 'rules' && <GovernanceAdmin mode="rules" />}
+            {activeTab === 'logs' && <GovernanceAdmin mode="logs" />}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
 };
 
 export default AdminPortal;
