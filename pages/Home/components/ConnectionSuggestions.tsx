@@ -204,7 +204,7 @@ const ConnectionSuggestions: React.FC<ConnectionSuggestionsProps> = ({ className
       {/* Connection Cards */}
       <div
         ref={scrollRef}
-        className="relative flex items-start gap-2 overflow-x-auto overflow-y-hidden pt-1 pb-3 pl-3 pr-0 scroll-pl-3 snap-x snap-mandatory no-scrollbar scroll-smooth flex-1 touch-pan-x bg-transparent"
+        className="relative flex items-start gap-2 overflow-x-auto overflow-y-hidden pt-3.5 pb-4 pl-3 pr-3 scroll-pl-3 snap-x snap-mandatory no-scrollbar scroll-smooth flex-1 touch-pan-x bg-transparent"
         onScroll={() => setIsFilterOpen(false)}
       >
         {filteredSuggestions.length === 0 ? (

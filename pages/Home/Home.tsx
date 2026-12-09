@@ -5,6 +5,7 @@ import RemindersBox from './components/RemindersBox';
 import EventSuggestionsBox from './components/EventSuggestionsBox';
 import ResearchSuggestionsBox from './components/ResearchSuggestionsBox';
 import PrintHistoryBox from './components/PrintHistoryBox';
+import PlatformAdSlot from '../../components/shared/PlatformAdSlot';
 import { auth } from '../../firebase';
 import { useEffect, useState } from 'react';
 import { Smartphone, Plus } from 'lucide-react';
@@ -73,6 +74,8 @@ const Home: React.FC = () => {
           </button>
         )}
       </div>
+
+      <PlatformAdSlot placement="home_banner" />
 
       <section className="w-full min-h-[480px]">
         <SidebarFeed title="Feed" />

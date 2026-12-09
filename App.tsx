@@ -3,6 +3,8 @@ import { HashRouter as Router, Routes, Route, Navigate, Outlet } from 'react-rou
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ShareToChatProvider } from './contexts/ShareToChatContext';
+import { SystemConfigProvider } from './contexts/SystemConfigContext';
+import { SystemAccessGuard, GlobalAnnouncementBanner } from './components/shared/SystemGuards';
 import ProtectedRoute from './routes/ProtectedRoute';
 import AdminRoute from './routes/AdminRoute';
 import Sidebar from './components/layout/Sidebar';
@@ -84,6 +86,7 @@ const MainLayout: React.FC = () => {
         `}</style>
         <div className="w-full px-4 md:px-6 lg:px-0 lg:w-[1005px] flex flex-col box-border">
           <UtilityHeader />
+          <GlobalAnnouncementBanner />
           <Suspense fallback={<AppLoadingPage />}>
             <Outlet />
           </Suspense>
@@ -138,6 +141,7 @@ const AppRoutes: React.FC = () => {
   return (
     <Suspense fallback={<AppLoadingPage />}>
       <ErrorBoundary>
+        <SystemAccessGuard>
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
@@ -146,9 +150,9 @@ const AppRoutes: React.FC = () => {
           <Route path="/printers/login" element={<PrinterLogin />} />
           <Route path="/printers/dashboard" element={<PrinterDashboard />} />
           <Route
-            path="/portal-ultra-secreto-thoth-crm"
+            path="/portal-ultra-secreto-thoth-crm/*"
             element={
-              <AdminRoute>
+              <AdminRoute allowedRoles={['admin', 'moderator']}>
                 <AdminPortal />
               </AdminRoute>
             }
@@ -183,6 +187,7 @@ const AppRoutes: React.FC = () => {
           </Route>
           <Route path="*" element={<Navigate to="/home" replace />} />
         </Routes>
+        </SystemAccessGuard>
       </ErrorBoundary>
     </Suspense>
   );
@@ -219,16 +224,18 @@ const OfflineNotification: React.FC = () => {
 const App: React.FC = () => {
   return (
     <AuthProvider>
-      <ThemeProvider>
-        <Router>
-          <ShareToChatProvider>
-            <OfflineNotification />
-            <InstallPWA />
-            <Toaster richColors position="top-center" />
-            <AppRoutes />
-          </ShareToChatProvider>
-        </Router>
-      </ThemeProvider>
+      <SystemConfigProvider>
+        <ThemeProvider>
+          <Router>
+            <ShareToChatProvider>
+              <OfflineNotification />
+              <InstallPWA />
+              <Toaster richColors position="top-center" />
+              <AppRoutes />
+            </ShareToChatProvider>
+          </Router>
+        </ThemeProvider>
+      </SystemConfigProvider>
     </AuthProvider>
   );
 };

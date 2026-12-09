@@ -130,7 +130,7 @@ const ScrollBoundKineticCard: React.FC<
       ref={outerRef}
       layout={layoutAnimate ? 'position' : undefined}
       style={scrollStyle}
-      className={`relative will-change-transform ${elevated ? 'z-50' : 'z-auto'} ${className}`}
+      className={`relative will-change-transform ${elevated ? 'z-50' : 'z-auto hover:z-40'} ${className}`}
     >
       <motion.div
         ref={innerRef}

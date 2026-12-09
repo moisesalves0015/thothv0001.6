@@ -5,7 +5,7 @@ import {
     GraduationCap,
     Quote,
     Building2,
-    CheckCircle2,
+    BadgeCheck,
     Printer,
     ExternalLink,
     Zap
@@ -57,16 +57,25 @@ const ProfileSidebar: React.FC<ProfileSidebarProps> = ({
                             alt="Profile"
                         />
                     </div>
-                    {/* Verificado Icon */}
-                    <div className="absolute bottom-1 right-1 bg-white dark:bg-slate-800 rounded-full p-1 shadow-md">
-                        <CheckCircle2 size={16} className="text-[#006c55] dark:text-emerald-400 fill-emerald-50 dark:fill-emerald-900/20" />
-                    </div>
+                    {/* Verificado Icon (somente quando verificado pelo Admin) */}
+                    {profileData.verified && (
+                        <div className="absolute bottom-1 right-1 bg-white dark:bg-slate-800 rounded-full p-1 shadow-md" title="Perfil Verificado">
+                            <BadgeCheck size={16} className="text-[#006c55] dark:text-emerald-400" />
+                        </div>
+                    )}
                 </div>
 
-                {/* Name & Bio */}
+                {/* Name & Verified Badge */}
                 <div className="w-full mb-1">
-                    <h2 className="text-xl font-black text-slate-800 dark:text-slate-100 tracking-tight leading-tight mb-3 truncate px-2">
-                        {userDisplayName}
+                    <h2 className="text-xl font-black text-slate-800 dark:text-slate-100 tracking-tight leading-tight mb-3 px-2 flex items-center justify-center gap-1.5">
+                        <span className="truncate">{userDisplayName}</span>
+                        {profileData.verified && (
+                            <BadgeCheck
+                                size={19}
+                                className="text-[#006c55] dark:text-emerald-400 shrink-0"
+                                aria-label="Conta verificada"
+                            />
+                        )}
                     </h2>
                 </div>
 

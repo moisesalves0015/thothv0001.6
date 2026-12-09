@@ -52,11 +52,28 @@ export function isUserAdmin(profile?: { role?: unknown } | null): boolean {
 }
 
 /**
+ * Verificação de papel Moderador (acesso restrito a moderação e conteúdo no CRM).
+ */
+export function isUserModerator(profile?: { role?: unknown } | null): boolean {
+  if (!profile || typeof profile.role !== 'string') return false;
+  const r = profile.role.trim().toLowerCase();
+  return r === 'moderador' || r === 'moderator';
+}
+
+/**
+ * Verifica se o usuário tem acesso ao Thoth Console (Admin ou Moderador).
+ */
+export function hasCrmAccess(profile?: { role?: unknown } | null): boolean {
+  return isUserAdmin(profile) || isUserModerator(profile);
+}
+
+/**
  * Normaliza papel do usuário para filtros e métricas (case-insensitive).
  */
-export function normalizeUserRole(role?: unknown): 'Admin' | 'Professor' | 'Estudante' {
+export function normalizeUserRole(role?: unknown): 'Admin' | 'Moderador' | 'Professor' | 'Estudante' {
   const value = typeof role === 'string' ? role.trim().toLowerCase() : '';
   if (value === 'admin' || value === 'administrator') return 'Admin';
+  if (value === 'moderador' || value === 'moderator') return 'Moderador';
   if (value === 'professor' || value === 'docente') return 'Professor';
   return 'Estudante';
 }
@@ -262,4 +279,70 @@ export function downloadCsv(
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+export interface UserDeletionImpact {
+  printerStations: number;
+  linkedStationNames?: string[];
+  printRequests: number;
+  posts: number;
+  disciplines: number;
+  events: number;
+  researches: number;
+  badges: number;
+  isAdminAccount: boolean;
+}
+
+export type DeletionRiskLevel = 'low' | 'medium' | 'critical';
+
+/**
+ * Avalia o nível de risco da exclusão de uma conta com base em seus vínculos na plataforma.
+ */
+export function evaluateDeletionRisk(impact: UserDeletionImpact): {
+  level: DeletionRiskLevel;
+  totalLinked: number;
+  blockers: string[];
+} {
+  const totalLinked =
+    impact.printerStations +
+    impact.printRequests +
+    impact.posts +
+    impact.disciplines +
+    impact.events +
+    impact.researches +
+    impact.badges;
+
+  const blockers: string[] = [];
+  if (impact.isAdminAccount) blockers.push('Conta com privilégio de Administrador Global');
+  if (impact.printerStations > 0)
+    blockers.push(`Proprietário de ${impact.printerStations} gráfica(s) parceira(s)`);
+  if (impact.disciplines > 0)
+    blockers.push(`Responsável por ${impact.disciplines} disciplina(s) ativa(s)`);
+
+  if (blockers.length > 0) {
+    return { level: 'critical', totalLinked, blockers };
+  }
+  if (totalLinked > 0) {
+    return { level: 'medium', totalLinked, blockers };
+  }
+  return { level: 'low', totalLinked: 0, blockers };
+}
+
+/**
+ * Gera a frase exata de confirmação exigida para exclusão irreversível de conta.
+ */
+export function buildDeleteConfirmationPhrase(user: {
+  email?: string;
+  username?: string;
+  id: string;
+}): string {
+  const identifier = (user.email || user.username || user.id).trim();
+  return `EXCLUIR ${identifier}`;
+}
+
+/**
+ * Valida se a frase digitada pelo admin corresponde exatamente à frase exigida.
+ */
+export function isDeletePhraseValid(typed: string, expected: string): boolean {
+  return typed.trim() === expected.trim() && expected.trim().length > 0;
 }

@@ -12,12 +12,25 @@ import {
     X,
     Save,
     Check,
-    Download
+    Download,
+    BadgeCheck,
+    UserX,
+    UserCheck,
+    Loader2
 } from 'lucide-react';
-import { collection, query, onSnapshot, doc, deleteDoc, orderBy, limit } from 'firebase/firestore';
+import { collection, query, onSnapshot, doc, deleteDoc, updateDoc, orderBy, limit } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { UserService } from '../../modules/user/user.service';
-import { filterAdminUsers, normalizeUserRole, downloadCsv } from '../../modules/admin/admin.utils';
+import { AdminService } from '../../modules/admin/admin.service';
+import {
+    filterAdminUsers,
+    normalizeUserRole,
+    downloadCsv,
+    evaluateDeletionRisk,
+    buildDeleteConfirmationPhrase,
+    isDeletePhraseValid,
+    UserDeletionImpact
+} from '../../modules/admin/admin.utils';
 import { toast } from 'sonner';
 
 interface User {
@@ -46,9 +59,14 @@ const UsersAdmin: React.FC = () => {
     const [editForm, setEditForm] = useState<Partial<User>>({});
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
-    // Delete Modal
+    // Delete Modal (High-Security Impact + Phrase Confirmation)
     const [userToDelete, setUserToDelete] = useState<User | null>(null);
     const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+    const [deletionImpact, setDeletionImpact] = useState<UserDeletionImpact | null>(null);
+    const [analyzingImpact, setAnalyzingImpact] = useState(false);
+    const [deletePhraseInput, setDeletePhraseInput] = useState('');
+    const [acknowledgeCritical, setAcknowledgeCritical] = useState(false);
+    const [deletingUser, setDeletingUser] = useState(false);
 
     useEffect(() => {
         // Subscribe to users
@@ -95,16 +113,78 @@ const UsersAdmin: React.FC = () => {
         }
     };
 
+    const handleToggleUserFlag = async (target: User, field: 'verified' | 'suspended') => {
+        const nextVal = !Boolean(target[field]);
+        try {
+            await updateDoc(doc(db, 'users', target.id), { [field]: nextVal });
+            await AdminService.logAction({
+                action: field === 'verified' ? (nextVal ? 'VERIFY_USER' : 'UNVERIFY_USER') : (nextVal ? 'SUSPEND_USER' : 'REACTIVATE_USER'),
+                targetCollection: 'users',
+                targetId: target.id,
+                summary: `${field}=${nextVal} para ${target.email || target.id}`,
+            });
+            toast.success(
+                field === 'verified'
+                    ? (nextVal ? 'Selo de verificação concedido!' : 'Selo de verificação removido.')
+                    : (nextVal ? 'Conta suspensa.' : 'Conta reativada.')
+            );
+        } catch (error) {
+            console.error(error);
+            toast.error('Erro ao atualizar status da conta.');
+        }
+    };
+
+    const openDeleteModal = async (target: User) => {
+        setUserToDelete(target);
+        setDeletionImpact(null);
+        setDeletePhraseInput('');
+        setAcknowledgeCritical(false);
+        setIsDeleteModalOpen(true);
+        setAnalyzingImpact(true);
+        try {
+            const impact = await AdminService.analyzeUserDeletionImpact(target);
+            setDeletionImpact(impact);
+        } catch (error) {
+            console.error('Erro ao analisar impacto da exclusão:', error);
+        } finally {
+            setAnalyzingImpact(false);
+        }
+    };
+
     const handleDeleteUser = async () => {
         if (!userToDelete) return;
+        const expectedPhrase = buildDeleteConfirmationPhrase(userToDelete);
+        if (!isDeletePhraseValid(deletePhraseInput, expectedPhrase)) {
+            toast.error('Digite a frase de confirmação exatamente como solicitado.');
+            return;
+        }
+        const risk = deletionImpact ? evaluateDeletionRisk(deletionImpact) : null;
+        if (deletionImpact && deletionImpact.printerStations > 0) {
+            toast.error('Exclusão bloqueada: transfira ou remova a gráfica parceira vinculada antes de excluir esta conta.');
+            return;
+        }
+        if (risk?.level === 'critical' && !acknowledgeCritical) {
+            toast.error('Confirme que está ciente dos vínculos críticos antes de excluir.');
+            return;
+        }
+
+        setDeletingUser(true);
         try {
             await deleteDoc(doc(db, 'users', userToDelete.id));
-            toast.success("Usuário removido da base de dados.");
+            await AdminService.logAction({
+                action: 'DELETE_USER_ACCOUNT',
+                targetCollection: 'users',
+                targetId: userToDelete.id,
+                summary: `Conta ${userToDelete.email || userToDelete.id} excluída (Risco: ${risk?.level || 'desconhecido'}, Vínculos: ${risk?.totalLinked || 0})`,
+            });
+            toast.success("Usuário removido da base de dados com registro em auditoria.");
             setIsDeleteModalOpen(false);
             setUserToDelete(null);
         } catch (error) {
             console.error(error);
             toast.error("Erro ao deletar usuário.");
+        } finally {
+            setDeletingUser(false);
         }
     };
 
@@ -193,6 +273,7 @@ const UsersAdmin: React.FC = () => {
                     >
                         <option value="all">Todas as Funções</option>
                         <option value="Admin">Admin</option>
+                        <option value="Moderador">Moderador</option>
                         <option value="Professor">Professor</option>
                         <option value="Estudante">Estudante</option>
                     </select>
@@ -209,20 +290,20 @@ const UsersAdmin: React.FC = () => {
 
             {/* Diagnostic Panel */}
             {diagnosticMode && (
-                <div className="bg-purple-50 dark:bg-purple-500/10 border border-purple-100 dark:border-purple-500/30 rounded-[32px] p-6 animate-in fade-in slide-in-from-top-4 duration-500">
-                    <div className="flex items-center gap-3 mb-6">
-                        <div className="p-3 bg-purple-500/10 rounded-2xl text-purple-600 dark:text-purple-400">
-                            <Activity size={24} />
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                            <Activity size={15} className="text-[#006c55] dark:text-emerald-400" />
+                            <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-900 dark:text-white">
+                                Snapshot JSON (Amostra de Usuários)
+                            </h3>
                         </div>
-                        <div>
-                            <h3 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight">Diagnóstico de Usuários</h3>
-                            <p className="text-[10px] text-purple-500 font-bold uppercase tracking-widest mt-1">Snapshot JSON (Amostragem)</p>
-                        </div>
+                        <span className="text-[10.5px] font-mono text-slate-400">{users.length} registros</span>
                     </div>
-                    <div className="overflow-x-auto bg-white dark:bg-black/40 rounded-[24px] border border-slate-100 dark:border-purple-500/20 shadow-sm p-4">
-                        <code className="text-[11px] text-purple-600 dark:text-purple-200 block whitespace-pre overflow-auto max-h-64 font-mono font-bold">
+                    <div className="overflow-x-auto bg-slate-50 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800 p-3">
+                        <code className="text-[11px] text-slate-700 dark:text-slate-300 block whitespace-pre overflow-auto max-h-60 font-mono">
                             {JSON.stringify(users.slice(0, 3), null, 2)}
-                            {users.length > 3 && `\n\n... +${users.length - 3} itens indexados ...`}
+                            {users.length > 3 && `\n\n... +${users.length - 3} registros indexados ...`}
                         </code>
                     </div>
                 </div>
@@ -234,62 +315,85 @@ const UsersAdmin: React.FC = () => {
                 <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left">
                         <thead>
-                            <tr className="border-b border-slate-50 dark:border-white/5 bg-slate-50/50 dark:bg-white/[0.02]">
-                                <th className="px-8 py-5 text-[10px] font-black uppercase text-slate-400 tracking-[0.2em]">Usuário</th>
-                                <th className="px-8 py-5 text-[10px] font-black uppercase text-slate-400 tracking-[0.2em]">Função</th>
-                                <th className="px-8 py-5 text-[10px] font-black uppercase text-slate-400 tracking-[0.2em]">Data Cadastro</th>
-                                <th className="px-8 py-5 text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] text-right">Ações</th>
+                            <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60">
+                                <th className="px-4 py-3 text-[10px] font-bold uppercase text-slate-500 tracking-[0.14em]">Usuário</th>
+                                <th className="px-4 py-3 text-[10px] font-bold uppercase text-slate-500 tracking-[0.14em]">Função & Status</th>
+                                <th className="px-4 py-3 text-[10px] font-bold uppercase text-slate-500 tracking-[0.14em]">Cadastro</th>
+                                <th className="px-4 py-3 text-[10px] font-bold uppercase text-slate-500 tracking-[0.14em] text-right">Ações</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-50 dark:divide-white/5">
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                             {filteredUsers.map(user => (
-                                <tr key={user.id} className="hover:bg-slate-50/50 dark:hover:bg-white/[0.02] transition-colors group">
-                                    <td className="px-8 py-6">
-                                        <div className="flex items-center gap-4">
-                                            <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-900 flex-shrink-0 relative overflow-hidden border border-slate-100 dark:border-white/5 shadow-sm">
+                                <tr key={user.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+                                    <td className="px-4 py-3">
+                                        <div className="flex items-center gap-3">
+                                            <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex-shrink-0 overflow-hidden border border-slate-200 dark:border-slate-700">
                                                 {user.photoURL ? (
                                                     <img src={user.photoURL} alt="" className="w-full h-full object-cover" />
                                                 ) : (
-                                                    <div className="w-full h-full flex items-center justify-center font-black text-[#006c55] uppercase text-sm">
+                                                    <div className="w-full h-full flex items-center justify-center font-bold text-[#006c55] dark:text-emerald-400 uppercase text-xs">
                                                         {(user.fullName || user.name || '?').charAt(0)}
                                                     </div>
                                                 )}
                                             </div>
                                             <div className="flex flex-col min-w-0">
-                                                <span className="text-sm font-black text-slate-900 dark:text-white truncate uppercase tracking-tight">{user.fullName || user.name || 'Sem Nome'}</span>
-                                                <span className="text-[10px] text-slate-400 truncate font-bold uppercase tracking-widest">{user.email}</span>
-                                                {diagnosticMode && <span className="text-[9px] text-purple-500 font-mono mt-0.5">{user.id}</span>}
+                                                <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">{user.fullName || user.name || 'Sem Nome'}</span>
+                                                <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user.email}</span>
+                                                {diagnosticMode && <span className="text-[10px] text-slate-400 font-mono">{user.id}</span>}
                                             </div>
                                         </div>
                                     </td>
-                                    <td className="px-8 py-6">
-                                        <span className={`px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest inline-flex items-center gap-1.5 ${user.role === 'Admin' ? 'bg-red-50 text-red-600' :
-                                                user.role === 'Professor' ? 'bg-blue-50 text-blue-600' :
-                                                    'bg-emerald-50 text-emerald-600'
-                                            }`}>
-                                            {user.role || 'Estudante'}
-                                        </span>
+                                    <td className="px-4 py-3">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className="px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
+                                                {normalizeUserRole(user.role)}
+                                            </span>
+                                            {user.verified && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#006c55]/10 text-[#006c55] dark:text-emerald-400 text-[10px] font-semibold">
+                                                    <BadgeCheck size={11} /> Verificado
+                                                </span>
+                                            )}
+                                            {user.suspended && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px] font-semibold">
+                                                    <UserX size={11} /> Suspenso
+                                                </span>
+                                            )}
+                                        </div>
                                     </td>
-                                    <td className="px-8 py-6">
-                                        <span className="text-xs text-slate-400 font-bold uppercase tracking-tighter">
+                                    <td className="px-4 py-3">
+                                        <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                                             {user.createdAt?.toDate ? user.createdAt.toDate().toLocaleDateString('pt-BR') : 'N/A'}
                                         </span>
                                     </td>
-                                    <td className="px-8 py-6">
-                                        <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <td className="px-4 py-3">
+                                        <div className="flex items-center justify-end gap-1.5">
                                             <button
-                                                onClick={() => handleEditUser(user)}
-                                                className="w-10 h-10 bg-slate-50 hover:bg-[#006c55]/10 text-slate-400 hover:text-[#006c55] rounded-xl transition-all border border-slate-100"
-                                                title="Editar"
+                                                onClick={() => handleToggleUserFlag(user, 'verified')}
+                                                className={`w-8 h-8 rounded-lg border inline-flex items-center justify-center transition-colors ${user.verified ? 'bg-[#006c55] text-white border-[#006c55]' : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:border-[#006c55] hover:text-[#006c55]'}`}
+                                                title={user.verified ? 'Remover verificação' : 'Verificar conta'}
                                             >
-                                                <Edit2 size={16} />
+                                                <BadgeCheck size={14} />
                                             </button>
                                             <button
-                                                onClick={() => { setUserToDelete(user); setIsDeleteModalOpen(true); }}
-                                                className="w-10 h-10 bg-red-50 hover:bg-red-500 text-red-500 hover:text-white rounded-xl transition-all border border-red-100"
+                                                onClick={() => handleToggleUserFlag(user, 'suspended')}
+                                                className={`w-8 h-8 rounded-lg border inline-flex items-center justify-center transition-colors ${user.suspended ? 'bg-amber-500 text-white border-amber-500' : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:border-amber-500 hover:text-amber-600'}`}
+                                                title={user.suspended ? 'Reativar conta' : 'Suspender conta'}
+                                            >
+                                                {user.suspended ? <UserCheck size={14} /> : <UserX size={14} />}
+                                            </button>
+                                            <button
+                                                onClick={() => handleEditUser(user)}
+                                                className="w-8 h-8 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#006c55] hover:text-[#006c55] rounded-lg inline-flex items-center justify-center transition-colors"
+                                                title="Editar"
+                                            >
+                                                <Edit2 size={14} />
+                                            </button>
+                                            <button
+                                                onClick={() => openDeleteModal(user)}
+                                                className="w-8 h-8 border border-slate-200 dark:border-slate-700 text-slate-500 hover:border-rose-400 hover:text-rose-600 rounded-lg inline-flex items-center justify-center transition-colors"
                                                 title="Deletar"
                                             >
-                                                <Trash2 size={16} />
+                                                <Trash2 size={14} />
                                             </button>
                                         </div>
                                     </td>
@@ -300,48 +404,58 @@ const UsersAdmin: React.FC = () => {
                 </div>
 
                 {/* Mobile View */}
-                <div className="md:hidden divide-y divide-slate-50 dark:divide-white/5">
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
                     {filteredUsers.map(user => (
-                        <div key={user.id} className="p-6 space-y-4 hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-all">
-                            <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-4">
-                                    <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-900 flex-shrink-0 border border-slate-100 dark:border-white/5 relative overflow-hidden">
+                        <div key={user.id} className="p-4 space-y-3">
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex-shrink-0 border border-slate-200 dark:border-slate-700 overflow-hidden">
                                         {user.photoURL ? (
                                             <img src={user.photoURL} alt="" className="w-full h-full object-cover" />
                                         ) : (
-                                            <div className="w-full h-full flex items-center justify-center font-black text-[#006c55] text-sm">
+                                            <div className="w-full h-full flex items-center justify-center font-bold text-[#006c55] text-xs">
                                                 {(user.fullName || user.name || '?').charAt(0)}
                                             </div>
                                         )}
                                     </div>
-                                    <div>
-                                        <h4 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight leading-none mb-1">{user.fullName || user.name || 'Sem Nome'}</h4>
-                                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest truncate max-w-[150px]">{user.email}</p>
+                                    <div className="min-w-0">
+                                        <h4 className="text-xs font-semibold text-slate-900 dark:text-white truncate">{user.fullName || user.name || 'Sem Nome'}</h4>
+                                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user.email}</p>
                                     </div>
                                 </div>
-                                <span className={`px-2.5 py-1 rounded-lg text-[8px] font-black uppercase tracking-widest ${user.role === 'Admin' ? 'bg-red-50 text-red-600' :
-                                        user.role === 'Professor' ? 'bg-blue-50 text-blue-600' :
-                                            'bg-emerald-50 text-emerald-600'
-                                    }`}>
-                                    {user.role || 'Estudante'}
+                                <span className="px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[10px] font-semibold text-slate-700 dark:text-slate-200 shrink-0">
+                                    {normalizeUserRole(user.role)}
                                 </span>
                             </div>
-                            <div className="flex items-center justify-between pt-2">
-                                <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
+
+                            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                                <span className="text-[10.5px] text-slate-400 tabular-nums">
                                     Desde: {user.createdAt?.toDate ? user.createdAt.toDate().toLocaleDateString('pt-BR') : 'N/A'}
                                 </span>
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-1.5">
                                     <button
-                                        onClick={() => handleEditUser(user)}
-                                        className="p-2 bg-slate-50 rounded-lg text-slate-400 border border-slate-100"
+                                        onClick={() => handleToggleUserFlag(user, 'verified')}
+                                        className={`w-8 h-8 rounded-lg border inline-flex items-center justify-center ${user.verified ? 'bg-[#006c55] text-white border-[#006c55]' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}
                                     >
-                                        <Edit2 size={16} />
+                                        <BadgeCheck size={14} />
                                     </button>
                                     <button
-                                        onClick={() => { setUserToDelete(user); setIsDeleteModalOpen(true); }}
-                                        className="p-2 bg-red-50 rounded-lg text-red-500 border border-red-100"
+                                        onClick={() => handleToggleUserFlag(user, 'suspended')}
+                                        className={`w-8 h-8 rounded-lg border inline-flex items-center justify-center ${user.suspended ? 'bg-amber-500 text-white border-amber-500' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}
                                     >
-                                        <Trash2 size={16} />
+                                        {user.suspended ? <UserCheck size={14} /> : <UserX size={14} />}
+                                    </button>
+                                    <button
+                                        onClick={() => handleEditUser(user)}
+                                        className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 inline-flex items-center justify-center"
+                                    >
+                                        <Edit2 size={14} />
+                                    </button>
+                                    <button
+                                        onClick={() => openDeleteModal(user)}
+                                        className="w-8 h-8 rounded-lg border border-rose-200 dark:border-rose-500/30 text-rose-600 inline-flex items-center justify-center"
+                                    >
+                                        <Trash2 size={14} />
                                     </button>
                                 </div>
                             </div>
@@ -352,87 +466,255 @@ const UsersAdmin: React.FC = () => {
 
             {/* Edit Modal */}
             {isEditModalOpen && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 backdrop-blur-xl p-4 animate-in fade-in duration-300">
-                    <div className="w-full max-w-lg bg-white dark:bg-[#0a0a0a] border border-slate-100 dark:border-white/10 rounded-[40px] p-10 shadow-2xl relative animate-in zoom-in-95 duration-500">
-                        <button onClick={() => setIsEditModalOpen(false)} className="absolute top-8 right-8 p-3 bg-slate-50 dark:bg-white/5 rounded-2xl text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all">
-                            <X size={20} />
-                        </button>
-                        <div className="mb-10">
-                            <p className="text-[10px] font-black text-[#006c55] uppercase tracking-[0.3em] mb-1">Membro do Ecossistema</p>
-                            <h3 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight">Editar Perfil</h3>
+                <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4" onClick={() => setIsEditModalOpen(false)}>
+                    <div onClick={e => e.stopPropagation()} className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl overflow-hidden">
+                        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                            <div>
+                                <span className="text-[10px] font-bold text-[#006c55] dark:text-emerald-400 uppercase tracking-[0.16em]">Gestão de Conta</span>
+                                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Editar Perfil do Usuário</h3>
+                            </div>
+                            <button onClick={() => setIsEditModalOpen(false)} className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500">
+                                <X size={16} />
+                            </button>
                         </div>
 
-                        <form onSubmit={handleSaveEdit} className="space-y-6">
-                            <div className="space-y-1.5">
-                                <label className="text-[10px] font-black uppercase text-slate-400 ml-1 tracking-widest">Nome Completo</label>
+                        <form onSubmit={handleSaveEdit} className="p-5 space-y-3.5">
+                            <div>
+                                <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">Nome Completo</label>
                                 <input
                                     type="text"
                                     value={editForm.fullName || ''}
                                     onChange={e => setEditForm({ ...editForm, fullName: e.target.value })}
-                                    className="w-full h-12 px-5 bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/10 rounded-2xl text-slate-900 dark:text-white focus:border-[#006c55] focus:outline-none focus:ring-4 focus:ring-[#006c55]/5 transition-all font-bold text-sm"
+                                    className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-xs text-slate-900 dark:text-white focus:border-[#006c55] outline-none"
                                 />
                             </div>
-                            <div className="space-y-1.5">
-                                <label className="text-[10px] font-black uppercase text-slate-400 ml-1 tracking-widest">Função na Thoth</label>
+                            <div>
+                                <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">Função na Plataforma</label>
                                 <select
                                     value={editForm.role || ''}
                                     onChange={e => setEditForm({ ...editForm, role: e.target.value })}
-                                    className="w-full h-12 px-5 bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/10 rounded-2xl text-slate-900 dark:text-white focus:border-[#006c55] focus:outline-none focus:ring-4 focus:ring-[#006c55]/5 transition-all font-black text-[10px] uppercase tracking-widest"
+                                    className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-semibold text-slate-900 dark:text-white focus:border-[#006c55] outline-none"
                                 >
                                     <option value="Estudante">Estudante</option>
                                     <option value="Professor">Professor</option>
+                                    <option value="Moderador">Moderador</option>
                                     <option value="Admin">Admin</option>
                                 </select>
                             </div>
-                            <div className="space-y-1.5">
-                                <label className="text-[10px] font-black uppercase text-slate-400 ml-1 tracking-widest">Instituição de Ensino</label>
+                            <div>
+                                <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">Instituição de Ensino</label>
                                 <input
                                     type="text"
                                     value={editForm.university || ''}
                                     onChange={e => setEditForm({ ...editForm, university: e.target.value })}
-                                    className="w-full h-12 px-5 bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/10 rounded-2xl text-slate-900 dark:text-white focus:border-[#006c55] focus:outline-none focus:ring-4 focus:ring-[#006c55]/5 transition-all font-bold text-sm"
+                                    className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-xs text-slate-900 dark:text-white focus:border-[#006c55] outline-none"
                                 />
                             </div>
 
-                            <button type="submit" className="w-full h-16 mt-6 bg-[#006c55] hover:bg-[#005c49] rounded-2xl font-black text-xs uppercase tracking-[0.2em] text-white transition-all shadow-xl shadow-[#006c55]/20 flex items-center justify-center gap-3">
-                                <Check size={20} /> Atualizar Registro
-                            </button>
+                            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                                <button type="button" onClick={() => setIsEditModalOpen(false)} className="h-9 px-4 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                                    Cancelar
+                                </button>
+                                <button type="submit" className="h-9 px-4 bg-[#006c55] hover:bg-[#005845] rounded-lg text-xs font-semibold text-white inline-flex items-center gap-1.5">
+                                    <Check size={14} /> Salvar
+                                </button>
+                            </div>
                         </form>
                     </div>
                 </div>
             )}
 
-            {/* Delete Modal */}
-            {isDeleteModalOpen && userToDelete && (
-                <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/40 backdrop-blur-md p-4 animate-in fade-in duration-300">
-                    <div className="w-full max-w-md bg-white dark:bg-[#0a0a0a] border border-slate-100 dark:border-white/10 rounded-[40px] p-10 shadow-2xl relative animate-in zoom-in-95 duration-500">
-                        <div className="flex flex-col items-center text-center">
-                            <div className="w-20 h-20 bg-red-50 rounded-[28px] flex items-center justify-center text-red-500 mb-6 border border-red-100">
-                                <AlertTriangle size={40} />
-                            </div>
-                            <h3 className="text-2xl font-black tracking-tighter mb-2 text-slate-900 dark:text-white uppercase">Remover Usuário?</h3>
-                            <p className="text-[11px] text-slate-400 font-bold uppercase tracking-widest leading-relaxed">
-                                Você está prestes a remover <span className="text-slate-900 dark:text-white">{userToDelete.fullName || userToDelete.name}</span> permanentemente.
-                            </p>
+            {/* High-Security Delete Modal (Impact Analysis + Exact Phrase Confirmation) */}
+            {isDeleteModalOpen && userToDelete && (() => {
+                const expectedPhrase = buildDeleteConfirmationPhrase(userToDelete);
+                const risk = deletionImpact ? evaluateDeletionRisk(deletionImpact) : null;
+                const blockedByStation = Boolean(deletionImpact && deletionImpact.printerStations > 0);
+                const phraseOk = isDeletePhraseValid(deletePhraseInput, expectedPhrase);
+                const canConfirm =
+                    !analyzingImpact &&
+                    !deletingUser &&
+                    !blockedByStation &&
+                    phraseOk &&
+                    (risk?.level !== 'critical' || acknowledgeCritical);
 
-                            <div className="grid grid-cols-2 gap-4 w-full mt-10">
+                return (
+                    <div
+                        className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4 overflow-y-auto"
+                        onClick={() => setIsDeleteModalOpen(false)}
+                    >
+                        <div
+                            onClick={e => e.stopPropagation()}
+                            className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl overflow-hidden my-auto"
+                        >
+                            {/* Header */}
+                            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                                <div className="flex items-center gap-2.5">
+                                    <div className="w-8 h-8 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                                        <AlertTriangle size={17} />
+                                    </div>
+                                    <div>
+                                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-rose-600 dark:text-rose-400">
+                                            Exclusão de Alta Segurança
+                                        </span>
+                                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                            Remover {userToDelete.fullName || userToDelete.name || 'Usuário'}
+                                        </h3>
+                                    </div>
+                                </div>
                                 <button
+                                    type="button"
                                     onClick={() => setIsDeleteModalOpen(false)}
-                                    className="h-14 bg-slate-50 hover:bg-slate-100 text-slate-400 rounded-2xl font-black text-[10px] uppercase tracking-widest transition-all border border-slate-100"
+                                    className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500"
                                 >
-                                    Voltar
+                                    <X size={16} />
                                 </button>
-                                <button
-                                    onClick={handleDeleteUser}
-                                    className="h-14 bg-red-500 hover:bg-red-600 text-white rounded-2xl font-black text-[10px] uppercase tracking-widest transition-all shadow-xl shadow-red-500/20"
-                                >
-                                    Confirmar
-                                </button>
+                            </div>
+
+                            <div className="p-5 space-y-4">
+                                {/* Impact Analysis */}
+                                <div className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3.5 space-y-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                                            Análise de Vínculos na Plataforma
+                                        </span>
+                                        {analyzingImpact ? (
+                                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                                                <Loader2 size={12} className="animate-spin text-[#006c55]" />
+                                                Verificando...
+                                            </span>
+                                        ) : risk && (
+                                            <span
+                                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                                                    risk.level === 'critical'
+                                                        ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                                        : risk.level === 'medium'
+                                                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                                            : 'bg-emerald-500/15 text-[#006c55] dark:text-emerald-400'
+                                                }`}
+                                            >
+                                                {risk.level === 'critical'
+                                                    ? 'Risco Crítico'
+                                                    : risk.level === 'medium'
+                                                        ? 'Risco Moderado'
+                                                        : 'Conta Limpa'}
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    {!analyzingImpact && deletionImpact && (
+                                        <>
+                                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                                                {[
+                                                    { label: 'Gráficas', value: deletionImpact.printerStations, critical: deletionImpact.printerStations > 0 },
+                                                    { label: 'Disciplinas', value: deletionImpact.disciplines, critical: deletionImpact.disciplines > 0 },
+                                                    { label: 'Posts', value: deletionImpact.posts, critical: false },
+                                                    { label: 'Eventos', value: deletionImpact.events, critical: false },
+                                                    { label: 'Pesquisas', value: deletionImpact.researches, critical: false },
+                                                    { label: 'Emblemas', value: deletionImpact.badges, critical: false },
+                                                    { label: 'Pedidos', value: deletionImpact.printRequests, critical: false },
+                                                    { label: 'Total', value: risk?.totalLinked || 0, critical: false },
+                                                ].map((item) => (
+                                                    <div
+                                                        key={item.label}
+                                                        className={`rounded-lg p-2 border ${
+                                                            item.critical
+                                                                ? 'bg-rose-500/10 border-rose-300 dark:border-rose-500/40'
+                                                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                                                        }`}
+                                                    >
+                                                        <div className={`text-sm font-bold tabular-nums ${item.critical ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
+                                                            {item.value}
+                                                        </div>
+                                                        <div className="text-[9.5px] font-semibold uppercase text-slate-500">
+                                                            {item.label}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+
+                                            {blockedByStation && (
+                                                <div className="rounded-lg bg-rose-600/15 border border-rose-500/40 p-3 space-y-1">
+                                                    <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                                                        Exclusão Bloqueada — Gráfica Parceira Vinculada:
+                                                    </p>
+                                                    <p className="text-[11px] text-rose-600 dark:text-rose-300">
+                                                        {(deletionImpact?.linkedStationNames || []).join(', ')}. Transfira o e-mail responsável ou remova a estação em <strong>Gráficas & Ganhos</strong> antes de excluir este perfil.
+                                                    </p>
+                                                </div>
+                                            )}
+
+                                            {!blockedByStation && risk && risk.blockers.length > 0 && (
+                                                <div className="rounded-lg bg-rose-500/10 border border-rose-500/25 p-3 space-y-1">
+                                                    <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                                                        Atenção — Vínculos Críticos Detectados:
+                                                    </p>
+                                                    <ul className="list-disc pl-4 text-[11px] text-rose-600 dark:text-rose-300 space-y-0.5">
+                                                        {risk.blockers.map((b, i) => (
+                                                            <li key={i}>{b}</li>
+                                                        ))}
+                                                    </ul>
+                                                </div>
+                                            )}
+                                        </>
+                                    )}
+                                </div>
+
+                                {/* Critical Risk Acknowledgment */}
+                                {risk?.level === 'critical' && (
+                                    <label className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={acknowledgeCritical}
+                                            onChange={(e) => setAcknowledgeCritical(e.target.checked)}
+                                            className="mt-0.5 rounded border-amber-400 text-rose-600"
+                                        />
+                                        <span className="text-[11.5px] font-medium text-amber-900 dark:text-amber-200">
+                                            Estou ciente dos vínculos críticos acima (como gráfica parceira, disciplinas ou conta Admin) e assumo a exclusão permanente.
+                                        </span>
+                                    </label>
+                                )}
+
+                                {/* Exact Phrase Confirmation */}
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-medium text-slate-600 dark:text-slate-300 block">
+                                        Para confirmar, digite exatamente a frase abaixo:
+                                    </label>
+                                    <div className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-xs font-bold text-slate-900 dark:text-white select-all">
+                                        {expectedPhrase}
+                                    </div>
+                                    <input
+                                        type="text"
+                                        value={deletePhraseInput}
+                                        onChange={(e) => setDeletePhraseInput(e.target.value)}
+                                        placeholder="Digite a frase exata aqui..."
+                                        autoComplete="off"
+                                        className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-900 dark:text-white outline-none focus:border-rose-500"
+                                    />
+                                </div>
+
+                                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsDeleteModalOpen(false)}
+                                        className="h-9 px-4 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                                    >
+                                        Cancelar
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={!canConfirm}
+                                        onClick={handleDeleteUser}
+                                        className="h-9 px-4 bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                                    >
+                                        {deletingUser && <Loader2 size={13} className="animate-spin" />}
+                                        <span>Confirmar Exclusão Permanente</span>
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
-            )}
+                );
+            })()}
         </div>
     );
 };

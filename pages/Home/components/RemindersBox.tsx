@@ -480,7 +480,7 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
       {/* Lista de Lembretes */}
       <div
         ref={listRef}
-        className="relative flex-1 overflow-y-auto no-scrollbar px-3 pb-3 pt-1 space-y-1.5 bg-transparent"
+        className="relative flex-1 overflow-y-auto no-scrollbar px-3 pb-4 pt-3 space-y-2 bg-transparent"
       >
         {loading ? (
           <div className="flex flex-col items-center justify-center h-full">

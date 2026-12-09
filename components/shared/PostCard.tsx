@@ -23,6 +23,7 @@ import {
   ExternalLink,
   Paperclip,
   CheckCircle,
+  BadgeCheck,
   BarChart2,
   Heart,
   MoreVertical,
@@ -571,6 +572,13 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
                 >
                   {currentDisplayName}
                 </h4>
+                {displayAuthor.verified && (
+                  <BadgeCheck
+                    size={14}
+                    className="text-[#006c55] dark:text-emerald-400 shrink-0"
+                    aria-label="Perfil verificado"
+                  />
+                )}
               </div>
               <div className="flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-400 font-medium mt-0.5 min-w-0">
                 <span

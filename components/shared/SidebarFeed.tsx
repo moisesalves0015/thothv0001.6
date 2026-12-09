@@ -363,7 +363,7 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
       {/* Grid de Cards */}
       <div
         ref={scrollContainerRef}
-        className="relative flex items-stretch gap-3 overflow-x-auto pl-3 pr-0 pt-1.5 pb-3 scroll-pl-3 snap-x snap-mandatory no-scrollbar flex-1 bg-transparent scroll-smooth min-h-0"
+        className="relative flex items-stretch gap-3 overflow-x-auto pl-3 pr-3 pt-3.5 pb-4 scroll-pl-3 snap-x snap-mandatory no-scrollbar flex-1 bg-transparent scroll-smooth min-h-0"
       >
         {loading ? (
           <div className="w-full flex justify-center items-center">

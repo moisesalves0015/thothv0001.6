@@ -439,10 +439,17 @@ const ProfilePreviewModal: React.FC<ProfilePreviewModalProps> = ({
 
                                 {/* Identity Heading */}
                                 <div className="mb-3.5">
-                                    <div className="flex items-center gap-2 flex-wrap">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
                                         <h3 className="text-[20px] font-semibold tracking-[-0.025em] text-slate-900 dark:text-white leading-tight">
                                             {displayName}
                                         </h3>
+                                        {profileData.verified && (
+                                            <BadgeCheck
+                                                size={18}
+                                                className="text-[#006c55] dark:text-emerald-400 shrink-0"
+                                                aria-label="Conta verificada"
+                                            />
+                                        )}
                                         {!isOwnProfile && connectionStatus === 'accepted' && (
                                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#006c55]/10 dark:bg-emerald-400/12 border border-[#006c55]/20 dark:border-emerald-400/20 text-[#006c55] dark:text-emerald-300 text-[10px] font-semibold">
                                                 <UserCheck size={10} strokeWidth={2.5} />

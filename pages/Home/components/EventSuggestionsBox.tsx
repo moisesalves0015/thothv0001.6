@@ -141,7 +141,7 @@ const EventSuggestionsBox: React.FC = () => {
                 ) : visibleEvents.length > 0 ? (
                     <div
                         ref={scrollRef}
-                        className="relative flex items-center gap-2.5 overflow-x-auto no-scrollbar pl-3 pr-0 pt-1.5 pb-3 scroll-pl-3 snap-x snap-mandatory scroll-smooth"
+                        className="relative flex items-center gap-2.5 overflow-x-auto no-scrollbar pl-3 pr-3 pt-3 pb-4 scroll-pl-3 snap-x snap-mandatory scroll-smooth"
                     >
                         {visibleEvents.map((event, idx) => {
                             const isSaved = savedIds.includes(event.id);

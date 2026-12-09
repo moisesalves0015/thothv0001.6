@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Search,
   Download,
@@ -14,18 +14,26 @@ import {
   FlaskConical,
   Award,
   AlertTriangle,
+  Database,
+  ChevronDown,
 } from 'lucide-react';
 import {
   collection,
   query,
-  onSnapshot,
   doc,
+  getDoc,
+  getDocs,
   deleteDoc,
   updateDoc,
   limit,
+  startAfter,
+  QueryDocumentSnapshot,
+  DocumentData,
 } from 'firebase/firestore';
 import { toast } from 'sonner';
 import { db } from '../../firebase';
+import { useAuth } from '../../contexts/AuthContext';
+import { AdminService } from '../../modules/admin/admin.service';
 import { downloadCsv } from '../../modules/admin/admin.utils';
 
 export type PlatformModuleKey =
@@ -54,12 +62,14 @@ interface ModuleConfig {
   getNextStatus?: (row: any) => Record<string, any>;
 }
 
+const PAGE_SIZE = 20;
+
 const MODULE_CONFIGS: Record<PlatformModuleKey, ModuleConfig> = {
   posts: {
     collectionName: 'posts',
     singular: 'Publicação',
     plural: 'Publicações do Feed',
-    searchPlaceholder: 'Buscar por conteúdo, autor, tag ou ID...',
+    searchPlaceholder: 'Filtrar amostra carregada por texto, autor ou ID...',
     icon: <FileText size={15} />,
     getTitle: (r) => (r.content || 'Publicação sem texto').slice(0, 90),
     getOwner: (r) => r.author?.name || r.author?.username || 'Usuário',
@@ -71,7 +81,7 @@ const MODULE_CONFIGS: Record<PlatformModuleKey, ModuleConfig> = {
     collectionName: 'disciplines',
     singular: 'Disciplina',
     plural: 'Disciplinas',
-    searchPlaceholder: 'Buscar por nome, código, professor ou curso...',
+    searchPlaceholder: 'Filtrar amostra carregada por nome, código ou professor...',
     icon: <BookOpen size={15} />,
     getTitle: (r) => r.name || r.title || 'Disciplina sem nome',
     getOwner: (r) => r.teacherName || r.professorName || r.teacherId || 'Professor',
@@ -85,7 +95,7 @@ const MODULE_CONFIGS: Record<PlatformModuleKey, ModuleConfig> = {
     collectionName: 'events',
     singular: 'Evento',
     plural: 'Eventos',
-    searchPlaceholder: 'Buscar por título, local, categoria ou organizador...',
+    searchPlaceholder: 'Filtrar amostra carregada por título, local ou categoria...',
     icon: <Calendar size={15} />,
     getTitle: (r) => r.title || r.name || 'Evento sem título',
     getOwner: (r) => r.organizerName || r.author?.name || r.location || 'Campus',
@@ -100,7 +110,7 @@ const MODULE_CONFIGS: Record<PlatformModuleKey, ModuleConfig> = {
     collectionName: 'researches',
     singular: 'Pesquisa',
     plural: 'Pesquisas Acadêmicas',
-    searchPlaceholder: 'Buscar por título, pesquisador, área ou ID...',
+    searchPlaceholder: 'Filtrar amostra carregada por título, autor ou área...',
     icon: <FlaskConical size={15} />,
     getTitle: (r) => r.title || 'Pesquisa sem título',
     getOwner: (r) => r.authorName || r.author?.name || r.authorId || 'Pesquisador',
@@ -114,7 +124,7 @@ const MODULE_CONFIGS: Record<PlatformModuleKey, ModuleConfig> = {
     collectionName: 'badges',
     singular: 'Emblema',
     plural: 'Emblemas (Badges)',
-    searchPlaceholder: 'Buscar por nome, descrição, raridade ou criador...',
+    searchPlaceholder: 'Filtrar amostra carregada por nome, raridade ou criador...',
     icon: <Award size={15} />,
     getTitle: (r) => r.name || r.title || 'Emblema sem nome',
     getOwner: (r) => r.creatorName || r.creatorId || 'Sistema',
@@ -125,73 +135,127 @@ const MODULE_CONFIGS: Record<PlatformModuleKey, ModuleConfig> = {
 };
 
 const PlatformModuleAdmin: React.FC<PlatformModuleAdminProps> = ({ moduleKey }) => {
+  const { user } = useAuth();
   const cfg = MODULE_CONFIGS[moduleKey];
 
+  const [totalServerCount, setTotalServerCount] = useState<number>(0);
+  const [loadingCount, setLoadingCount] = useState(true);
+
+  // Lookup direto O(1) por ID exato
+  const [directId, setDirectId] = useState('');
+  const [directLoading, setDirectLoading] = useState(false);
+
+  // Paginação sob demanda por cursor (nunca carrega coleção inteira no mount)
   const [rows, setRows] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [lastDoc, setLastDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingPage, setLoadingPage] = useState(false);
+  const [hasLoadedSample, setHasLoadedSample] = useState(false);
+
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
   const [inspectRow, setInspectRow] = useState<any | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
-    setLoading(true);
+    setLoadingCount(true);
+    setRows([]);
+    setLastDoc(null);
+    setHasMore(false);
+    setHasLoadedSample(false);
     setSearch('');
-    setStatusFilter('all');
+    setDirectId('');
     setInspectRow(null);
     setDeleteTarget(null);
 
-    const unsub = onSnapshot(
-      query(collection(db, cfg.collectionName), limit(300)),
-      (snap) => {
-        setRows(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        setLoading(false);
-      },
-      (err) => {
-        console.error(`Erro ao carregar ${cfg.collectionName}:`, err);
-        setLoading(false);
-      }
-    );
-
-    return () => unsub();
+    AdminService.getCount(cfg.collectionName)
+      .then(setTotalServerCount)
+      .finally(() => setLoadingCount(false));
   }, [cfg.collectionName]);
 
-  const statuses = useMemo(() => {
-    const set = new Set<string>();
-    rows.forEach((r) => set.add(cfg.getStatus(r)));
-    return Array.from(set);
-  }, [rows, cfg]);
+  const loadPage = useCallback(
+    async (reset = false) => {
+      setLoadingPage(true);
+      try {
+        const q =
+          !reset && lastDoc
+            ? query(collection(db, cfg.collectionName), startAfter(lastDoc), limit(PAGE_SIZE))
+            : query(collection(db, cfg.collectionName), limit(PAGE_SIZE));
+
+        const snap = await getDocs(q);
+        const batch = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setRows((prev) => (reset ? batch : [...prev, ...batch]));
+        setLastDoc(snap.docs[snap.docs.length - 1] || null);
+        setHasMore(snap.docs.length === PAGE_SIZE);
+        setHasLoadedSample(true);
+      } catch (error) {
+        console.error(`Erro ao paginar ${cfg.collectionName}:`, error);
+        toast.error('Falha ao carregar lote de registros.');
+      } finally {
+        setLoadingPage(false);
+      }
+    },
+    [cfg.collectionName, lastDoc]
+  );
+
+  const handleDirectLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const id = directId.trim();
+    if (!id) return;
+    setDirectLoading(true);
+    try {
+      const snap = await getDoc(doc(db, cfg.collectionName, id));
+      if (!snap.exists()) {
+        toast.info(`Nenhum registro com ID "${id}" em /${cfg.collectionName}.`);
+      } else {
+        const record = { id: snap.id, ...snap.data() };
+        setInspectRow(record);
+        setRows((prev) => (prev.some((r) => r.id === record.id) ? prev : [record, ...prev]));
+        setHasLoadedSample(true);
+      }
+    } catch {
+      toast.error('Erro na consulta direta por ID.');
+    } finally {
+      setDirectLoading(false);
+    }
+  };
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
+    if (!q) return rows;
     return rows.filter((r) => {
-      if (statusFilter !== 'all' && cfg.getStatus(r) !== statusFilter) return false;
-      if (!q) return true;
       const blob = [
         r.id,
         cfg.getTitle(r),
         cfg.getOwner(r),
         cfg.getCategory(r),
         r.description,
-        r.university,
       ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
       return blob.includes(q);
     });
-  }, [rows, search, statusFilter, cfg]);
+  }, [rows, search, cfg]);
 
   const handleToggleStatus = async (row: any) => {
     if (!cfg.canToggleStatus || !cfg.getNextStatus) return;
     setBusyId(row.id);
     try {
-      await updateDoc(doc(db, cfg.collectionName, row.id), cfg.getNextStatus(row));
-      toast.success(`${cfg.singular} atualizado(a) com sucesso.`);
-    } catch (error) {
-      console.error(error);
-      toast.error(`Não foi possível atualizar ${cfg.singular.toLowerCase()}.`);
+      const patch = cfg.getNextStatus(row);
+      await updateDoc(doc(db, cfg.collectionName, row.id), patch);
+      setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, ...patch } : r)));
+      await AdminService.logAction({
+        action: 'UPDATE_MODULE_STATUS',
+        targetCollection: cfg.collectionName,
+        targetId: row.id,
+        summary: `Status alterado em /${cfg.collectionName}/${row.id}`,
+        adminUid: user?.uid,
+        adminEmail: user?.email || undefined,
+      });
+      toast.success(`${cfg.singular} atualizado(a).`);
+    } catch {
+      toast.error('Não foi possível atualizar o status.');
     } finally {
       setBusyId(null);
     }
@@ -202,20 +266,33 @@ const PlatformModuleAdmin: React.FC<PlatformModuleAdminProps> = ({ moduleKey }) 
     setBusyId(deleteTarget.id);
     try {
       await deleteDoc(doc(db, cfg.collectionName, deleteTarget.id));
+      setRows((prev) => prev.filter((r) => r.id !== deleteTarget.id));
+      setTotalServerCount((c) => Math.max(0, c - 1));
+      await AdminService.logAction({
+        action: 'DELETE_MODULE_RECORD',
+        targetCollection: cfg.collectionName,
+        targetId: deleteTarget.id,
+        summary: `Registro excluído em /${cfg.collectionName}/${deleteTarget.id}`,
+        adminUid: user?.uid,
+        adminEmail: user?.email || undefined,
+      });
       toast.success(`${cfg.singular} removido(a) permanentemente.`);
       setDeleteTarget(null);
       if (inspectRow?.id === deleteTarget.id) setInspectRow(null);
-    } catch (error) {
-      console.error(error);
-      toast.error(`Erro ao remover ${cfg.singular.toLowerCase()}. Verifique as permissões.`);
+    } catch {
+      toast.error('Erro ao excluir registro.');
     } finally {
       setBusyId(null);
     }
   };
 
   const handleExportCsv = () => {
+    if (filteredRows.length === 0) {
+      toast.info('Carregue um lote ou consulte um registro antes de exportar.');
+      return;
+    }
     downloadCsv(
-      `thoth_${cfg.collectionName}_${new Date().toISOString().slice(0, 10)}.csv`,
+      `thoth_${cfg.collectionName}_amostra_${new Date().toISOString().slice(0, 10)}.csv`,
       ['ID', 'Título / Conteúdo', 'Responsável', 'Categoria', 'Métrica', 'Status'],
       filteredRows.map((r) => [
         r.id,
@@ -226,42 +303,31 @@ const PlatformModuleAdmin: React.FC<PlatformModuleAdminProps> = ({ moduleKey }) 
         cfg.getStatus(r),
       ])
     );
-    toast.success(`${filteredRows.length} registros exportados para CSV.`);
+    toast.success(`${filteredRows.length} registros exportados.`);
   };
-
-  if (loading) {
-    return (
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-12 flex flex-col items-center justify-center text-slate-400">
-        <Loader2 className="animate-spin text-[#006c55] dark:text-emerald-400 mb-3" size={28} />
-        <span className="text-[11px] font-semibold uppercase tracking-[0.2em]">
-          Carregando {cfg.plural}...
-        </span>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-4 pb-10">
-      {/* Compact Operational KPI Row */}
+      {/* Server-side Aggregate Strip (O(1) — scales to millions) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1.5">
             <span className="text-[10px] font-semibold uppercase tracking-[0.14em]">
-              Total Indexado
+              Total no Servidor
             </span>
             {cfg.icon}
           </div>
           <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
-            {rows.length}
+            {loadingCount ? '...' : totalServerCount.toLocaleString('pt-BR')}
           </p>
         </div>
 
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
           <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 block mb-1.5">
-            Exibidos no Filtro
+            Carregados na Sessão
           </span>
           <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
-            {filteredRows.length}
+            {rows.length}
           </p>
         </div>
 
@@ -284,124 +350,77 @@ const PlatformModuleAdmin: React.FC<PlatformModuleAdminProps> = ({ moduleKey }) 
             className="mt-1.5 h-8 px-3 rounded-lg bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
           >
             <Download size={13} />
-            <span>Baixar CSV</span>
+            <span>CSV Amostra</span>
           </button>
         </div>
       </div>
 
-      {/* Filter Toolbar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
-        <div className="relative flex-1 min-w-0">
-          <Search
-            size={15}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-          />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={cfg.searchPlaceholder}
-            className="w-full h-9 pl-9 pr-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-900 dark:text-white outline-none focus:border-[#006c55]"
-          />
+      {/* Direct O(1) Lookup by ID (Primary workflow at large scale) */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#006c55] dark:text-emerald-400">
+              Consulta Direta por ID · O(1)
+            </span>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Em escala de milhares de registros, consulte diretamente pelo ID do documento sem baixar a coleção inteira.
+            </p>
+          </div>
+          {!hasLoadedSample && (
+            <button
+              type="button"
+              disabled={loadingPage}
+              onClick={() => loadPage(true)}
+              className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#006c55] text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 shrink-0"
+            >
+              {loadingPage ? <Loader2 size={12} className="animate-spin" /> : <Database size={12} />}
+              <span>Carregar Amostra ({PAGE_SIZE})</span>
+            </button>
+          )}
         </div>
 
-        {statuses.length > 1 && (
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-            {['all', ...statuses].map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatusFilter(st)}
-                className={`h-9 px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-                  statusFilter === st
-                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
-              >
-                {st === 'all' ? 'Todos' : st}
-              </button>
-            ))}
+        <form onSubmit={handleDirectLookup} className="flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={directId}
+              onChange={(e) => setDirectId(e.target.value)}
+              placeholder={`Cole o ID exato de /${cfg.collectionName}...`}
+              className="w-full h-9 pl-9 pr-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-900 dark:text-white outline-none focus:border-[#006c55]"
+            />
           </div>
-        )}
+          <button
+            type="submit"
+            disabled={directLoading}
+            className="h-9 px-4 rounded-lg bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0"
+          >
+            {directLoading ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
+            <span>Localizar ID</span>
+          </button>
+        </form>
       </div>
 
-      {/* Responsive Table (Desktop) + Operational Cards (Mobile) */}
-      {filteredRows.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-xs text-slate-500">
-          Nenhum registro encontrado em {cfg.plural}.
-        </div>
-      ) : (
-        <>
-          {/* Mobile Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 lg:hidden">
-            {filteredRows.map((row) => {
-              const statusLabel = cfg.getStatus(row);
-              return (
-                <div
-                  key={row.id}
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="text-[10px] font-mono text-slate-400 block">
-                        #{row.id.slice(-8).toUpperCase()}
-                      </span>
-                      <h4 className="text-xs font-semibold text-slate-900 dark:text-white line-clamp-2">
-                        {cfg.getTitle(row)}
-                      </h4>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-semibold text-slate-700 dark:text-slate-300 shrink-0">
-                      {statusLabel}
-                    </span>
-                  </div>
-
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <span className="truncate">{cfg.getOwner(row)}</span>
-                    <span className="font-semibold text-slate-700 dark:text-slate-200 shrink-0">
-                      {cfg.getMetric(row)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setInspectRow(row)}
-                      className="flex-1 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-[#006c55] inline-flex items-center justify-center gap-1"
-                    >
-                      <Eye size={12} /> Inspecionar
-                    </button>
-                    {cfg.canToggleStatus && (
-                      <button
-                        type="button"
-                        disabled={busyId === row.id}
-                        onClick={() => handleToggleStatus(row)}
-                        className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-[#006c55]"
-                        title="Alternar status"
-                      >
-                        {statusLabel === 'Ativa' || statusLabel === 'Ativo' || statusLabel === 'Aberta' ? (
-                          <XCircle size={13} />
-                        ) : (
-                          <CheckCircle2 size={13} />
-                        )}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={busyId === row.id}
-                      onClick={() => setDeleteTarget(row)}
-                      className="h-8 px-2.5 rounded-lg border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
-                      title="Remover"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+      {/* Opt-in Cursor-Paginated Explorer */}
+      {hasLoadedSample && (
+        <div className="space-y-3">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={cfg.searchPlaceholder}
+                className="w-full h-9 pl-9 pr-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:border-[#006c55]"
+              />
+            </div>
+            <span className="text-[11px] font-medium text-slate-500 shrink-0 px-1">
+              Mostrando {filteredRows.length} de {totalServerCount.toLocaleString('pt-BR')}
+            </span>
           </div>
 
-          {/* Desktop Operational Table */}
-          <div className="hidden lg:block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left">
                 <thead>
@@ -409,13 +428,10 @@ const PlatformModuleAdmin: React.FC<PlatformModuleAdminProps> = ({ moduleKey }) 
                     <th className="px-4 py-3 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
                       Registro
                     </th>
-                    <th className="px-4 py-3 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                    <th className="px-4 py-3 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 hidden md:table-cell">
                       Responsável
                     </th>
-                    <th className="px-4 py-3 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
-                      Categoria
-                    </th>
-                    <th className="px-4 py-3 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                    <th className="px-4 py-3 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 hidden sm:table-cell">
                       Métrica
                     </th>
                     <th className="px-4 py-3 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
@@ -426,7 +442,7 @@ const PlatformModuleAdmin: React.FC<PlatformModuleAdminProps> = ({ moduleKey }) 
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredRows.map((row) => {
                     const statusLabel = cfg.getStatus(row);
                     return (
@@ -434,7 +450,7 @@ const PlatformModuleAdmin: React.FC<PlatformModuleAdminProps> = ({ moduleKey }) 
                         key={row.id}
                         className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
                       >
-                        <td className="px-4 py-3 max-w-[320px]">
+                        <td className="px-4 py-3 max-w-[280px]">
                           <div className="text-[10px] font-mono text-slate-400">
                             #{row.id.slice(-8).toUpperCase()}
                           </div>
@@ -442,19 +458,14 @@ const PlatformModuleAdmin: React.FC<PlatformModuleAdminProps> = ({ moduleKey }) 
                             {cfg.getTitle(row)}
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300 max-w-[180px] truncate">
+                        <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300 hidden md:table-cell max-w-[160px] truncate">
                           {cfg.getOwner(row)}
                         </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10.5px] font-medium text-slate-600 dark:text-slate-300">
-                            {cfg.getCategory(row)}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-xs font-medium tabular-nums text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                        <td className="px-4 py-3 text-xs font-medium tabular-nums text-slate-700 dark:text-slate-200 hidden sm:table-cell whitespace-nowrap">
                           {cfg.getMetric(row)}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
-                          <span className="px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
+                          <span className="px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
                             {statusLabel}
                           </span>
                         </td>
@@ -463,8 +474,8 @@ const PlatformModuleAdmin: React.FC<PlatformModuleAdminProps> = ({ moduleKey }) 
                             <button
                               type="button"
                               onClick={() => setInspectRow(row)}
-                              className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#006c55] hover:text-[#006c55] inline-flex items-center justify-center transition-colors"
-                              title="Inspecionar JSON completo"
+                              className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#006c55] hover:text-[#006c55] inline-flex items-center justify-center"
+                              title="Inspecionar JSON"
                             >
                               <Eye size={13} />
                             </button>
@@ -473,7 +484,7 @@ const PlatformModuleAdmin: React.FC<PlatformModuleAdminProps> = ({ moduleKey }) 
                                 type="button"
                                 disabled={busyId === row.id}
                                 onClick={() => handleToggleStatus(row)}
-                                className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#006c55] hover:text-[#006c55] inline-flex items-center justify-center transition-colors"
+                                className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#006c55] hover:text-[#006c55] inline-flex items-center justify-center"
                                 title="Alternar status"
                               >
                                 {statusLabel === 'Ativa' ||
@@ -489,8 +500,8 @@ const PlatformModuleAdmin: React.FC<PlatformModuleAdminProps> = ({ moduleKey }) 
                               type="button"
                               disabled={busyId === row.id}
                               onClick={() => setDeleteTarget(row)}
-                              className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:border-rose-400 hover:text-rose-600 inline-flex items-center justify-center transition-colors"
-                              title="Remover registro"
+                              className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:border-rose-400 hover:text-rose-600 inline-flex items-center justify-center"
+                              title="Excluir registro"
                             >
                               <Trash2 size={13} />
                             </button>
@@ -502,8 +513,22 @@ const PlatformModuleAdmin: React.FC<PlatformModuleAdminProps> = ({ moduleKey }) 
                 </tbody>
               </table>
             </div>
+
+            {hasMore && (
+              <div className="p-3 border-t border-slate-200 dark:border-slate-800 text-center">
+                <button
+                  type="button"
+                  disabled={loadingPage}
+                  onClick={() => loadPage(false)}
+                  className="h-8 px-4 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#006c55] text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5"
+                >
+                  {loadingPage ? <Loader2 size={12} className="animate-spin" /> : <ChevronDown size={13} />}
+                  <span>Carregar próximos {PAGE_SIZE}</span>
+                </button>
+              </div>
+            )}
           </div>
-        </>
+        </div>
       )}
 
       {/* Inspection Modal */}
@@ -561,11 +586,11 @@ const PlatformModuleAdmin: React.FC<PlatformModuleAdminProps> = ({ moduleKey }) 
                   Confirmar exclusão de {cfg.singular}
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Esta ação remove permanentemente o documento{' '}
+                  Remove permanentemente{' '}
                   <span className="font-mono text-slate-700 dark:text-slate-200">
-                    {deleteTarget.id}
+                    /{cfg.collectionName}/{deleteTarget.id}
                   </span>{' '}
-                  do Firestore.
+                  e grava registro na auditoria administrativa.
                 </p>
               </div>
             </div>

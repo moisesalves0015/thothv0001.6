@@ -31,7 +31,9 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, setIsCollapsed }) => {
     const { user, userProfile } = useAuth();
     const { isDarkMode, toggleTheme } = useTheme();
     const [hasPrinterAccess, setHasPrinterAccess] = React.useState(false);
-    const isAdmin = userProfile?.role?.toLowerCase() === 'admin';
+    const roleLower = userProfile?.role?.toLowerCase() || '';
+    const isAdmin = roleLower === 'admin';
+    const hasCrmAccess = isAdmin || roleLower === 'moderador' || roleLower === 'moderator';
 
     React.useEffect(() => {
         const checkAccess = async () => {
@@ -170,9 +172,9 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, setIsCollapsed }) => {
                     </button>
                 )}
 
-                {isAdmin && (
+                {hasCrmAccess && (
                     <button
-                        onClick={() => navigate('/portal-ultra-secreto-thoth-crm')}
+                        onClick={() => navigate('/portal-ultra-secreto-thoth-crm/monitoramento')}
                         title={isCollapsed ? 'Painel Admin' : undefined}
                         className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2' : 'gap-2.5 p-2.5'} rounded-2xl bg-white/75 dark:bg-white/[0.04] hover:bg-slate-900/5 dark:hover:bg-white/[0.09] border border-slate-200/70 dark:border-white/[0.08] transition-all group`}
                     >

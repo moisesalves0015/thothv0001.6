@@ -4,12 +4,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, User, ArrowRight, ShieldCheck, Loader2, AlertCircle, School, Check, ChevronLeft, AtSign, Phone } from 'lucide-react';
 import { AuthService } from '../../modules/auth/auth.service';
 import { UserService } from '../../modules/user/user.service';
+import { useSystemConfig } from '../../contexts/SystemConfigContext';
 
 const UNIVERSITIES = [
   "UERJ - Universidade do Estado do Rio de Janeiro"
 ];
 
 const Signup: React.FC = () => {
+  const { config: systemConfig } = useSystemConfig();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -153,6 +155,19 @@ const Signup: React.FC = () => {
         setError("Verifique os requisitos de email e senha.");
         return;
       }
+      if (!systemConfig.featureFlags.allowNewSignups) {
+        setError("Novos cadastros estão temporariamente pausados pela administração.");
+        return;
+      }
+      const allowedDomains = systemConfig.moderation?.allowedEmailDomains || [];
+      if (allowedDomains.length > 0) {
+        const emailDomain = email.trim().split('@')[1]?.toLowerCase() || '';
+        const isDomainAllowed = allowedDomains.some((d) => emailDomain === d.toLowerCase() || emailDomain.endsWith(`.${d.toLowerCase()}`));
+        if (!isDomainAllowed) {
+          setError(`Cadastro restrito aos domínios: ${allowedDomains.join(', ')}`);
+          return;
+        }
+      }
       if (isEmailAvailable === false) {
         setError("Este email já está cadastrado.");
         return;
@@ -177,6 +192,10 @@ const Signup: React.FC = () => {
   };
 
   const handleFinalSubmit = async () => {
+    if (!systemConfig.featureFlags.allowNewSignups) {
+      setError("Novos cadastros estão temporariamente pausados pela administração.");
+      return;
+    }
     setLoading(true);
     setError('');
     try {

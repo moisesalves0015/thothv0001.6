@@ -434,7 +434,7 @@ const PrintHistoryBox: React.FC<PrintHistoryBoxProps> = ({ className }) => {
       {/* Lista de Pedidos */}
       <div
         ref={listRef}
-        className="relative flex-1 overflow-y-auto no-scrollbar px-3 pb-3 pt-1 space-y-1.5"
+        className="relative flex-1 overflow-y-auto no-scrollbar px-3 pb-4 pt-3 space-y-2"
       >
         {filteredRequests.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center opacity-50 py-4 text-slate-600 dark:text-slate-400">

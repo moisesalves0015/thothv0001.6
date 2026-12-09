@@ -1,8 +1,19 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import {
+  NavLink,
+  Routes,
+  Route,
+  Navigate,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ShieldCheck,
+  ShieldAlert,
+  Sliders,
+  Megaphone,
+  Bell,
   Users,
   Activity,
   Lock,
@@ -27,127 +38,190 @@ import { toast } from 'sonner';
 import { auth } from '../../firebase';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
+import { isUserAdmin } from '../../modules/admin/admin.utils';
+import AdminRoute from '../../routes/AdminRoute';
 import OverviewAdmin from './OverviewAdmin';
+import ModerationAdmin from './ModerationAdmin';
+import SystemConfigAdmin from './SystemConfigAdmin';
 import UsersAdmin from './UsersAdmin';
 import PrintHubAdmin from './PrintHubAdmin';
+import MarketingAdmin from './MarketingAdmin';
+import NotificationsAdmin from './NotificationsAdmin';
 import PlatformModuleAdmin from './PlatformModuleAdmin';
 import GovernanceAdmin from './GovernanceAdmin';
 
-type AdminTab =
-  | 'overview'
-  | 'users'
-  | 'posts'
-  | 'disciplines'
-  | 'events'
-  | 'researches'
-  | 'badges'
-  | 'graficas'
-  | 'rules'
-  | 'logs';
+const CRM_BASE = '/portal-ultra-secreto-thoth-crm';
 
 interface NavItem {
-  id: AdminTab;
+  slug: string;
   label: string;
   shortLabel: string;
-  group: 'Geral' | 'Plataforma' | 'Operação' | 'Sistema';
+  group: 'Geral' | 'Trust & Safety' | 'Módulos (Sob Demanda)' | 'Operação' | 'Sistema';
   description: string;
   icon: React.ReactNode;
+  adminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
   {
-    id: 'overview',
+    slug: 'monitoramento',
     label: 'Monitoramento Global',
     shortLabel: 'Geral',
     group: 'Geral',
-    description: 'Visão consolidada de toda a rede Thoth em tempo real.',
+    description: 'Agregações server-side em escala, saúde da rede e busca direta O(1).',
     icon: <Activity size={15} />,
   },
   {
-    id: 'users',
-    label: 'Usuários & Papéis',
+    slug: 'moderacao',
+    label: 'Moderação & Denúncias',
+    shortLabel: 'Moderação',
+    group: 'Trust & Safety',
+    description: 'Fila de denúncias, verificação de contas, suspensões e remoção direta por ID.',
+    icon: <ShieldAlert size={15} />,
+  },
+  {
+    slug: 'usuarios',
+    label: 'Contas & Usuários',
     shortLabel: 'Usuários',
-    group: 'Plataforma',
-    description: 'Gestão de contas, funções, edições e auditoria de base.',
+    group: 'Trust & Safety',
+    description: 'Gestão de perfis, papéis (Admin/Moderador/Prof/Aluno) e exclusão segura.',
     icon: <Users size={15} />,
   },
   {
-    id: 'posts',
+    slug: 'notificacoes',
+    label: 'Central de Notificações',
+    shortLabel: 'Notif.',
+    group: 'Trust & Safety',
+    description: 'Disparo oficial de notificações individuais ou por grupo e auditoria.',
+    icon: <Bell size={15} />,
+  },
+  {
+    slug: 'posts',
     label: 'Feed & Posts',
     shortLabel: 'Posts',
-    group: 'Plataforma',
-    description: 'Moderação, busca e exportação de publicações do feed.',
+    group: 'Módulos (Sob Demanda)',
+    description: 'Métricas agregadas, consulta direta por ID e amostra paginada do feed.',
     icon: <FileText size={15} />,
   },
   {
-    id: 'disciplines',
+    slug: 'disciplinas',
     label: 'Disciplinas',
     shortLabel: 'Disciplinas',
-    group: 'Plataforma',
-    description: 'Administração de turmas, professores e status acadêmico.',
+    group: 'Módulos (Sob Demanda)',
+    description: 'Contagem global, consulta por ID e controle de turmas acadêmicas.',
     icon: <BookOpen size={15} />,
   },
   {
-    id: 'events',
+    slug: 'eventos',
     label: 'Eventos',
     shortLabel: 'Eventos',
-    group: 'Plataforma',
-    description: 'Gestão da agenda de eventos, workshops e inscrições.',
+    group: 'Módulos (Sob Demanda)',
+    description: 'Contagem global, consulta por ID e moderação da agenda de eventos.',
     icon: <Calendar size={15} />,
   },
   {
-    id: 'researches',
+    slug: 'pesquisas',
     label: 'Pesquisas',
     shortLabel: 'Pesquisas',
-    group: 'Plataforma',
-    description: 'Controle de pesquisas científicas, coleta e respostas.',
+    group: 'Módulos (Sob Demanda)',
+    description: 'Contagem global, consulta por ID e gestão de pesquisas científicas.',
     icon: <FlaskConical size={15} />,
   },
   {
-    id: 'badges',
+    slug: 'emblemas',
     label: 'Emblemas',
     shortLabel: 'Badges',
-    group: 'Plataforma',
-    description: 'Catálogo global de emblemas e conquistas da rede.',
+    group: 'Módulos (Sob Demanda)',
+    description: 'Contagem global, consulta por ID e catálogo de emblemas.',
     icon: <Award size={15} />,
   },
   {
-    id: 'graficas',
+    slug: 'graficas',
     label: 'Gráficas & Ganhos',
     shortLabel: 'Gráficas',
     group: 'Operação',
     description: 'Estações parceiras, pedidos globais, receita, comissões e fluxo operacional.',
     icon: <Landmark size={15} />,
+    adminOnly: true,
   },
   {
-    id: 'rules',
+    slug: 'marketing',
+    label: 'Marketing & Anúncios',
+    shortLabel: 'Marketing',
+    group: 'Operação',
+    description: 'Gerenciador completo de banners, campanhas patrocinadas, segmentação e CTR.',
+    icon: <Megaphone size={15} />,
+    adminOnly: true,
+  },
+  {
+    slug: 'configuracoes',
+    label: 'Feature Flags & Sistema',
+    shortLabel: 'Controles',
+    group: 'Sistema',
+    description: 'Modo manutenção, aviso global, feature flags, anti-spam e regras de disciplinas.',
+    icon: <Sliders size={15} />,
+    adminOnly: true,
+  },
+  {
+    slug: 'governanca',
     label: 'Governança & Acesso',
     shortLabel: 'Acesso',
     group: 'Sistema',
-    description: 'Matriz RBAC, políticas de segurança e controle de acesso.',
+    description: 'Matriz RBAC, políticas de segurança e controle de permissões.',
     icon: <Lock size={15} />,
+    adminOnly: true,
   },
   {
-    id: 'logs',
+    slug: 'auditoria',
     label: 'Auditoria & Logs',
     shortLabel: 'Logs',
     group: 'Sistema',
-    description: 'Fluxo de eventos ao vivo e diagnóstico técnico do sistema.',
+    description: 'Trilha de auditoria administrativa e diagnóstico técnico.',
     icon: <Database size={15} />,
+    adminOnly: true,
   },
 ];
 
-const GROUPS: Array<NavItem['group']> = ['Geral', 'Plataforma', 'Operação', 'Sistema'];
+const GROUPS: Array<NavItem['group']> = [
+  'Geral',
+  'Trust & Safety',
+  'Módulos (Sob Demanda)',
+  'Operação',
+  'Sistema',
+];
+
+const TAB_TO_SLUG: Record<string, string> = {
+  overview: 'monitoramento',
+  moderation: 'moderacao',
+  users: 'usuarios',
+  notifications: 'notificacoes',
+  posts: 'posts',
+  disciplines: 'disciplinas',
+  events: 'eventos',
+  researches: 'pesquisas',
+  badges: 'emblemas',
+  graficas: 'graficas',
+  marketing: 'marketing',
+  config: 'configuracoes',
+  rules: 'governanca',
+  logs: 'auditoria',
+};
 
 const AdminPortal: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, userProfile } = useAuth();
   const { isDarkMode, toggleTheme } = useTheme();
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  const currentItem = NAV_ITEMS.find((item) => item.id === activeTab) || NAV_ITEMS[0];
+  const isAdmin = isUserAdmin(userProfile);
+  const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+
+  const activeSlug = location.pathname.replace(`${CRM_BASE}/`, '').split('/')[0] || 'monitoramento';
+  const currentItem =
+    visibleItems.find((item) => item.slug === activeSlug) || visibleItems[0];
+
   const adminName =
     userProfile?.fullName || userProfile?.displayName || user?.displayName || 'Administrador';
   const adminAvatar =
@@ -167,40 +241,39 @@ const AdminPortal: React.FC = () => {
   };
 
   const handleNavigateTab = (tabId: string) => {
-    if (NAV_ITEMS.some((i) => i.id === tabId)) {
-      setActiveTab(tabId as AdminTab);
-      setIsMobileMenuOpen(false);
-    }
+    const slug = TAB_TO_SLUG[tabId] || tabId;
+    navigate(`${CRM_BASE}/${slug}`);
+    setIsMobileMenuOpen(false);
   };
 
   const renderSidebarNav = () => (
-    <div className="space-y-5 flex-1 overflow-y-auto no-scrollbar pr-1">
+    <div className="space-y-4 flex-1 overflow-y-auto no-scrollbar pr-1">
       {GROUPS.map((groupName) => {
-        const items = NAV_ITEMS.filter((i) => i.group === groupName);
+        const items = visibleItems.filter((i) => i.group === groupName);
+        if (items.length === 0) return null;
         return (
           <div key={groupName}>
-            <div className="px-2.5 mb-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500">
+            <div className="px-2.5 mb-1 text-[9.5px] font-bold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500">
               {groupName}
             </div>
             <div className="space-y-0.5">
-              {items.map((item) => {
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleNavigateTab(item.id)}
-                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12.5px] font-medium transition-colors ${
+              {items.map((item) => (
+                <NavLink
+                  key={item.slug}
+                  to={`${CRM_BASE}/${item.slug}`}
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  className={({ isActive }) =>
+                    `w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12.5px] font-medium transition-colors ${
                       isActive
                         ? 'bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-400 font-semibold border-l-2 border-[#006c55] dark:border-emerald-400'
                         : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    <span className="shrink-0">{item.icon}</span>
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                );
-              })}
+                    }`
+                  }
+                >
+                  <span className="shrink-0">{item.icon}</span>
+                  <span className="truncate">{item.label}</span>
+                </NavLink>
+              ))}
             </div>
           </div>
         );
@@ -211,17 +284,17 @@ const AdminPortal: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans selection:bg-[#006c55] selection:text-white flex">
       {/* Desktop Fixed Operational Sidebar */}
-      <aside className="hidden lg:flex w-60 shrink-0 flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 sticky top-0 h-screen px-3.5 py-4">
+      <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 sticky top-0 h-screen px-3.5 py-4">
         <div className="flex items-center gap-2.5 px-2 pb-4 mb-4 border-b border-slate-200 dark:border-slate-800">
           <div className="w-8 h-8 rounded-lg bg-[#006c55] text-white flex items-center justify-center shrink-0">
             <ShieldCheck size={17} />
           </div>
           <div className="min-w-0">
             <h1 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white leading-none">
-              Thoth <span className="text-[#006c55] dark:text-emerald-400">CRM</span>
+              Thoth <span className="text-[#006c55] dark:text-emerald-400">Console</span>
             </h1>
             <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 block mt-0.5">
-              Administração Geral
+              {isAdmin ? 'Administração Master' : 'Equipe de Moderação'}
             </span>
           </div>
         </div>
@@ -230,17 +303,19 @@ const AdminPortal: React.FC = () => {
 
         {/* Sidebar Footer */}
         <div className="pt-3 mt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-          <button
-            type="button"
-            onClick={() => navigate('/printers/dashboard')}
-            className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-[#006c55] text-xs font-medium text-slate-700 dark:text-slate-300 transition-colors"
-          >
-            <span className="flex items-center gap-2">
-              <Printer size={14} className="text-[#006c55] dark:text-emerald-400" />
-              CRM da Gráfica
-            </span>
-            <ChevronRight size={13} className="text-slate-400" />
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => navigate('/printers/dashboard')}
+              className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-[#006c55] text-xs font-medium text-slate-700 dark:text-slate-300 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <Printer size={14} className="text-[#006c55] dark:text-emerald-400" />
+                CRM da Gráfica
+              </span>
+              <ChevronRight size={13} className="text-slate-400" />
+            </button>
+          )}
 
           <div className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
             <img
@@ -252,7 +327,9 @@ const AdminPortal: React.FC = () => {
               <p className="text-[11.5px] font-semibold text-slate-900 dark:text-white truncate">
                 {adminName}
               </p>
-              <p className="text-[10px] text-slate-500 truncate">Admin Global</p>
+              <p className="text-[10px] text-slate-500 truncate">
+                {isAdmin ? 'Admin Global' : 'Moderador'}
+              </p>
             </div>
             <button
               type="button"
@@ -284,7 +361,7 @@ const AdminPortal: React.FC = () => {
               {/* Breadcrumb */}
               <div className="flex items-center gap-1.5 text-xs min-w-0">
                 <span className="hidden sm:inline text-slate-400 dark:text-slate-500 font-medium">
-                  Thoth CRM
+                  Thoth Console
                 </span>
                 <ChevronRight size={13} className="hidden sm:inline text-slate-300 dark:text-slate-700" />
                 <span className="hidden md:inline text-slate-500 dark:text-slate-400 font-medium">
@@ -300,7 +377,7 @@ const AdminPortal: React.FC = () => {
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                Sistema Operacional
+                {isAdmin ? 'Admin' : 'Moderador'}
               </span>
 
               <button
@@ -325,24 +402,22 @@ const AdminPortal: React.FC = () => {
 
           {/* Mobile Quick Scrollable Strip (< lg) */}
           <div className="lg:hidden px-3 pb-2 flex items-center gap-1 overflow-x-auto no-scrollbar border-t border-slate-100 dark:border-slate-800/80 pt-2">
-            {NAV_ITEMS.map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                    active
+            {visibleItems.map((item) => (
+              <NavLink
+                key={item.slug}
+                to={`${CRM_BASE}/${item.slug}`}
+                className={({ isActive }) =>
+                  `px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                    isActive
                       ? 'bg-[#006c55] text-white'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  {item.icon}
-                  <span>{item.shortLabel}</span>
-                </button>
-              );
-            })}
+                  }`
+                }
+              >
+                {item.icon}
+                <span>{item.shortLabel}</span>
+              </NavLink>
+            ))}
           </div>
         </header>
 
@@ -362,7 +437,7 @@ const AdminPortal: React.FC = () => {
                 exit={{ x: '-100%' }}
                 transition={{ type: 'spring', stiffness: 380, damping: 34 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-[270px] max-w-[85vw] h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col"
+                className="w-[275px] max-w-[85vw] h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col"
               >
                 <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200 dark:border-slate-800">
                   <div className="flex items-center gap-2">
@@ -370,7 +445,7 @@ const AdminPortal: React.FC = () => {
                       <ShieldCheck size={15} />
                     </div>
                     <span className="text-sm font-bold text-slate-900 dark:text-white">
-                      Thoth CRM
+                      Thoth Console
                     </span>
                   </div>
                   <button
@@ -385,20 +460,22 @@ const AdminPortal: React.FC = () => {
                 {renderSidebarNav()}
 
                 <div className="pt-3 mt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMobileMenuOpen(false);
-                      navigate('/printers/dashboard');
-                    }}
-                    className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Printer size={14} className="text-[#006c55] dark:text-emerald-400" />
-                      CRM da Gráfica
-                    </span>
-                    <ChevronRight size={13} />
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMobileMenuOpen(false);
+                        navigate('/printers/dashboard');
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Printer size={14} className="text-[#006c55] dark:text-emerald-400" />
+                        CRM da Gráfica
+                      </span>
+                      <ChevronRight size={13} />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleLogout}
@@ -413,9 +490,8 @@ const AdminPortal: React.FC = () => {
           )}
         </AnimatePresence>
 
-        {/* Main Workspace */}
+        {/* Main Workspace with Real Nested Routes & Per-Route RBAC */}
         <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-5">
-          {/* Crisp Operational Page Header */}
           <div className="mb-5 pb-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#006c55] dark:text-emerald-400">
@@ -430,18 +506,63 @@ const AdminPortal: React.FC = () => {
             </div>
           </div>
 
-          {/* Active Module */}
           <div className="w-full min-w-0">
-            {activeTab === 'overview' && <OverviewAdmin onNavigateTab={handleNavigateTab} />}
-            {activeTab === 'users' && <UsersAdmin />}
-            {activeTab === 'posts' && <PlatformModuleAdmin moduleKey="posts" />}
-            {activeTab === 'disciplines' && <PlatformModuleAdmin moduleKey="disciplines" />}
-            {activeTab === 'events' && <PlatformModuleAdmin moduleKey="events" />}
-            {activeTab === 'researches' && <PlatformModuleAdmin moduleKey="researches" />}
-            {activeTab === 'badges' && <PlatformModuleAdmin moduleKey="badges" />}
-            {activeTab === 'graficas' && <PrintHubAdmin />}
-            {activeTab === 'rules' && <GovernanceAdmin mode="rules" />}
-            {activeTab === 'logs' && <GovernanceAdmin mode="logs" />}
+            <Routes>
+              <Route index element={<Navigate to="monitoramento" replace />} />
+              <Route path="monitoramento" element={<OverviewAdmin onNavigateTab={handleNavigateTab} />} />
+              <Route path="moderacao" element={<ModerationAdmin />} />
+              <Route path="usuarios" element={<UsersAdmin />} />
+              <Route path="notificacoes" element={<NotificationsAdmin />} />
+              <Route path="posts" element={<PlatformModuleAdmin moduleKey="posts" />} />
+              <Route path="disciplinas" element={<PlatformModuleAdmin moduleKey="disciplines" />} />
+              <Route path="eventos" element={<PlatformModuleAdmin moduleKey="events" />} />
+              <Route path="pesquisas" element={<PlatformModuleAdmin moduleKey="researches" />} />
+              <Route path="emblemas" element={<PlatformModuleAdmin moduleKey="badges" />} />
+
+              {/* Rotas Exclusivas de Administrador Master */}
+              <Route
+                path="graficas"
+                element={
+                  <AdminRoute allowedRoles={['admin']}>
+                    <PrintHubAdmin />
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="marketing"
+                element={
+                  <AdminRoute allowedRoles={['admin']}>
+                    <MarketingAdmin />
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="configuracoes"
+                element={
+                  <AdminRoute allowedRoles={['admin']}>
+                    <SystemConfigAdmin />
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="governanca"
+                element={
+                  <AdminRoute allowedRoles={['admin']}>
+                    <GovernanceAdmin mode="rules" />
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="auditoria"
+                element={
+                  <AdminRoute allowedRoles={['admin']}>
+                    <GovernanceAdmin mode="logs" />
+                  </AdminRoute>
+                }
+              />
+
+              <Route path="*" element={<Navigate to="monitoramento" replace />} />
+            </Routes>
           </div>
         </main>
       </div>

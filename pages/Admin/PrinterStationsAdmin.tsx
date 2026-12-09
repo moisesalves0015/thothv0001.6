@@ -302,27 +302,26 @@ const PrinterStationsAdmin: React.FC = () => {
                 <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto pb-2 md:pb-0">
                     <button
                         onClick={() => setDiagnosticMode(!diagnosticMode)}
-                        className={`px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 shrink-0 ${diagnosticMode ? 'bg-purple-50 text-purple-600 border border-purple-100' : 'text-slate-400 hover:bg-slate-50'}`}
+                        className={`h-9 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 border ${diagnosticMode ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white' : 'bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'}`}
                     >
-                        <AlertTriangle size={14} />
+                        <AlertTriangle size={13} />
                         Diag
                     </button>
-                    <div className="w-px h-6 bg-slate-100 dark:bg-white/10 mx-2 shrink-0"></div>
                     <button
                         onClick={() => setFilterStatus('all')}
-                        className={`px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shrink-0 ${filterStatus === 'all' ? 'bg-slate-900 text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}
+                        className={`h-9 px-3 rounded-lg text-xs font-semibold transition-colors shrink-0 ${filterStatus === 'all' ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
                     >
                         Todos
                     </button>
                     <button
                         onClick={() => setFilterStatus('active')}
-                        className={`px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shrink-0 ${filterStatus === 'active' ? 'bg-[#006c55] text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}
+                        className={`h-9 px-3 rounded-lg text-xs font-semibold transition-colors shrink-0 ${filterStatus === 'active' ? 'bg-[#006c55] text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
                     >
                         Ativos
                     </button>
                     <button
                         onClick={() => setFilterStatus('inactive')}
-                        className={`px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shrink-0 ${filterStatus === 'inactive' ? 'bg-red-500 text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}
+                        className={`h-9 px-3 rounded-lg text-xs font-semibold transition-colors shrink-0 ${filterStatus === 'inactive' ? 'bg-rose-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
                     >
                         Inativos
                     </button>
@@ -331,60 +330,43 @@ const PrinterStationsAdmin: React.FC = () => {
 
             {/* Diagnostic Panel */}
             {diagnosticMode && (
-                <div className="bg-purple-50 dark:bg-purple-500/10 border border-purple-100 dark:border-purple-500/30 rounded-[32px] p-6 animate-in fade-in slide-in-from-top-4 duration-500">
-                    <div className="flex items-center gap-3 mb-6">
-                        <div className="p-3 bg-purple-500/10 rounded-2xl text-purple-600 dark:text-purple-400">
-                            <Activity size={24} />
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-4">
+                    <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                            <Activity size={15} className="text-[#006c55] dark:text-emerald-400" />
+                            <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-900 dark:text-white">
+                                Diagnóstico Técnico de Estações
+                            </h3>
                         </div>
-                        <div>
-                            <h3 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight">Diagnóstico de Rede</h3>
-                            <p className="text-[10px] text-purple-500 font-bold uppercase tracking-widest mt-1">Snapshot do Hardware Virtuall</p>
-                        </div>
+                        <span className="text-[11px] font-mono text-slate-400">
+                            {stations.length} nós · {orders.length} jobs
+                        </span>
                     </div>
 
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-                        <div className="bg-white dark:bg-black/40 p-5 rounded-[24px] border border-slate-100 dark:border-purple-500/20 shadow-sm">
-                            <span className="text-[9px] text-purple-600 font-black uppercase tracking-widest block mb-1 opacity-60">Nodes</span>
-                            <span className="text-2xl font-black text-slate-900 dark:text-white">{stations.length}</span>
-                        </div>
-                        <div className="bg-white dark:bg-black/40 p-5 rounded-[24px] border border-slate-100 dark:border-purple-500/20 shadow-sm">
-                            <span className="text-[9px] text-emerald-600 font-black uppercase tracking-widest block mb-1 opacity-60">Online</span>
-                            <span className="text-2xl font-black text-emerald-600">{stations.filter(s => s.status === 'active').length}</span>
-                        </div>
-                        <div className="bg-white dark:bg-black/40 p-5 rounded-[24px] border border-slate-100 dark:border-purple-500/20 shadow-sm">
-                            <span className="text-[9px] text-red-600 font-black uppercase tracking-widest block mb-1 opacity-60">Zumbi</span>
-                            <span className="text-2xl font-black text-red-600">{stations.filter(s => s.status !== 'active').length}</span>
-                        </div>
-                        <div className="bg-white dark:bg-black/40 p-5 rounded-[24px] border border-slate-100 dark:border-purple-500/20 shadow-sm">
-                            <span className="text-[9px] text-blue-600 font-black uppercase tracking-widest block mb-1 opacity-60">Fluxo</span>
-                            <span className="text-2xl font-black text-blue-600 font-mono">{orders.length}</span>
-                        </div>
-                    </div>
-
-                    <div className="overflow-x-auto bg-white dark:bg-black/40 rounded-[24px] border border-slate-100 dark:border-purple-500/20 shadow-sm">
+                    <div className="overflow-x-auto bg-slate-50 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
                         <table className="w-full text-left border-collapse">
                             <thead>
-                                <tr className="border-b border-slate-50 dark:border-white/10 text-[9px] text-slate-400 font-black uppercase tracking-[0.2em]">
-                                    <th className="px-6 py-4">ID de Sistema</th>
-                                    <th className="px-6 py-4">Status</th>
-                                    <th className="px-6 py-4">Access Token</th>
-                                    <th className="px-6 py-4">Margem</th>
+                                <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] text-slate-500 font-bold uppercase tracking-[0.14em]">
+                                    <th className="px-4 py-2.5">Estação</th>
+                                    <th className="px-4 py-2.5">Status</th>
+                                    <th className="px-4 py-2.5">Access Token</th>
+                                    <th className="px-4 py-2.5">Comissão</th>
                                 </tr>
                             </thead>
-                            <tbody className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                            <tbody className="text-xs text-slate-700 dark:text-slate-300 divide-y divide-slate-200 dark:divide-slate-800">
                                 {stations.map(station => (
-                                    <tr key={station.id} className="border-b border-slate-50 dark:border-white/5 hover:bg-slate-50 transition-colors">
-                                        <td className="px-6 py-4">
-                                            <div className="text-slate-900 dark:text-white">{station.name}</div>
-                                            <div className="text-[9px] text-purple-400 font-mono mt-1 uppercase">{station.stationId}-v2</div>
+                                    <tr key={station.id}>
+                                        <td className="px-4 py-2.5">
+                                            <div className="font-semibold text-slate-900 dark:text-white">{station.name}</div>
+                                            <div className="text-[10px] text-slate-400 font-mono">{station.stationId}</div>
                                         </td>
-                                        <td className="px-6 py-4">
-                                            <span className={`px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest ${station.status === 'active' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600'}`}>
+                                        <td className="px-4 py-2.5">
+                                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${station.status === 'active' ? 'bg-emerald-500/10 text-[#006c55] dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600'}`}>
                                                 {station.status}
                                             </span>
                                         </td>
-                                        <td className="px-6 py-4 truncate max-w-[120px] font-mono opacity-60">{station.accessCode}</td>
-                                        <td className="px-6 py-4 text-emerald-600">{station.commissionRate}%</td>
+                                        <td className="px-4 py-2.5 truncate max-w-[120px] font-mono text-slate-500">{station.accessCode}</td>
+                                        <td className="px-4 py-2.5 font-semibold text-[#006c55] dark:text-emerald-400 tabular-nums">{station.commissionRate}%</td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -394,73 +376,73 @@ const PrinterStationsAdmin: React.FC = () => {
             )}
 
             {/* Stations Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {filteredStations.map(station => {
                     const metrics = stationMetrics[station.id] || { totalOrders: 0, totalRevenue: 0, activeOrders: 0, completedOrders: 0, lastActivity: null };
 
                     return (
-                        <div key={station.id} className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[32px] p-6 hover:shadow-xl hover:shadow-slate-200/50 dark:hover:shadow-none transition-all group relative overflow-hidden flex flex-col border-b-4 border-b-transparent hover:border-b-[#006c55]">
+                        <div key={station.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#006c55] dark:hover:border-emerald-500/60 rounded-xl p-4 transition-colors flex flex-col">
                             {/* Card Header */}
-                            <div className="flex justify-between items-start mb-6">
-                                <div className="flex items-center gap-4">
-                                    <div className="w-14 h-14 bg-slate-50 dark:bg-slate-900 rounded-2xl flex items-center justify-center border border-slate-100 dark:border-white/5 text-slate-400 group-hover:text-[#006c55] group-hover:bg-emerald-50 transition-all">
-                                        <Landmark size={24} />
+                            <div className="flex justify-between items-start gap-2 mb-4">
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <div className="w-10 h-10 bg-slate-100 dark:bg-slate-800 rounded-lg flex items-center justify-center border border-slate-200 dark:border-slate-700 text-[#006c55] dark:text-emerald-400 shrink-0">
+                                        <Landmark size={18} />
                                     </div>
                                     <div className="min-w-0">
-                                        <h4 className="text-lg font-black text-slate-900 dark:text-white leading-none mb-1 truncate">{station.name}</h4>
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest truncate">{station.stationId}</span>
-                                            {station.status === 'active' ? (
-                                                <div className="w-2 h-2 bg-emerald-500 rounded-full shadow-[0_0_8px_rgba(16,185,129,0.5)]"></div>
-                                            ) : (
-                                                <div className="w-2 h-2 bg-red-400 rounded-full"></div>
-                                            )}
+                                        <h4 className="text-sm font-bold text-slate-900 dark:text-white leading-tight truncate">{station.name}</h4>
+                                        <div className="flex items-center gap-1.5 mt-0.5">
+                                            <span className="text-[10.5px] font-mono text-slate-500 truncate">{station.stationId}</span>
+                                            <span className={`w-1.5 h-1.5 rounded-full ${station.status === 'active' ? 'bg-emerald-500' : 'bg-rose-400'}`} />
+                                            <span className="text-[10px] font-semibold text-slate-400">
+                                                {station.status === 'active' ? 'Ativa' : 'Inativa'}
+                                            </span>
                                         </div>
                                     </div>
                                 </div>
                                 <button
                                     onClick={() => openEditModal(station)}
-                                    className="w-10 h-10 rounded-2xl bg-slate-50 hover:bg-[#006c55]/10 flex items-center justify-center text-slate-400 hover:text-[#006c55] transition-all border border-slate-100"
+                                    className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 hover:border-[#006c55] hover:text-[#006c55] transition-colors shrink-0"
+                                    title="Editar estação"
                                 >
-                                    <Settings size={18} />
+                                    <Settings size={14} />
                                 </button>
                             </div>
 
                             {/* Metrics Grid */}
-                            <div className="grid grid-cols-2 gap-4 mb-6">
-                                <div className="bg-slate-50/50 dark:bg-slate-900/40 rounded-2xl p-4 border border-slate-100 dark:border-white/5">
-                                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">Receita</span>
-                                    <span className="text-lg font-black text-[#006c55]">R$ {metrics.totalRevenue.toFixed(2)}</span>
+                            <div className="grid grid-cols-2 gap-2.5 mb-4">
+                                <div className="bg-slate-50 dark:bg-slate-950 rounded-lg p-3 border border-slate-200 dark:border-slate-800">
+                                    <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider block mb-0.5">Receita</span>
+                                    <span className="text-base font-bold text-[#006c55] dark:text-emerald-400 tabular-nums">R$ {metrics.totalRevenue.toFixed(2).replace('.', ',')}</span>
                                 </div>
-                                <div className="bg-slate-50/50 dark:bg-slate-900/40 rounded-2xl p-4 border border-slate-100 dark:border-white/5">
-                                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">Entregues</span>
-                                    <span className="text-lg font-black text-slate-900 dark:text-white">{metrics.completedOrders}</span>
+                                <div className="bg-slate-50 dark:bg-slate-950 rounded-lg p-3 border border-slate-200 dark:border-slate-800">
+                                    <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider block mb-0.5">Entregues</span>
+                                    <span className="text-base font-bold text-slate-900 dark:text-white tabular-nums">{metrics.completedOrders}</span>
                                 </div>
                             </div>
 
                             {/* Info List */}
-                            <div className="space-y-3 mb-6 flex-1">
-                                <div className="flex items-center gap-3 text-xs font-bold text-slate-500">
-                                    <Mail size={14} className="text-slate-300" />
+                            <div className="space-y-2 mb-4 flex-1 text-xs text-slate-600 dark:text-slate-400">
+                                <div className="flex items-center gap-2">
+                                    <Mail size={13} className="text-slate-400 shrink-0" />
                                     <span className="truncate">{station.ownerEmail}</span>
                                 </div>
-                                <div className="flex items-center gap-3 text-xs font-bold text-slate-500">
-                                    <Phone size={14} className="text-slate-300" />
+                                <div className="flex items-center gap-2">
+                                    <Phone size={13} className="text-slate-400 shrink-0" />
                                     <span>{station.phoneNumber || 'N/A'}</span>
                                 </div>
-                                <div className="flex items-center gap-3 text-xs font-bold text-slate-500">
-                                    <MapPin size={14} className="text-slate-300" />
+                                <div className="flex items-center gap-2">
+                                    <MapPin size={13} className="text-slate-400 shrink-0" />
                                     <span className="truncate">{station.address || 'Local não definido'}</span>
                                 </div>
                             </div>
 
                             {/* Action Footer */}
-                            <div className="pt-4 border-t border-slate-50 dark:border-white/5 flex items-center justify-between">
+                            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                                 <button
                                     onClick={() => { setSecurityStation(station); setIsSecurityModalOpen(true); }}
-                                    className="px-4 py-2 bg-slate-50 hover:bg-blue-50 rounded-xl text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-blue-600 transition-all flex items-center gap-2 border border-slate-100"
+                                    className="h-8 px-3 bg-slate-50 dark:bg-slate-800 hover:border-[#006c55] rounded-lg text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition-colors flex items-center gap-1.5 border border-slate-200 dark:border-slate-700"
                                 >
-                                    <Shield size={14} /> Segurança
+                                    <Shield size={13} /> Segurança
                                 </button>
                                 <button
                                     onClick={() => { setShopToDelete(station); setIsDeleteModalOpen(true); }}

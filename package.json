@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test tests/admin-integrity.test.ts"
+    "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
     "canvas-confetti": "^1.9.4",
