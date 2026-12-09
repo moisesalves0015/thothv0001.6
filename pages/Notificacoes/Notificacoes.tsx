@@ -25,16 +25,34 @@ type NotifFilter = 'all' | 'unread' | 'connection' | 'academic' | 'system';
 const Notificacoes: React.FC = () => {
   const [filter, setFilter] = useState<NotifFilter>('all');
   const [notifs, setNotifs] = useState<ThothNotification[]>([]);
+  const [loading, setLoading] = useState(true);
   const { user } = useAuth();
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setNotifs([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    let settled = false;
+    const safetyTimer = window.setTimeout(() => {
+      if (!settled) setLoading(false);
+    }, 2500);
+
     const unsub = NotificationService.subscribeToNotifications(user.uid, (data) => {
+      settled = true;
+      window.clearTimeout(safetyTimer);
       setNotifs(data);
+      setLoading(false);
     });
-    return () => unsub();
+
+    return () => {
+      window.clearTimeout(safetyTimer);
+      unsub();
+    };
   }, [user]);
 
   const celebrate = () => {
@@ -188,10 +206,26 @@ const Notificacoes: React.FC = () => {
         ))}
       </div>
 
-      {/* Notifications List */}
+      {/* Notifications List (Lista única de alertas com skeleton de carregamento) */}
       <div className="space-y-2.5">
+        {loading && (
+          <div className="space-y-2.5">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div
+                key={i}
+                className="liquid-glass rounded-[20px] p-4 sm:p-5 border border-white/60 dark:border-white/10 flex items-center gap-4 animate-pulse"
+              >
+                <div className="w-11 h-11 rounded-2xl bg-slate-200 dark:bg-slate-800 shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3.5 w-1/3 bg-slate-200 dark:bg-slate-800 rounded" />
+                  <div className="h-3 w-2/3 bg-slate-100 dark:bg-slate-800/70 rounded" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         <AnimatePresence initial={false}>
-          {filteredNotifs.map((notif) => (
+          {!loading && filteredNotifs.map((notif) => (
             <motion.div
               key={notif.id}
               layout
@@ -296,7 +330,7 @@ const Notificacoes: React.FC = () => {
           ))}
         </AnimatePresence>
 
-        {filteredNotifs.length === 0 && (
+        {!loading && filteredNotifs.length === 0 && (
           <div className="liquid-glass rounded-[24px] py-14 px-6 flex flex-col items-center justify-center text-center">
             <div className="w-12 h-12 rounded-2xl bg-[#006c55]/10 dark:bg-emerald-400/12 text-[#006c55] dark:text-emerald-400 flex items-center justify-center mb-3">
               <Sparkles size={20} />

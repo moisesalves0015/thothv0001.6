@@ -1,265 +1,268 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-    Terminal, Play, CheckCircle2, XCircle, AlertTriangle,
-    Database, Shield, Server, Activity, RefreshCw, Cpu, Globe, Wifi, Users
+  Activity,
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+  RefreshCw,
+  Database,
+  ShieldCheck,
+  HardDrive,
+  Printer,
+  Wifi,
+  Clock,
+  Loader2,
 } from 'lucide-react';
-import { getDocs, query, collection, limit, orderBy, getCountFromServer } from 'firebase/firestore';
-import { db } from '../../../firebase';
-import { AreaChart, KpiCardSmall } from './ChartComponents';
+import { where } from 'firebase/firestore';
+import { auth, storage } from '../../../firebase';
+import { AdminService } from '../../../modules/admin/admin.service';
+
+type CheckStatus = 'ok' | 'warn' | 'error';
+
+interface DiagnosticCheck {
+  id: string;
+  label: string;
+  category: string;
+  status: CheckStatus;
+  detail: string;
+  recommendation?: string;
+  latencyMs?: number;
+}
 
 const SuperDiagnostic: React.FC = () => {
-    const [running, setRunning] = useState(false);
-    const [logs, setLogs] = useState<string[]>([]);
-    const [stats, setStats] = useState({
-        latency: 0,
-        dbHealth: 100,
-        storageEst: '0 MB', // Mock estimation
-        totalUsers: 0,
-        totalOrders: 0
+  const [checks, setChecks] = useState<DiagnosticCheck[]>([]);
+  const [running, setRunning] = useState(true);
+  const [lastRunAt, setLastRunAt] = useState<Date | null>(null);
+
+  const runDiagnostics = useCallback(async () => {
+    setRunning(true);
+    const results: DiagnosticCheck[] = [];
+
+    // 1. Auth Session Check
+    const currentUser = auth.currentUser;
+    results.push({
+      id: 'auth',
+      label: 'Sessão Firebase Auth',
+      category: 'Autenticação',
+      status: currentUser ? 'ok' : 'error',
+      detail: currentUser
+        ? `Autenticado como ${currentUser.email || currentUser.uid}`
+        : 'Nenhuma sessão autenticada ativa.',
+      recommendation: currentUser ? undefined : 'Faça login novamente para restaurar o token.',
     });
-    const [latencyHistory, setLatencyHistory] = useState<{ label: string, value: number }[]>([]);
-    const [clientInfo, setClientInfo] = useState<any>({});
 
-    const addLog = (msg: string) => setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ${msg}`]);
+    // 2. Firestore Connectivity + Main Collections Latency
+    const t0 = performance.now();
+    try {
+      const [usersCount, postsCount, disciplinesCount, stationsCount, pendingOrders] =
+        await Promise.all([
+          AdminService.getCount('users'),
+          AdminService.getCount('posts'),
+          AdminService.getCount('disciplines'),
+          AdminService.getCount('printerStations'),
+          AdminService.getCount('printRequests', [where('status', 'in', ['pending', 'printing'])]),
+        ]);
+      const latencyMs = Math.round(performance.now() - t0);
 
-    useEffect(() => {
-        // Capture Client Info
-        setClientInfo({
-            userAgent: navigator.userAgent,
-            platform: navigator.platform,
-            screen: `${window.screen.width}x${window.screen.height}`,
-            cores: navigator.hardwareConcurrency || 4,
-            memory: (navigator as any).deviceMemory ? `${(navigator as any).deviceMemory} GB` : 'N/A'
-        });
-    }, []);
+      results.push({
+        id: 'firestore',
+        label: 'Conexão Cloud Firestore',
+        category: 'Banco de Dados',
+        status: latencyMs < 1800 ? 'ok' : 'warn',
+        latencyMs,
+        detail: `Agregações respondendo em ${latencyMs}ms (${usersCount} usuários, ${postsCount} posts, ${disciplinesCount} disciplinas).`,
+        recommendation: latencyMs >= 1800 ? 'Latência elevada detectada na rede atual.' : undefined,
+      });
 
-    const runDiagnostic = async () => {
-        setRunning(true);
-        setLogs([]);
-        addLog('INICIANDO DIAGNÓSTICO PROFUNDO v2.1...');
+      results.push({
+        id: 'print_queue',
+        label: 'Filas de Impressão & Estações',
+        category: 'Operação Gráfica',
+        status: stationsCount > 0 ? 'ok' : 'warn',
+        detail: `${stationsCount} estação(ões) cadastrada(s) · ${pendingOrders} pedido(s) em fila/produção.`,
+        recommendation: stationsCount === 0 ? 'Cadastre ao menos uma gráfica parceira.' : undefined,
+      });
+    } catch {
+      results.push({
+        id: 'firestore',
+        label: 'Conexão Cloud Firestore',
+        category: 'Banco de Dados',
+        status: 'error',
+        detail: 'Falha ao executar consulta agregada no Firestore.',
+        recommendation: 'Verifique conexão de internet e regras do Firestore.',
+      });
+    }
 
-        let healthScore = 100;
+    // 3. Storage Bucket Config Check (without exposing credentials)
+    const bucketConfigured = Boolean(storage?.app?.options?.storageBucket);
+    results.push({
+      id: 'storage',
+      label: 'Firebase Storage',
+      category: 'Armazenamento',
+      status: bucketConfigured ? 'ok' : 'warn',
+      detail: bucketConfigured
+        ? 'Bucket de arquivos configurado e pronto para uploads.'
+        : 'Bucket de Storage não detectado na configuração.',
+    });
 
-        try {
-            // 1. Latency Test (Real)
-            addLog('Verificando latência do Firestore...');
-            const start = performance.now();
-            await getDocs(query(collection(db, 'printRequests'), limit(1)));
-            const end = performance.now();
-            const lat = Math.round(end - start);
-            setStats(s => ({ ...s, latency: lat }));
-            addLog(`Latência de Leitura: ${lat}ms ${lat < 100 ? '(Ótimo)' : lat < 500 ? '(Bom)' : '(Lento)'}`);
+    // 4. Service Worker / PWA Cache Status
+    const swSupported = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+    let swActive = false;
+    if (swSupported) {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        swActive = Boolean(reg?.active);
+      } catch {
+        swActive = false;
+      }
+    }
+    results.push({
+      id: 'pwa_sw',
+      label: 'Service Worker & Cache PWA',
+      category: 'Aplicativo',
+      status: swSupported ? 'ok' : 'warn',
+      detail: swActive
+        ? 'Service Worker ativo com auto-update e limpeza automática de cache.'
+        : swSupported
+          ? 'Suportado pelo navegador (modo desenvolvimento ou aguardando registro).'
+          : 'Service Worker não suportado neste ambiente.',
+    });
 
-            // Update History Graph
-            setLatencyHistory(prev => {
-                const newHist = [...prev, { label: new Date().toLocaleTimeString(), value: lat }];
-                return newHist.slice(-20); // Keep last 20
-            });
+    // 5. Network Online Status
+    const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    results.push({
+      id: 'network',
+      label: 'Conectividade de Rede',
+      category: 'Infraestrutura',
+      status: isOnline ? 'ok' : 'error',
+      detail: isOnline ? 'Navegador online e sincronizado.' : 'Navegador em modo offline.',
+    });
 
-            if (lat > 500) healthScore -= 10;
+    setChecks(results);
+    setLastRunAt(new Date());
+    setRunning(false);
+  }, []);
 
-            // 2. Database Scale (Real Counts)
-            addLog('Calculando tamanho da base de dados...');
+  useEffect(() => {
+    runDiagnostics();
+  }, [runDiagnostics]);
 
-            // Note: getCountFromServer is cost-efficient
-            const userColl = collection(db, 'users');
-            const orderColl = collection(db, 'printRequests');
+  const okCount = checks.filter((c) => c.status === 'ok').length;
+  const warnCount = checks.filter((c) => c.status === 'warn').length;
+  const errCount = checks.filter((c) => c.status === 'error').length;
 
-            const userSnap = await getCountFromServer(userColl);
-            const userCount = userSnap.data().count;
-            addLog(`Total Usuários Indexados: ${userCount}`);
-
-            const orderSnap = await getCountFromServer(orderColl);
-            const orderCount = orderSnap.data().count;
-            addLog(`Total Pedidos Indexados: ${orderCount}`);
-
-            setStats(s => ({ ...s, totalUsers: userCount, totalOrders: orderCount }));
-
-            // 3. Storage Estimator (Mock based on counts)
-            const estSizeMB = ((userCount * 2) + (orderCount * 5)) / 1024; // Assume 2KB per user, 5KB per order
-            setStats(s => ({ ...s, storageEst: `${estSizeMB.toFixed(2)} MB` }));
-            addLog(`Estimativa de Storage JSON: ${estSizeMB.toFixed(2)} MB`);
-
-            // 4. Integrity Check (Sample)
-            addLog('Verificando integridade de dados (Amostragem: 50)...');
-            const recentOrders = await getDocs(query(collection(db, 'printRequests'), orderBy('timestamp', 'desc'), limit(50)));
-            let anomalyCount = 0;
-
-            recentOrders.docs.forEach(d => {
-                const data = d.data();
-                // FIX: Use customerId instead of userId as per types.ts
-                if (!data.customerId) {
-                    addLog(`[ALERTA] Pedido ${d.id} sem identificador de cliente (customerId)!`);
-                    anomalyCount++;
-                }
-                if (data.totalPrice === undefined) {
-                    addLog(`[ALERTA] Pedido ${d.id} sem campo de precificação (totalPrice)!`);
-                    anomalyCount++;
-                }
-            });
-
-            if (anomalyCount === 0) {
-                addLog('Integridade Referencial: 100% (Consistência validada)');
-            } else {
-                addLog(`Anomalias Detectadas: ${anomalyCount}. Recomenda-se auditoria manual.`);
-                healthScore -= (anomalyCount * 5);
-            }
-
-            // 5. Client Environment
-            addLog(`Ambiente Cliente: ${clientInfo.platform} | Performance: ${clientInfo.cores} Cores`);
-            if (clientInfo.userAgent.includes('Edg')) addLog('Navegador: Microsoft Edge (Optimized)');
-            else if (clientInfo.userAgent.includes('Chrome')) addLog('Navegador: Google Chrome (Stable)');
-            else addLog('Navegador: UserAgent Analysis Active');
-
-        } catch (error: any) {
-            addLog(`[ERRO CRÍTICO] Falha na execução do protocolo: ${error.message}`);
-            healthScore -= 50;
-        }
-
-        const finalScore = Math.max(0, healthScore);
-        setStats(s => ({ ...s, dbHealth: finalScore }));
-        addLog(`PROTOCOLO FINALIZADO. Pontuação de Saúde: ${finalScore}/100`);
-        setRunning(false);
-    };
-
-    return (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-10 animate-in fade-in slide-in-from-bottom-6 duration-1000">
-            {/* Control Panel */}
-            <div className="lg:col-span-1 space-y-8">
-                {/* Main Status Card */}
-                <div className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[40px] p-10 relative overflow-hidden text-center group shadow-sm">
-                    <div className="absolute inset-0 bg-gradient-to-b from-[#006c55]/5 to-transparent"></div>
-                    <div className="relative z-10 flex flex-col items-center">
-                        <div className={`w-32 h-32 rounded-full flex items-center justify-center mb-8 transition-all duration-1000 ring-8 ${running ? 'bg-blue-50 text-blue-500 ring-blue-50 animate-pulse' :
-                            stats.dbHealth > 80 ? 'bg-emerald-50 text-[#006c55] ring-emerald-50' :
-                                'bg-red-50 text-red-500 ring-red-50'
-                            }`}>
-                            <Activity size={56} strokeWidth={1} />
-                        </div>
-                        <h2 className="text-5xl font-black text-slate-900 dark:text-white mb-3 tracking-tighter">{stats.dbHealth}%</h2>
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em]">Health Index Alpha</p>
-
-                        <button
-                            onClick={runDiagnostic}
-                            disabled={running}
-                            className={`mt-10 w-full py-5 rounded-[24px] font-black text-xs uppercase tracking-[0.2em] transition-all flex items-center justify-center gap-3 shadow-xl hover:translate-y-[-2px] ${
-                                running 
-                                ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                                : 'bg-slate-900 text-white hover:shadow-2xl active:scale-95'
-                            }`}
-                        >
-                            {running ? <RefreshCw className="animate-spin" size={16} /> : <Play size={16} fill="currentColor" />}
-                            {running ? 'Relatório em Curso' : 'Deep System Scan'}
-                        </button>
-                    </div>
-                </div>
-
-                {/* Environment Info */}
-                <div className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[40px] p-10 shadow-sm relative overflow-hidden group">
-                     <div className="absolute top-0 right-0 w-40 h-40 bg-slate-50 dark:bg-white/[0.02] rounded-full blur-[50px] -mr-10 -mt-10 transition-all duration-700 group-hover:bg-[#006c55]/5"></div>
-                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-8 flex items-center gap-3">
-                        <Cpu size={14} className="text-[#006c55]" /> Architecture Spec
-                    </h3>
-                    <div className="space-y-6">
-                        {[
-                            { label: 'OS Plateform', value: clientInfo.platform },
-                            { label: 'Viewport', value: clientInfo.screen },
-                            { label: 'Compute Cores', value: clientInfo.cores },
-                            { label: 'Virtual Memory', value: clientInfo.memory }
-                        ].map((item, idx) => (
-                            <div key={idx} className="flex justify-between items-center group/row">
-                                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{item.label}</span>
-                                <span className="font-mono text-[10px] font-bold text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-900/50 px-3 py-1.5 rounded-xl border border-slate-100 dark:border-white/5 group-hover/row:border-[#006c55]/30 transition-all">{item.value || 'N/A'}</span>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            </div>
-
-            {/* Metrics & Terminal */}
-            <div className="lg:col-span-2 space-y-8">
-                {/* Real Metrics Grid */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-                    {[
-                        { label: 'Latency', value: `${stats.latency}ms`, icon: Wifi, color: stats.latency < 200 ? 'text-emerald-500' : 'text-amber-500' },
-                        { label: 'Users', value: stats.totalUsers, icon: Users, color: 'text-slate-900 dark:text-white' },
-                        { label: 'Orders', value: stats.totalOrders, icon: Database, color: 'text-slate-900 dark:text-white' },
-                        { label: 'Data Vol', value: stats.storageEst, icon: Server, color: 'text-blue-500' }
-                    ].map((m, i) => (
-                        <div key={i} className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 p-6 rounded-[32px] shadow-sm hover:translate-y-[-2px] transition-all">
-                            <span className="text-[9px] font-black uppercase text-slate-400 tracking-widest block mb-2">{m.label}</span>
-                            <div className="flex items-end justify-between">
-                                <span className={`text-xl font-black ${m.color} tracking-tighter`}>{m.value}</span>
-                                <m.icon size={16} className="text-slate-300 mb-1" />
-                            </div>
-                        </div>
-                    ))}
-                </div>
-
-                {/* Latency Graph (If history exists) */}
-                {latencyHistory.length > 2 && (
-                    <div className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[40px] p-8 h-56 relative overflow-hidden shadow-sm shadow-emerald-500/5">
-                        <div className="flex justify-between items-center mb-8 relative z-10">
-                            <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Fluxo de Conectividade</h3>
-                            <div className="flex items-center gap-2">
-                                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                                <span className="text-[9px] font-black text-emerald-500 uppercase tracking-widest">Ativo</span>
-                            </div>
-                        </div>
-                        <div className="absolute inset-0 pt-16 px-4">
-                            <AreaChart data={latencyHistory} color="emerald" height="h-full" />
-                        </div>
-                    </div>
-                )}
-
-                {/* Terminal */}
-                <div className="bg-slate-900 border border-slate-800 rounded-[40px] overflow-hidden flex flex-col h-[450px] shadow-2xl relative">
-                    {/* Glass Overlay on Terminal Header */}
-                    <div className="bg-white/5 backdrop-blur-md px-8 py-5 border-b border-white/5 flex items-center justify-between relative z-20">
-                        <div className="flex items-center gap-3">
-                            <div className="p-2 bg-emerald-500/10 rounded-xl">
-                                <Terminal size={14} className="text-emerald-500" />
-                            </div>
-                            <span className="text-[10px] font-black font-mono tracking-widest text-slate-300">THOTH-MONITOR.sh</span>
-                        </div>
-                        <div className="flex gap-2">
-                             <div className="w-3 h-3 rounded-full bg-white/5 flex items-center justify-center cursor-pointer hover:bg-red-500/40 transition-all border border-white/5"></div>
-                             <div className="w-3 h-3 rounded-full bg-white/5 flex items-center justify-center cursor-pointer hover:bg-amber-500/40 transition-all border border-white/5"></div>
-                             <div className="w-3 h-3 rounded-full bg-white/10 flex items-center justify-center cursor-pointer hover:bg-emerald-500/40 transition-all border border-white/5"></div>
-                        </div>
-                    </div>
-                    <div className="p-10 font-mono text-[11px] overflow-y-auto flex-1 no-scrollbar space-y-4 relative z-10 bg-[#0c111a]">
-                        {logs.length === 0 && (
-                            <div className="flex flex-col items-center justify-center h-full opacity-20 transform translate-y-[-20px]">
-                                <RefreshCw size={40} className="mb-4 animate-spin-slow" />
-                                <p className="text-[10px] font-black uppercase tracking-[0.4em]">Initialize Deep Scan</p>
-                            </div>
-                        )}
-                        {logs.map((log, i) => (
-                            <div key={i} className="flex gap-5 text-slate-400 group animate-in slide-in-from-left-2 duration-300">
-                                <span className="opacity-20 select-none font-black text-[10px] w-8">{i.toString().padStart(3, '0')}</span>
-                                <span className={`flex-1 ${
-                                    log.includes('[ERRO]') ? 'text-red-400' : 
-                                    log.includes('[ALERTA]') ? 'text-amber-400' : 
-                                    log.includes('CONCLUÍDO') ? 'text-emerald-400 font-black' :
-                                    'text-slate-300'
-                                }`}>
-                                    <span className="opacity-40 mr-2 text-[10px]">{log.split(']')[0]}]</span>
-                                    {log.split(']')[1]}
-                                </span>
-                            </div>
-                        ))}
-                        {running && (
-                            <div className="flex items-center gap-3 py-2 pl-12 text-[#006c55]">
-                                <div className="w-2 h-2 bg-[#006c55] rounded-full animate-ping"></div>
-                                <span className="text-[10px] font-black uppercase tracking-[0.3em]">Querying Cluster Data...</span>
-                            </div>
-                        )}
-                    </div>
-                </div>
-            </div>
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+        <div>
+          <div className="flex items-center gap-2">
+            <Activity size={15} className="text-[#006c55] dark:text-emerald-400" />
+            <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-900 dark:text-white">
+              Diagnóstico Operacional do Sistema
+            </h3>
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
+            <span>Thoth Suite v1.6</span>
+            {lastRunAt && (
+              <span className="inline-flex items-center gap-1 tabular-nums">
+                · <Clock size={10} /> Última verificação: {lastRunAt.toLocaleTimeString('pt-BR')}
+              </span>
+            )}
+          </p>
         </div>
-    );
+
+        <button
+          type="button"
+          disabled={running}
+          onClick={runDiagnostics}
+          className="h-8 px-3 rounded-lg bg-[#006c55] hover:bg-[#005845] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 self-start sm:self-auto"
+        >
+          {running ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+          <span>Executar Verificação</span>
+        </button>
+      </div>
+
+      {/* Summary Strip */}
+      <div className="grid grid-cols-3 gap-3">
+        <div className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3">
+          <span className="text-[10px] font-semibold uppercase text-slate-500 block">Saudáveis</span>
+          <span className="text-xl font-bold tabular-nums text-[#006c55] dark:text-emerald-400">
+            {okCount}
+          </span>
+        </div>
+        <div className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3">
+          <span className="text-[10px] font-semibold uppercase text-slate-500 block">Alertas</span>
+          <span className="text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
+            {warnCount}
+          </span>
+        </div>
+        <div className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3">
+          <span className="text-[10px] font-semibold uppercase text-slate-500 block">Falhas</span>
+          <span className="text-xl font-bold tabular-nums text-rose-600 dark:text-rose-400">
+            {errCount}
+          </span>
+        </div>
+      </div>
+
+      {/* Checks List */}
+      <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden bg-white dark:bg-slate-900">
+        {checks.map((item) => (
+          <div
+            key={item.id}
+            className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="mt-0.5 shrink-0">
+                {item.status === 'ok' ? (
+                  <CheckCircle2 size={16} className="text-[#006c55] dark:text-emerald-400" />
+                ) : item.status === 'warn' ? (
+                  <AlertTriangle size={16} className="text-amber-500" />
+                ) : (
+                  <XCircle size={16} className="text-rose-500" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                    {item.label}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[9.5px] font-semibold text-slate-500 uppercase">
+                    {item.category}
+                  </span>
+                  {typeof item.latencyMs === 'number' && (
+                    <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+                      {item.latencyMs}ms
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11.5px] text-slate-600 dark:text-slate-400 mt-0.5">
+                  {item.detail}
+                </p>
+                {item.recommendation && (
+                  <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 mt-1">
+                    Recomendação: {item.recommendation}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <span
+              className={`self-start sm:self-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${
+                item.status === 'ok'
+                  ? 'bg-emerald-500/10 text-[#006c55] dark:text-emerald-400'
+                  : item.status === 'warn'
+                    ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                    : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {item.status === 'ok' ? 'Operacional' : item.status === 'warn' ? 'Atenção' : 'Erro'}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 };
 
 export default SuperDiagnostic;

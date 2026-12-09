@@ -109,7 +109,9 @@ const Topbar = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const isAdmin = userProfile?.role?.toLowerCase() === 'admin';
+  const roleLower = userProfile?.role?.toLowerCase() || '';
+  const isAdmin = roleLower === 'admin';
+  const hasCrmAccess = isAdmin || roleLower === 'moderador' || roleLower === 'moderator';
 
   useEffect(() => {
     const checkAccess = async () => {
@@ -316,10 +318,10 @@ const Topbar = () => {
               </button>
             )}
 
-            {isAdmin && (
+            {hasCrmAccess && (
               <button
                 type="button"
-                onClick={() => navigateTo('/portal-ultra-secreto-thoth-crm')}
+                onClick={() => navigateTo('/portal-ultra-secreto-thoth-crm/monitoramento')}
                 className="w-full flex items-center gap-3 p-2.5 rounded-2xl bg-white/75 dark:bg-white/[0.04] hover:bg-slate-900/5 dark:hover:bg-white/[0.09] border border-slate-200/70 dark:border-white/[0.08] transition-all active:scale-[0.99]"
               >
                 <div className="w-9 h-9 rounded-xl bg-slate-900/10 dark:bg-white/10 flex items-center justify-center text-slate-800 dark:text-white shrink-0">

@@ -96,7 +96,7 @@ test('Página MarketingAdmin: CRUD, prévia ao vivo, duplicação, play/pause, t
   assert.ok(src.includes('handleExportCsv'));
   assert.ok(src.includes('Prévia ao Vivo'));
   assert.ok(src.includes('home_banner'));
-  assert.ok(src.includes('feed_sponsored'));
+  assert.ok(src.includes('AD_PLACEMENTS_CONFIG'));
 });
 
 test('Página GovernanceAdmin: matriz RBAC, fluxo de auditoria, diagnóstico e CSV', () => {
@@ -127,4 +127,52 @@ test('Integração Usuário Final: Modo Manutenção, Aviso Global, Conta Suspen
   const signupSrc = readPage('pages/Auth/Signup.tsx');
   assert.ok(signupSrc.includes('allowNewSignups'));
   assert.ok(signupSrc.includes('allowedEmailDomains'));
+});
+
+test('Step-Up Authentication (MFA / Reautenticação Firebase) sem localStorage e integrada em SystemConfigAdmin', () => {
+  const modalSrc = readPage('components/admin/StepUpAuthModal.tsx');
+  assert.ok(modalSrc.includes('reauthenticateWithCredential'));
+  assert.ok(modalSrc.includes('reauthenticateWithPopup'));
+  assert.ok(modalSrc.includes('STEP_UP_AUTH_SUCCESS'));
+  assert.ok(modalSrc.includes('STEP_UP_AUTH_DENIED'));
+  assert.ok(!modalSrc.includes('localStorage.setItem') && !modalSrc.includes('localStorage.getItem'), 'StepUpAuthModal não deve armazenar tokens/grants no localStorage');
+
+  const sysCfgSrc = readPage('pages/Admin/SystemConfigAdmin.tsx');
+  assert.ok(sysCfgSrc.includes('StepUpAuthModal'));
+  assert.ok(sysCfgSrc.includes('hasRecentStepUpAuth'));
+});
+
+test('UserAnalytics e SuperDiagnostic modernizados no design system CRM operacional', () => {
+  const analyticsSrc = readPage('pages/Admin/Dashboard/UserAnalytics.tsx');
+  assert.ok(!analyticsSrc.includes('rounded-[32px]'), 'UserAnalytics não deve usar bordas legadas rounded-[32px]');
+  assert.ok(!analyticsSrc.includes('font-black'), 'UserAnalytics não deve usar tipografia legada font-black');
+  assert.ok(analyticsSrc.includes('Moderador'));
+
+  const diagSrc = readPage('pages/Admin/Dashboard/SuperDiagnostic.tsx');
+  assert.ok(!diagSrc.includes('rounded-[32px]'), 'SuperDiagnostic não deve usar bordas legadas rounded-[32px]');
+  assert.ok(diagSrc.includes('AdminService.getCount'));
+  assert.ok(diagSrc.includes('serviceWorker'));
+  assert.ok(diagSrc.includes('printerStations'));
+});
+
+test('GovernanceAdmin lê logs reais de adminAuditLogs no Firestore', () => {
+  const govSrc = readPage('pages/Admin/GovernanceAdmin.tsx');
+  assert.ok(govSrc.includes('adminAuditLogs'));
+  assert.ok(govSrc.includes('Auditoria Admin'));
+});
+
+test('Firestore Rules bloqueiam auto-escalação de privilégios em users/{userId}', () => {
+  const rulesSrc = readPage('firestore.rules');
+  assert.ok(rulesSrc.includes("affectedKeys().hasAny(['role', 'isAdmin', 'verified', 'suspended'])"));
+  assert.ok(rulesSrc.includes("!request.resource.data.keys().hasAny(['isAdmin'])"));
+});
+
+test('Paridade Mobile/Desktop na navegação CRM e ausência de rota /calendario duplicada', () => {
+  const topbarSrc = readPage('components/layout/Topbar.tsx');
+  assert.ok(topbarSrc.includes('hasCrmAccess'));
+  assert.ok(topbarSrc.includes('/portal-ultra-secreto-thoth-crm/monitoramento'));
+
+  const appSrc = readPage('App.tsx');
+  const calendarioMatches = appSrc.match(/path="\/calendario"/g) || [];
+  assert.equal(calendarioMatches.length, 1, 'Rota /calendario não deve estar duplicada em App.tsx');
 });

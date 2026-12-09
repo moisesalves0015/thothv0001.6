@@ -1,12 +1,21 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import confetti from 'canvas-confetti';
-import { UserPlus, Sparkles, Clock, ArrowRight, Ban, Trash2 } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import {
+  UserPlus,
+  Sparkles,
+  Clock,
+  Ban,
+  Trash2,
+  Users,
+  RefreshCw,
+  AlertCircle,
+} from 'lucide-react';
 import ConnectionCard from '../../components/shared/ConnectionCard';
 import ConnectionCardSkeleton from '../../components/shared/ConnectionCardSkeleton';
+import PlatformAdSlot from '../../components/shared/PlatformAdSlot';
 import { ConnectionService } from '../../modules/connection/connection.service';
 import { Author } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
-import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 
 // Subcomponents
@@ -15,7 +24,6 @@ import FilterBar from './components/FilterBar';
 import ConfirmationModal from './components/ConfirmationModal';
 import FeedbackToast, { ToastProps } from './components/FeedbackToast';
 
-// Tipo Extendido
 type ConnectionAuthor = Author & { connectedAt?: string };
 
 const Conexoes: React.FC = () => {
@@ -28,68 +36,75 @@ const Conexoes: React.FC = () => {
   const [connections, setConnections] = useState<ConnectionAuthor[]>([]);
   const [suggestions, setSuggestions] = useState<Author[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // UI States
+  const [networkTab, setNetworkTab] = useState<'connections' | 'suggestions'>('connections');
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState<'recent' | 'az'>('recent');
   const [toast, setToast] = useState<ToastProps | null>(null);
-  const [confirmModal, setConfirmModal] = useState<{ isOpen: boolean, targetId: string, name: string } | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    targetId: string;
+    name: string;
+  } | null>(null);
 
-  // Carregar Dados
-  useEffect(() => {
-    const fetchData = async () => {
-      if (!user) return;
-      try {
-        // 1. User Data
-        const userDoc = await getDoc(doc(db, "users", user.uid));
-        if (userDoc.exists()) {
-          const data = userDoc.data();
-          setCurrentUserData({
-            id: user.uid,
-            name: data.fullName || data.name,
-            username: data.username,
-            avatar: data.photoURL,
-            university: data.university,
-            stats: data.stats
-          });
-        }
+  const showToast = (message: string, type: 'success' | 'error') => {
+    setToast({ message, type, onClose: () => setToast(null) });
+  };
 
-        // 2. Received Requests (Existing Service)
-        const reqs = await ConnectionService.getPendingRequests(user.uid);
-        setPendingRequests(reqs);
+  const fetchData = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const [userDoc, reqs, sentData, conns, suggs] = await Promise.all([
+        getDoc(doc(db, 'users', user.uid)),
+        ConnectionService.getPendingRequests(user.uid),
+        ConnectionService.getSentRequests(user.uid),
+        ConnectionService.getConnections(user.uid),
+        ConnectionService.getSuggestions(user.uid),
+      ]);
 
-        // 3. Sent Requests (New Service Method)
-        const sentData = await ConnectionService.getSentRequests(user.uid);
-        setSentRequests(sentData);
-
-        // 4. Accepted Connections
-        const conns = await ConnectionService.getConnections(user.uid);
-        setConnections(conns);
-
-        // 5. Suggestions
-        const suggs = await ConnectionService.getSuggestions(user.uid);
-        setSuggestions(suggs);
-
-      } catch (error) {
-        console.error(error);
-        showToast("Erro ao carregar dados.", "error");
-      } finally {
-        setLoading(false);
+      if (userDoc.exists()) {
+        const data = userDoc.data();
+        setCurrentUserData({
+          id: user.uid,
+          name: data.fullName || data.name,
+          username: data.username,
+          avatar: data.photoURL,
+          university: data.university,
+          stats: data.stats,
+        });
       }
-    };
-    fetchData();
+
+      setPendingRequests(reqs);
+      setSentRequests(sentData);
+      setConnections(conns);
+      setSuggestions(suggs);
+    } catch (error) {
+      console.error(error);
+      setErrorMsg('Não foi possível carregar suas conexões no momento.');
+      showToast('Erro ao carregar dados.', 'error');
+    } finally {
+      setLoading(false);
+    }
   }, [user]);
 
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
 
   // Computed Lists
   const filteredConnections = useMemo(() => {
     let result = [...connections];
     if (searchTerm.trim()) {
       const lower = searchTerm.toLowerCase();
-      result = result.filter(c =>
-        c.name.toLowerCase().includes(lower) ||
-        (c.username && c.username.toLowerCase().includes(lower)) ||
-        (c.university && c.university.toLowerCase().includes(lower))
+      result = result.filter(
+        (c) =>
+          c.name.toLowerCase().includes(lower) ||
+          (c.username && c.username.toLowerCase().includes(lower)) ||
+          (c.university && c.university.toLowerCase().includes(lower))
       );
     }
     if (sortBy === 'az') {
@@ -97,47 +112,48 @@ const Conexoes: React.FC = () => {
     } else {
       result.sort((a, b) => {
         const da = a.connectedAt ? new Date(a.connectedAt).getTime() : 0;
-        const db = b.connectedAt ? new Date(b.connectedAt).getTime() : 0;
-        return db - da;
+        const dbTime = b.connectedAt ? new Date(b.connectedAt).getTime() : 0;
+        return dbTime - da;
       });
     }
     return result;
   }, [connections, searchTerm, sortBy]);
 
+  const filteredSuggestions = useMemo(() => {
+    let result = [...suggestions];
+    if (searchTerm.trim()) {
+      const lower = searchTerm.toLowerCase();
+      result = result.filter(
+        (s) =>
+          s.name.toLowerCase().includes(lower) ||
+          (s.username && s.username.toLowerCase().includes(lower)) ||
+          (s.university && s.university.toLowerCase().includes(lower))
+      );
+    }
+    if (sortBy === 'az') {
+      result.sort((a, b) => a.name.localeCompare(b.name));
+    }
+    return result;
+  }, [suggestions, searchTerm, sortBy]);
 
   // Actions
-  const celebrate = () => {
-    confetti({
-      particleCount: 100,
-      spread: 70,
-      origin: { y: 0.6 },
-      colors: ['#006c55', '#d9f1a2', '#ffffff']
-    });
-  };
-
-  const showToast = (message: string, type: 'success' | 'error') => {
-    setToast({ message, type, onClose: () => setToast(null) });
-  };
-
   const handleAcceptRequest = (author: Author) => {
-    // Optimistic UI
-    setPendingRequests(prev => prev.filter(p => p.id !== author.id));
-    setConnections(prev => [{ ...author, connectedAt: new Date().toISOString() } as ConnectionAuthor, ...prev]);
-    showToast(`Você agora está conectado com ${author.name.split(' ')[0]}`, "success");
-    // Removido celebrate() daqui pois o ConnectionCard já faz internamente
-  };
-
-  const handleRejectRequest = (id: string, name: string) => {
-    setPendingRequests(prev => prev.filter(p => p.id !== id));
-    showToast(`Solicitação de ${name} recusada.`, "success");
+    setPendingRequests((prev) => prev.filter((p) => p.id !== author.id));
+    setConnections((prev) => [
+      { ...author, connectedAt: new Date().toISOString() } as ConnectionAuthor,
+      ...prev,
+    ]);
+    showToast(`Você agora está conectado com ${author.name.split(' ')[0]}`, 'success');
   };
 
   const handleCancelSent = async (id: string) => {
-    // UI updatehandled by ConnectionCard normally, but for the specific Sent list we manual update
-    if (user) {
+    if (!user) return;
+    try {
       await ConnectionService.removeConnection(user.uid, id, false);
-      setSentRequests(prev => prev.filter(p => p.id !== id));
-      showToast("Solicitação cancelada.", "success");
+      setSentRequests((prev) => prev.filter((p) => p.id !== id));
+      showToast('Solicitação cancelada.', 'success');
+    } catch {
+      showToast('Erro ao cancelar solicitação.', 'error');
     }
   };
 
@@ -147,214 +163,311 @@ const Conexoes: React.FC = () => {
 
   const executeRemoveConnection = async () => {
     if (!confirmModal || !user) return;
-
     try {
       await ConnectionService.removeConnection(user.uid, confirmModal.targetId, true);
-      setConnections(prev => prev.filter(c => c.id !== confirmModal.targetId));
-      showToast("Conexão removida com sucesso.", "success");
-    } catch (error) {
-      showToast("Erro ao remover conexão.", "error");
+      setConnections((prev) => prev.filter((c) => c.id !== confirmModal.targetId));
+      showToast('Conexão removida com sucesso.', 'success');
+    } catch {
+      showToast('Erro ao remover conexão.', 'error');
     } finally {
       setConfirmModal(null);
     }
   };
 
   return (
-    <div className="flex flex-col gap-12 w-full max-w-[1600px] mx-auto animate-in fade-in duration-500 pb-24">
-
-      {/* Header */}
+    <div className="flex flex-col gap-6 w-full max-w-[1400px] mx-auto animate-in fade-in duration-500 pb-24">
+      {/* Cabeçalho com contadores */}
       <StatsHeader
         connectionCount={connections.length}
         pendingCount={pendingRequests.length}
         sentCount={sentRequests.length}
       />
 
-      {/* SECTION: PENDING (RECEIVED) */}
-      {pendingRequests.length > 0 && (
-        <section className="bg-amber-50/50 rounded-3xl p-6 border border-amber-100/50">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-amber-600 shadow-sm">
-              <UserPlus size={20} strokeWidth={2.5} />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-slate-800">Solicitações Recebidas</h2>
-              <p className="text-xs text-slate-500 font-bold uppercase tracking-wide">Pessoas querendo conectar</p>
-            </div>
+      {errorMsg && (
+        <div className="liquid-glass rounded-2xl p-4 border border-rose-200 dark:border-rose-500/30 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+            <AlertCircle size={16} />
+            <span>{errorMsg}</span>
           </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-8">
-            {pendingRequests.map(req => (
-              <div key={req.id} className="flex justify-center">
-                <ConnectionCard
-                  author={req}
-                  currentUid={user?.uid}
-                  currentUserData={currentUserData}
-                  initialStatus="pending_received"
-                  onActionComplete={() => handleAcceptRequest(req)} // Card handles logic, we update UI
-                // Not perfect: Card calls accept, then we verify? 
-                // Hack: ConnectionCard calls onActionComplete AFTER success. 
-                // We pass a dummy 'accept' here assuming card did it, OR we rely on standard card behavior
-                // Actually, let's keep it simple: Card does the logic, calls this cb, we update lists.
-                // Wait, if Card does logic, we shouldn't duplicate toast if feasible.
-                />
-              </div>
-            ))}
-          </div>
-        </section>
+          <button
+            type="button"
+            onClick={fetchData}
+            className="h-8 px-3 rounded-xl bg-rose-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-rose-700 transition-colors"
+          >
+            <RefreshCw size={12} />
+            Tentar novamente
+          </button>
+        </div>
       )}
 
-      {/* SECTION: SENT REQUESTS (New Feature) */}
-      {sentRequests.length > 0 && (
-        <section className="bg-blue-50/50 rounded-3xl p-6 border border-blue-100/50">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center text-blue-600 shadow-sm">
-              <Clock size={20} strokeWidth={2.5} />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-slate-800">Convites Enviados</h2>
-              <p className="text-xs text-slate-500 font-bold uppercase tracking-wide">Aguardando resposta</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-8">
-            {sentRequests.map(req => (
-              <div key={req.id} className="flex justify-center relative group">
-                <ConnectionCard
-                  author={req}
-                  currentUid={user?.uid}
-                  currentUserData={currentUserData}
-                  initialStatus="pending_sent"
-                // We need to allow cancelling. Card has "clock" disabled. 
-                // We can overlay a cancel button or modify Card.
-                // Let's modify Card interactively? No, let's wrap it with a helper act
-                />
-                <button
-                  onClick={() => handleCancelSent(req.id)}
-                  className="absolute top-2 right-2 p-1.5 bg-red-100/90 hover:bg-red-200 text-red-500 rounded-lg opacity-0 group-hover:opacity-100 transition-all scale-90 hover:scale-100 shadow-sm z-10"
-                  title="Cancelar solicitação"
-                >
-                  <Ban size={14} />
-                </button>
+      {/* GRADE SUPERIOR: 2 CAIXAS ORGANIZADAS (Solicitações Recebidas + Convites Enviados) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+        {/* CAIXA 1: SOLICITAÇÕES RECEBIDAS */}
+        <section className="liquid-glass rounded-[24px] p-5 border border-white/60 dark:border-white/10 shadow-sm flex flex-col">
+          <div className="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-200/70 dark:border-white/10">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <UserPlus size={19} />
               </div>
-            ))}
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  Solicitações Recebidas
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Pessoas aguardando sua aprovação
+                </p>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-full text-xs font-bold tabular-nums bg-amber-500/15 text-amber-700 dark:text-amber-300">
+              {pendingRequests.length}
+            </span>
           </div>
-        </section>
-      )}
 
-      {/* SECTION: NETWORK */}
-      <section className="flex flex-col gap-6">
-
-        <FilterBar
-          searchTerm={searchTerm}
-          setSearchTerm={setSearchTerm}
-          sortBy={sortBy}
-          setSortBy={setSortBy}
-          totalResults={filteredConnections.length}
-        />
-
-        <div className="min-h-[200px]">
           {loading ? (
-            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5">
-              {[1, 2, 3, 4, 5, 6].map(i => <ConnectionCardSkeleton key={i} />)}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <ConnectionCardSkeleton key={i} />
+              ))}
             </div>
-          ) : filteredConnections.length > 0 ? (
-            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-8 animate-in fade-in duration-500">
-              {filteredConnections.map(conn => (
-                <div key={conn.id} className="flex justify-center relative group/card">
+          ) : pendingRequests.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center py-8 text-center">
+              <UserPlus size={26} className="text-slate-300 dark:text-slate-600 mb-2" />
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Nenhuma solicitação pendente
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Novos convites recebidos aparecerão aqui com prioridade.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              {pendingRequests.map((req) => (
+                <div key={req.id} className="flex justify-center">
                   <ConnectionCard
-                    author={conn}
+                    author={req}
                     currentUid={user?.uid}
                     currentUserData={currentUserData}
-                    initialStatus="accepted"
-                    onActionComplete={() => confirmRemoveConnection(conn.id, conn.name)}
-                  // Hack: Card 'remove' button would trigger service. 
-                  // We want to intercept. Card implementation of 'remove' logic might need adjustment 
-                  // or we just rely on Card doing it and we confirm BEFORE calling Card?
-                  // Since Card has internal handleAction, we can't easily intercept unless we change Card props.
-                  // For now, let's assume specific "Remove" button on Card calls onActionComplete? 
-                  // Actually Card implementation calls service THEN onActionComplete.
-                  // To support "Confirm before action", we need to control the action trigger.
-                  // Quick fix: Add specific "Delete" button wrapper here like we did for Cancel.
+                    initialStatus="pending_received"
+                    onActionComplete={() => handleAcceptRequest(req)}
                   />
-                  {/* Custom Delete Trigger Overlay (Only shows on accepted cards in this view) */}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* CAIXA 2: CONVITES ENVIADOS */}
+        <section className="liquid-glass rounded-[24px] p-5 border border-white/60 dark:border-white/10 shadow-sm flex flex-col">
+          <div className="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-200/70 dark:border-white/10">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                <Clock size={19} />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  Convites Enviados
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Solicitações aguardando resposta
+                </p>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-full text-xs font-bold tabular-nums bg-sky-500/15 text-sky-700 dark:text-sky-300">
+              {sentRequests.length}
+            </span>
+          </div>
+
+          {loading ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <ConnectionCardSkeleton key={i} />
+              ))}
+            </div>
+          ) : sentRequests.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center py-8 text-center">
+              <Clock size={26} className="text-slate-300 dark:text-slate-600 mb-2" />
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Nenhum convite enviado pendente
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Explore sugestões abaixo para expandir sua rede acadêmica.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              {sentRequests.map((req) => (
+                <div key={req.id} className="flex flex-col items-center gap-2 relative">
+                  <ConnectionCard
+                    author={req}
+                    currentUid={user?.uid}
+                    currentUserData={currentUserData}
+                    initialStatus="pending_sent"
+                  />
                   <button
-                    onClick={(e) => { e.stopPropagation(); confirmRemoveConnection(conn.id, conn.name); }}
-                    className="absolute top-2 right-2 p-1.5 bg-slate-900/10 hover:bg-red-500 text-slate-600 hover:text-white rounded-lg opacity-0 group-hover/card:opacity-100 transition-all backdrop-blur-sm z-10"
-                    title="Remover conexão"
+                    type="button"
+                    onClick={() => handleCancelSent(req.id)}
+                    className="h-7 px-2.5 rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-300 hover:bg-rose-100 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                    title="Cancelar solicitação"
                   >
-                    <Trash2 size={14} />
+                    <Ban size={12} />
+                    Cancelar convite
                   </button>
                 </div>
               ))}
             </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center py-20 px-4 text-center border-2 border-dashed border-slate-200 rounded-3xl bg-slate-50/50">
-              <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center text-slate-300 mb-4">
-                <Sparkles size={32} />
-              </div>
-              <h3 className="text-lg font-bold text-slate-700">
-                {searchTerm ? `Nenhum resultado para "${searchTerm}"` : "Sua rede está vazia"}
-              </h3>
-              <p className="text-slate-500 max-w-sm mt-2">
-                {searchTerm
-                  ? "Tente buscar por outro nome ou verifique a ortografia."
-                  : "Conecte-se com colegas e professores para vê-los aqui. Veja as sugestões abaixo!"}
-              </p>
-              {searchTerm && (
-                <button onClick={() => setSearchTerm('')} className="mt-4 px-6 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-all shadow-sm">
-                  Limpar busca
-                </button>
-              )}
-            </div>
           )}
-        </div>
-      </section>
+        </section>
+      </div>
 
-      {/* SECTION: SUGGESTIONS */}
-      <section className="bg-gradient-to-br from-purple-50 to-indigo-50/50 rounded-3xl p-8 border border-purple-100/50 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-purple-200/20 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 pointer-events-none" />
+      {/* Anúncio contextual de Conexões */}
+      <PlatformAdSlot placement="connections_inline" />
 
-        <div className="flex items-center justify-between mb-8 relative z-10">
+      {/* CAIXA 3: CONEXÕES & SUGESTÕES */}
+      <section className="liquid-glass rounded-[24px] p-5 border border-white/60 dark:border-white/10 shadow-sm space-y-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200/70 dark:border-white/10">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-purple-100 flex items-center justify-center text-purple-600 shadow-sm">
-              <Sparkles size={20} />
+            <div className="w-10 h-10 rounded-xl bg-[#006c55]/12 text-[#006c55] dark:text-emerald-400 flex items-center justify-center shrink-0">
+              {networkTab === 'connections' ? <Users size={19} /> : <Sparkles size={19} />}
             </div>
             <div>
-              <h2 className="text-xl font-bold text-slate-800">Sugestões para você</h2>
-              <p className="text-sm text-slate-500 font-medium">Baseado no seu perfil e interesses</p>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Conexões & Sugestões
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Gerencie sua rede atual ou descubra colegas da sua instituição
+              </p>
             </div>
           </div>
-          <button className="flex items-center gap-2 text-sm font-bold text-purple-700 hover:text-purple-800 hover:bg-purple-100/50 px-4 py-2 rounded-xl transition-all">
-            Ver todas <ArrowRight size={16} />
-          </button>
+
+          {/* Abas da Caixa 3 */}
+          <div className="inline-flex p-1 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-white/10 self-start md:self-auto">
+            <button
+              type="button"
+              onClick={() => setNetworkTab('connections')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                networkTab === 'connections'
+                  ? 'bg-white dark:bg-slate-900 text-[#006c55] dark:text-emerald-400 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Minhas Conexões ({connections.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setNetworkTab('suggestions')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                networkTab === 'suggestions'
+                  ? 'bg-white dark:bg-slate-900 text-[#006c55] dark:text-emerald-400 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Sugestões ({suggestions.length})
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-8 relative z-10">
-          {loading ? (
-            [1, 2, 3, 4, 5, 6].map(i => <ConnectionCardSkeleton key={i} />)
-          ) : suggestions.slice(0, 18).map(sug => (
-            <div key={sug.id} className="flex justify-center">
-              <ConnectionCard
-                author={sug}
-                currentUid={user?.uid}
-                currentUserData={currentUserData}
-              />
+        {/* Barra de Busca e Ordenação */}
+        <FilterBar
+          searchTerm={searchTerm}
+          onSearchChange={setSearchTerm}
+          sortBy={sortBy}
+          onSortChange={setSortBy}
+          totalCount={
+            networkTab === 'connections'
+              ? filteredConnections.length
+              : filteredSuggestions.length
+          }
+        />
+
+        {loading ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <ConnectionCardSkeleton key={i} />
+            ))}
+          </div>
+        ) : networkTab === 'connections' ? (
+          filteredConnections.length === 0 ? (
+            <div className="py-12 text-center">
+              <Users size={30} className="mx-auto text-slate-300 dark:text-slate-600 mb-2" />
+              <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                {searchTerm
+                  ? 'Nenhuma conexão encontrada para esta busca'
+                  : 'Você ainda não possui conexões'}
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Troque para a aba Sugestões para encontrar colegas da sua universidade.
+              </p>
             </div>
-          ))}
-        </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+              {filteredConnections.map((conn) => (
+                <div key={conn.id} className="flex flex-col items-center gap-2">
+                  <ConnectionCard
+                    author={conn}
+                    currentUid={user?.uid}
+                    currentUserData={currentUserData}
+                    initialStatus="connected"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => confirmRemoveConnection(conn.id, conn.name)}
+                    className="h-7 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-500/15 text-slate-500 hover:text-rose-600 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                  >
+                    <Trash2 size={11} />
+                    Remover
+                  </button>
+                </div>
+              ))}
+            </div>
+          )
+        ) : filteredSuggestions.length === 0 ? (
+          <div className="py-12 text-center">
+            <Sparkles size={30} className="mx-auto text-slate-300 dark:text-slate-600 mb-2" />
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+              Nenhuma sugestão disponível no momento
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              Volte mais tarde conforme novos estudantes entrarem na plataforma.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+            {filteredSuggestions.map((sugg) => (
+              <div key={sugg.id} className="flex flex-col items-center gap-1.5">
+                <ConnectionCard
+                  author={sugg}
+                  currentUid={user?.uid}
+                  currentUserData={currentUserData}
+                  initialStatus="none"
+                  onActionComplete={() => {
+                    setSuggestions((prev) => prev.filter((s) => s.id !== sugg.id));
+                    setSentRequests((prev) => [sugg, ...prev]);
+                    showToast(`Convite enviado para ${sugg.name.split(' ')[0]}`, 'success');
+                  }}
+                />
+                {sugg.university && (
+                  <span className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate max-w-[160px]">
+                    {sugg.university}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
-      {/* Modals & Toasts */}
+      {/* Modal de Confirmação para Remover Conexão */}
       <ConfirmationModal
-        isOpen={!!confirmModal}
-        title="Remover Conexão"
-        message={`Tem certeza que deseja remover ${confirmModal?.name} da sua rede? Eles só poderão conectar novamente enviando uma nova solicitação.`}
+        isOpen={Boolean(confirmModal?.isOpen)}
+        title="Remover conexão"
+        message={`Tem certeza que deseja remover ${confirmModal?.name || 'esta pessoa'} das suas conexões?`}
         confirmText="Remover"
-        isDestructive={true}
+        cancelText="Cancelar"
         onConfirm={executeRemoveConnection}
         onCancel={() => setConfirmModal(null)}
       />
 
+      {/* Feedback Toast */}
       {toast && <FeedbackToast {...toast} />}
     </div>
   );

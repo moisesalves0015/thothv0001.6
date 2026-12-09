@@ -40,18 +40,20 @@ import { downloadCsv } from '../../modules/admin/admin.utils';
 import {
   AdCampaign,
   AdPlacement,
+  AdFormat,
+  AdObjective,
   AdStatus,
+  AD_PLACEMENTS_CONFIG,
+  AD_FORMATS_CONFIG,
   calculateCtr,
   computeMarketingSummary,
+  getDefaultFormatForPlacement,
+  resolveAdFormat,
+  validateCampaignPayload,
 } from '../../modules/admin/marketing.utils';
+import FeedNativeAdCard from '../../components/shared/FeedNativeAdCard';
 
-const PLACEMENT_META: Record<AdPlacement, { label: string; short: string }> = {
-  home_banner: { label: 'Banner Topo da Home', short: 'Home Banner' },
-  feed_sponsored: { label: 'Card Patrocinado no Feed', short: 'Feed Card' },
-  sidebar_card: { label: 'Destaque Lateral', short: 'Sidebar' },
-  printshop_banner: { label: 'Banner nas Gráficas (/pd)', short: 'Gráficas' },
-  global_bar: { label: 'Faixa Promocional Global', short: 'Faixa Global' },
-};
+const PLACEMENT_META = AD_PLACEMENTS_CONFIG;
 
 const STATUS_META: Record<AdStatus, { label: string; badge: string }> = {
   active: {
@@ -85,8 +87,11 @@ interface CampaignFormState {
   ctaLabel: string;
   destinationUrl: string;
   imageUrl: string;
+  videoUrl: string;
   accentColor: string;
   placement: AdPlacement;
+  format: AdFormat;
+  objective: AdObjective;
   status: AdStatus;
   priority: number;
   targetRole: 'all' | 'Estudante' | 'Professor';
@@ -107,8 +112,11 @@ const EMPTY_FORM: CampaignFormState = {
   ctaLabel: 'Saiba mais',
   destinationUrl: '',
   imageUrl: '',
+  videoUrl: '',
   accentColor: '#006c55',
   placement: 'home_banner',
+  format: 'hero_banner',
+  objective: 'awareness',
   status: 'active',
   priority: 5,
   targetRole: 'all',
@@ -133,6 +141,7 @@ const MarketingAdmin: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<CampaignFormState>(EMPTY_FORM);
+  const [previewDevice, setPreviewDevice] = useState<'mobile' | 'tablet' | 'desktop'>('desktop');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -180,8 +189,11 @@ const MarketingAdmin: React.FC = () => {
       ctaLabel: c.ctaLabel || 'Saiba mais',
       destinationUrl: c.destinationUrl || '',
       imageUrl: c.imageUrl || '',
+      videoUrl: c.videoUrl || '',
       accentColor: c.accentColor || '#006c55',
       placement: c.placement || 'home_banner',
+      format: resolveAdFormat(c),
+      objective: c.objective || 'awareness',
       status: c.status || 'active',
       priority: c.priority || 5,
       targetRole: c.targeting?.roles?.[0] || 'all',
@@ -197,8 +209,28 @@ const MarketingAdmin: React.FC = () => {
 
   const handleSaveCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim() || !form.headline.trim()) {
-      toast.error('Informe o nome da campanha e o título do anúncio.');
+    const startAt = form.startDate ? new Date(`${form.startDate}T00:00:00`).getTime() : null;
+    const endAt = form.endDate ? new Date(`${form.endDate}T23:59:59`).getTime() : null;
+    const resolvedFormat = AD_PLACEMENTS_CONFIG[form.placement]?.allowedFormats.includes(form.format)
+      ? form.format
+      : getDefaultFormatForPlacement(form.placement);
+
+    const validationErrors = validateCampaignPayload({
+      name: form.name,
+      headline: form.headline,
+      description: form.description,
+      destinationUrl: form.destinationUrl || '/home',
+      ctaLabel: form.ctaLabel,
+      placement: form.placement,
+      format: resolvedFormat,
+      imageUrl: form.imageUrl,
+      videoUrl: form.videoUrl,
+      startAt,
+      endAt,
+    });
+
+    if (validationErrors.length > 0) {
+      toast.error(validationErrors[0]);
       return;
     }
 
@@ -207,14 +239,17 @@ const MarketingAdmin: React.FC = () => {
       const payload = {
         name: form.name.trim(),
         advertiser: form.advertiser.trim() || 'Thoth',
+        objective: form.objective,
         badgeText: form.badgeText.trim() || 'Patrocinado',
         headline: form.headline.trim(),
         description: form.description.trim(),
         ctaLabel: form.ctaLabel.trim() || 'Acessar',
         destinationUrl: form.destinationUrl.trim() || '/home',
         imageUrl: form.imageUrl.trim() || '',
+        videoUrl: form.videoUrl.trim() || '',
         accentColor: form.accentColor || '#006c55',
         placement: form.placement,
+        format: resolvedFormat,
         status: form.status,
         priority: Math.min(10, Math.max(1, Number(form.priority) || 5)),
         targeting: {
@@ -701,19 +736,42 @@ const MarketingAdmin: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div>
                     <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                      Posicionamento
+                      Posicionamento (Placement)
                     </label>
                     <select
                       value={form.placement}
-                      onChange={(e) => setForm({ ...form, placement: e.target.value as AdPlacement })}
+                      onChange={(e) => {
+                        const nextPlacement = e.target.value as AdPlacement;
+                        const allowed = AD_PLACEMENTS_CONFIG[nextPlacement].allowedFormats;
+                        const nextFormat = allowed.includes(form.format)
+                          ? form.format
+                          : getDefaultFormatForPlacement(nextPlacement);
+                        setForm({ ...form, placement: nextPlacement, format: nextFormat });
+                      }}
                       className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
                     >
                       {Object.entries(PLACEMENT_META).map(([k, v]) => (
                         <option key={k} value={k}>
                           {v.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
+                      Formato Compatível
+                    </label>
+                    <select
+                      value={form.format}
+                      onChange={(e) => setForm({ ...form, format: e.target.value as AdFormat })}
+                      className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                    >
+                      {(AD_PLACEMENTS_CONFIG[form.placement]?.allowedFormats || []).map((fmtId) => (
+                        <option key={fmtId} value={fmtId}>
+                          {AD_FORMATS_CONFIG[fmtId].label}
                         </option>
                       ))}
                     </select>
@@ -748,6 +806,21 @@ const MarketingAdmin: React.FC = () => {
                     />
                   </div>
                 </div>
+
+                {AD_FORMATS_CONFIG[form.format]?.supportsVideo && (
+                  <div>
+                    <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
+                      URL do Vídeo MP4/WebM (opcional — inicia sem áudio e pausa fora da tela)
+                    </label>
+                    <input
+                      type="url"
+                      value={form.videoUrl}
+                      onChange={(e) => setForm({ ...form, videoUrl: e.target.value })}
+                      placeholder="https://.../criativo.mp4"
+                      className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                )}
 
                 {/* Creative */}
                 <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-3">
@@ -958,54 +1031,162 @@ const MarketingAdmin: React.FC = () => {
               {/* Right: Live Preview (5 cols) */}
               <div className="lg:col-span-5 p-5 bg-slate-50 dark:bg-slate-950 flex flex-col justify-between gap-4">
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 flex items-center gap-1.5">
                       <Sparkles size={12} className="text-[#006c55]" /> Prévia ao Vivo
                     </span>
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
-                      {PLACEMENT_META[form.placement].short}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <div className="inline-flex rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-0.5">
+                        {(['mobile', 'tablet', 'desktop'] as const).map((dev) => (
+                          <button
+                            key={dev}
+                            type="button"
+                            onClick={() => setPreviewDevice(dev)}
+                            className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+                              previewDevice === dev
+                                ? 'bg-[#006c55] text-white'
+                                : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            {dev === 'mobile' ? 'Celular' : dev === 'tablet' ? 'Tablet' : 'Desktop'}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
+                        {AD_FORMATS_CONFIG[form.format]?.label || PLACEMENT_META[form.placement].short}
+                      </span>
+                    </div>
                   </div>
 
-                  {/* Preview Card */}
-                  <div className="rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-                    {form.imageUrl && (
-                      <div className="h-32 w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
-                        <img
-                          src={form.imageUrl}
-                          alt="Preview"
-                          className="w-full h-full object-cover"
-                        />
+                  {/* Preview Container responsivo por dispositivo e formato */}
+                  <div
+                    className={`mx-auto transition-all duration-200 ${
+                      previewDevice === 'mobile'
+                        ? 'max-w-[300px]'
+                        : previewDevice === 'tablet'
+                        ? 'max-w-[420px]'
+                        : 'w-full'
+                    }`}
+                  >
+                    {form.format === 'native_feed' ||
+                    form.format === 'video_card' ||
+                    form.placement === 'feed_sponsored' ? (
+                      <FeedNativeAdCard
+                        previewMode
+                        campaign={{
+                          id: 'preview',
+                          name: form.name || 'Prévia',
+                          advertiser: form.advertiser || 'Thoth Parceiros',
+                          badgeText: form.badgeText || 'Patrocinado',
+                          headline: form.headline || 'Título do seu anúncio aparecerá aqui',
+                          description:
+                            form.description ||
+                            'Descrição curta do anúncio nativo integrado ao feed dos estudantes.',
+                          ctaLabel: form.ctaLabel || 'Saiba mais',
+                          destinationUrl: form.destinationUrl || '/home',
+                          imageUrl: form.imageUrl || undefined,
+                          videoUrl: form.videoUrl || undefined,
+                          accentColor: form.accentColor || '#006c55',
+                          placement: form.placement,
+                          format: form.format,
+                          status: form.status,
+                          priority: form.priority,
+                          targeting: { roles: ['all'], universities: [], courses: [] },
+                          schedule: {},
+                          budget: { totalBRL: 0 },
+                          impressions: 0,
+                          clicks: 0,
+                          createdAt: Date.now(),
+                        }}
+                      />
+                    ) : form.format === 'sidebar_card' || form.placement === 'sidebar_card' ? (
+                      <div className="max-w-[250px] mx-auto rounded-2xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+                        {form.imageUrl && (
+                          <div className="h-28 w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
+                            <img src={form.imageUrl} alt="Preview" className="w-full h-full object-cover" />
+                          </div>
+                        )}
+                        <div className="p-3.5 space-y-2">
+                          <span
+                            className="inline-block px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white"
+                            style={{ backgroundColor: form.accentColor || '#006c55' }}
+                          >
+                            {form.badgeText || 'Patrocinado'}
+                          </span>
+                          <h4 className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                            {form.headline || 'Destaque lateral compacto'}
+                          </h4>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                            {form.description || 'Texto curto otimizado para coluna lateral.'}
+                          </p>
+                          <div
+                            className="w-full h-8 rounded-xl text-white text-[11px] font-semibold flex items-center justify-center gap-1.5"
+                            style={{ backgroundColor: form.accentColor || '#006c55' }}
+                          >
+                            {form.ctaLabel || 'Saiba mais'}
+                            <ExternalLink size={11} />
+                          </div>
+                        </div>
+                      </div>
+                    ) : form.format === 'compact_banner' || form.placement === 'global_bar' ? (
+                      <div className="rounded-xl px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex items-center gap-2">
+                          <span
+                            className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white shrink-0"
+                            style={{ backgroundColor: form.accentColor || '#006c55' }}
+                          >
+                            {form.badgeText || 'Aviso'}
+                          </span>
+                          <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                            {form.headline || 'Faixa compacta no topo da tela'}
+                          </span>
+                        </div>
+                        <span
+                          className="px-2.5 py-1 rounded-lg text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+                          style={{ backgroundColor: form.accentColor || '#006c55' }}
+                        >
+                          {form.ctaLabel || 'Ver'}
+                          <ExternalLink size={10} />
+                        </span>
+                      </div>
+                    ) : (
+                      /* Hero / Service / Institutional / Event / Research Banner */
+                      <div className="rounded-2xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row items-stretch">
+                        {form.imageUrl && (
+                          <div className="sm:w-36 h-28 sm:h-auto shrink-0 overflow-hidden bg-slate-200 dark:bg-slate-800">
+                            <img src={form.imageUrl} alt="Preview" className="w-full h-full object-cover" />
+                          </div>
+                        )}
+                        <div className="flex-1 p-4 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider text-white"
+                              style={{ backgroundColor: form.accentColor || '#006c55' }}
+                            >
+                              {form.badgeText || 'Patrocinado'}
+                            </span>
+                            <span className="text-[10.5px] font-medium text-slate-400 truncate">
+                              {form.advertiser || 'Anunciante'}
+                            </span>
+                          </div>
+                          <h4 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                            {form.headline || 'Título do seu anúncio aparecerá aqui'}
+                          </h4>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed line-clamp-2">
+                            {form.description || 'Descrição curta do banner ou oferta para os estudantes.'}
+                          </p>
+                          <div className="pt-1">
+                            <span
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-white text-xs font-semibold"
+                              style={{ backgroundColor: form.accentColor || '#006c55' }}
+                            >
+                              {form.ctaLabel || 'Saiba mais'}
+                              <ExternalLink size={12} />
+                            </span>
+                          </div>
+                        </div>
                       </div>
                     )}
-                    <div className="p-4 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className="px-2 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wider text-white"
-                          style={{ backgroundColor: form.accentColor || '#006c55' }}
-                        >
-                          {form.badgeText || 'Patrocinado'}
-                        </span>
-                        <span className="text-[10.5px] font-medium text-slate-400 truncate">
-                          {form.advertiser || 'Anunciante'}
-                        </span>
-                      </div>
-                      <h4 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
-                        {form.headline || 'Título do seu anúncio aparecerá aqui'}
-                      </h4>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                        {form.description || 'Descrição curta do banner ou oferta para os estudantes.'}
-                      </p>
-                      <div className="pt-1">
-                        <span
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white text-xs font-semibold"
-                          style={{ backgroundColor: form.accentColor || '#006c55' }}
-                        >
-                          {form.ctaLabel || 'Saiba mais'}
-                          <ExternalLink size={12} />
-                        </span>
-                      </div>
-                    </div>
                   </div>
 
                   <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 text-[11px] text-slate-500 dark:text-slate-400 space-y-1">

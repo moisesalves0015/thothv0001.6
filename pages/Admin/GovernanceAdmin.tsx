@@ -31,7 +31,7 @@ interface GovernanceAdminProps {
 
 interface AuditEvent {
   id: string;
-  type: 'order' | 'user' | 'station';
+  type: 'admin' | 'order' | 'user' | 'station';
   title: string;
   subtitle: string;
   timestamp: number;
@@ -42,8 +42,9 @@ const GovernanceAdmin: React.FC<GovernanceAdminProps> = ({ mode }) => {
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
   const [stations, setStations] = useState<PrinterStation[]>([]);
   const [orders, setOrders] = useState<PrintRequest[]>([]);
+  const [adminLogs, setAdminLogs] = useState<any[]>([]);
   const [logSearch, setLogSearch] = useState('');
-  const [logType, setLogType] = useState<'all' | 'order' | 'user' | 'station'>('all');
+  const [logType, setLogType] = useState<'all' | 'admin' | 'order' | 'user' | 'station'>('all');
   const [showDiagnostic, setShowDiagnostic] = useState(false);
 
   useEffect(() => {
@@ -61,10 +62,17 @@ const GovernanceAdmin: React.FC<GovernanceAdminProps> = ({ mode }) => {
       (snap) => setOrders(snap.docs.map((d) => ({ id: d.id, ...d.data() } as PrintRequest)))
     );
 
+    const unsubAdminLogs = onSnapshot(
+      query(collection(db, 'adminAuditLogs'), orderBy('timestamp', 'desc'), limit(100)),
+      (snap) => setAdminLogs(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      () => {}
+    );
+
     return () => {
       unsubUsers();
       unsubStations();
       unsubOrders();
+      unsubAdminLogs();
     };
   }, []);
 
@@ -75,6 +83,17 @@ const GovernanceAdmin: React.FC<GovernanceAdminProps> = ({ mode }) => {
 
   const auditEvents = useMemo<AuditEvent[]>(() => {
     const items: AuditEvent[] = [];
+
+    adminLogs.forEach((log) => {
+      items.push({
+        id: `adm_${log.id}`,
+        type: 'admin',
+        title: `${log.action || 'ADMIN_ACTION'} · /${log.targetCollection || 'system'}/${log.targetId || ''}`,
+        subtitle: `${log.summary || ''} · Por ${log.adminEmail || log.adminUid || 'admin'}`,
+        timestamp: Number(log.timestamp) || Date.now(),
+        badge: 'Admin',
+      });
+    });
 
     orders.slice(0, 60).forEach((o) => {
       items.push({
@@ -113,7 +132,7 @@ const GovernanceAdmin: React.FC<GovernanceAdminProps> = ({ mode }) => {
     });
 
     return items.sort((a, b) => b.timestamp - a.timestamp);
-  }, [orders, users, stations]);
+  }, [adminLogs, orders, users, stations]);
 
   const filteredEvents = useMemo(() => {
     const q = logSearch.trim().toLowerCase();
@@ -275,7 +294,7 @@ const GovernanceAdmin: React.FC<GovernanceAdminProps> = ({ mode }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {(['all', 'order', 'user', 'station'] as const).map((t) => (
+          {(['all', 'admin', 'order', 'user', 'station'] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -286,7 +305,7 @@ const GovernanceAdmin: React.FC<GovernanceAdminProps> = ({ mode }) => {
                   : 'bg-white/75 dark:bg-white/[0.05] text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-white/10'
               }`}
             >
-              {t === 'all' ? 'Todos' : t === 'order' ? 'Pedidos' : t === 'user' ? 'Usuários' : 'Gráficas'}
+              {t === 'all' ? 'Todos' : t === 'admin' ? 'Auditoria Admin' : t === 'order' ? 'Pedidos' : t === 'user' ? 'Usuários' : 'Gráficas'}
             </button>
           ))}
 

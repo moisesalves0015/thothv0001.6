@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ExternalLink, X } from 'lucide-react';
+import { ExternalLink, X, Sparkles } from 'lucide-react';
 import {
   collection,
   query,
@@ -15,8 +15,11 @@ import { useAuth } from '../../contexts/AuthContext';
 import {
   AdCampaign,
   AdPlacement,
+  resolveAdFormat,
   selectEligibleCampaigns,
+  validateAdUrl,
 } from '../../modules/admin/marketing.utils';
+import FeedNativeAdCard from './FeedNativeAdCard';
 
 interface PlatformAdSlotProps {
   placement: AdPlacement;
@@ -24,8 +27,9 @@ interface PlatformAdSlotProps {
 }
 
 /**
- * Renderizador ao vivo de banners e anúncios internos gerenciados pelo Thoth Ads Studio.
- * Seleciona campanhas elegíveis por posicionamento/segmentação e contabiliza impressões e cliques reais.
+ * Renderizador ao vivo de anúncios gerenciados pelo Thoth Ads Studio.
+ * Diferencia automaticamente o layout pelo placement e formato (nativo, hero, compacto, sidebar, vídeo),
+ * respeita limite de frequência por sessão e contabiliza impressões, cliques e dispensas reais.
  */
 const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = '' }) => {
   const navigate = useNavigate();
@@ -53,7 +57,11 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
           university: userProfile?.university,
           course: userProfile?.course,
         });
-        setCampaign(eligible[0] || null);
+        // Ignora campanhas dispensadas nesta sessão
+        const visible = eligible.find(
+          (c) => !sessionStorage.getItem(`thoth_ad_dismiss_${c.id}`)
+        );
+        setCampaign(visible || null);
       } catch {
         // Silencioso caso não haja campanhas ou índice
       }
@@ -82,13 +90,21 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
 
   if (!campaign || dismissed) return null;
 
+  const handleDismiss = () => {
+    sessionStorage.setItem(`thoth_ad_dismiss_${campaign.id}`, '1');
+    setDismissed(true);
+    updateDoc(doc(db, 'adCampaigns', campaign.id), {
+      dismissals: increment(1),
+    }).catch(() => {});
+  };
+
   const handleCtaClick = () => {
     updateDoc(doc(db, 'adCampaigns', campaign.id), {
       clicks: increment(1),
     }).catch(() => {});
 
     const dest = (campaign.destinationUrl || '').trim();
-    if (!dest) return;
+    if (!dest || !validateAdUrl(dest, true)) return;
     if (/^https?:\/\//i.test(dest)) {
       window.open(dest, '_blank', 'noopener,noreferrer');
     } else {
@@ -96,11 +112,85 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
     }
   };
 
+  const resolvedFormat = resolveAdFormat(campaign);
   const accent = campaign.accentColor || '#006c55';
 
+  // Formato nativo de feed ou vídeo em feed -> usa FeedNativeAdCard
+  if (
+    resolvedFormat === 'native_feed' ||
+    placement === 'feed_sponsored' ||
+    (resolvedFormat === 'video_card' && campaign.videoUrl)
+  ) {
+    return (
+      <FeedNativeAdCard
+        campaign={campaign}
+        onCtaClick={handleCtaClick}
+        onDismiss={handleDismiss}
+        className={className}
+      />
+    );
+  }
+
+  // Formato Sidebar Card (vertical compacto)
+  if (resolvedFormat === 'sidebar_card' || placement === 'sidebar_card') {
+    return (
+      <div
+        className={`relative liquid-glass rounded-[20px] overflow-hidden border border-white/60 dark:border-white/10 shadow-sm ${className}`}
+      >
+        {campaign.imageUrl && (
+          <div className="h-32 w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
+            <img
+              src={campaign.imageUrl}
+              alt={campaign.headline}
+              loading="lazy"
+              className="w-full h-full object-cover"
+            />
+          </div>
+        )}
+        <div className="p-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white"
+              style={{ backgroundColor: accent }}
+            >
+              <Sparkles size={9} />
+              {campaign.badgeText || 'Patrocinado'}
+            </span>
+            <button
+              type="button"
+              onClick={handleDismiss}
+              aria-label="Ocultar anúncio"
+              className="w-6 h-6 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center"
+            >
+              <X size={12} />
+            </button>
+          </div>
+          <h4 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+            {campaign.headline}
+          </h4>
+          {campaign.description && (
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2">
+              {campaign.description}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={handleCtaClick}
+            className="w-full h-8 rounded-xl text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm hover:opacity-95 transition-opacity"
+            style={{ backgroundColor: accent }}
+          >
+            <span>{campaign.ctaLabel || 'Saiba mais'}</span>
+            <ExternalLink size={11} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Padrão Hero / Compact / Service / Institutional Banner
   return (
     <div
-      className={`relative liquid-glass rounded-[20px] overflow-hidden border border-white/60 dark:border-white/10 shadow-sm ${className}`}
+      className={`relative liquid-glass rounded-[20px] overflow-hidden border border-white/60 dark:border-white/10 shadow-sm hover:shadow-md transition-all duration-300 ${className}`}
     >
       <div className="flex flex-col sm:flex-row items-stretch">
         {campaign.imageUrl && (
@@ -108,6 +198,7 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
             <img
               src={campaign.imageUrl}
               alt={campaign.headline}
+              loading="lazy"
               className="w-full h-full object-cover"
             />
           </div>
@@ -117,9 +208,10 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2">
               <span
-                className="px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider text-white"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white"
                 style={{ backgroundColor: accent }}
               >
+                <Sparkles size={9} />
                 {campaign.badgeText || 'Patrocinado'}
               </span>
               <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
@@ -148,7 +240,7 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
             </button>
             <button
               type="button"
-              onClick={() => setDismissed(true)}
+              onClick={handleDismiss}
               aria-label="Ocultar anúncio"
               className="w-8 h-8 rounded-xl bg-slate-100/80 dark:bg-white/10 text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center transition-colors"
             >

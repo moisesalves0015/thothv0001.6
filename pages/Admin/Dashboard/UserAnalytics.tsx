@@ -1,137 +1,250 @@
 import React, { useMemo } from 'react';
-import { BarChart, HorizontalBarChart, DonutChart, KpiCardSmall, ChartDataPoint } from './ChartComponents';
-import { Users, GraduationCap, BookOpen, Briefcase, UserCheck } from 'lucide-react';
+import {
+  Users,
+  ShieldCheck,
+  BadgeCheck,
+  GraduationCap,
+  Building2,
+  UserX,
+  TrendingUp,
+} from 'lucide-react';
+import { normalizeUserRole } from '../../../modules/admin/admin.utils';
 
 interface UserAnalyticsProps {
-    users: any[];
-    timeRange: string;
+  users: any[];
+  timeRange: '24h' | '7d' | '30d' | 'all';
 }
 
+const RANGE_LABELS: Record<UserAnalyticsProps['timeRange'], string> = {
+  '24h': 'Últimas 24 horas',
+  '7d': 'Últimos 7 dias',
+  '30d': 'Últimos 30 dias',
+  all: 'Todo o período',
+};
+
 const UserAnalytics: React.FC<UserAnalyticsProps> = ({ users, timeRange }) => {
+  const analytics = useMemo(() => {
+    const now = Date.now();
+    const cutoff =
+      timeRange === '24h'
+        ? now - 86_400_000
+        : timeRange === '7d'
+          ? now - 7 * 86_400_000
+          : timeRange === '30d'
+            ? now - 30 * 86_400_000
+            : 0;
 
-    const metrics = useMemo(() => {
-        // Analytics Logic
-        const total = users.length;
-        const students = users.filter(u => !u.role || u.role === 'Estudante').length;
-        const professors = users.filter(u => u.role === 'Professor').length;
-        const admins = users.filter(u => u.role === 'Admin').length;
+    let admins = 0;
+    let moderators = 0;
+    let professors = 0;
+    let students = 0;
+    let verified = 0;
+    let suspended = 0;
+    let newInPeriod = 0;
 
-        // Universities
-        const uniCounts: Record<string, number> = {};
-        // Courses
-        const courseCounts: Record<string, number> = {};
+    const uniCounts = new Map<string, number>();
+    const courseCounts = new Map<string, number>();
 
-        users.forEach(u => {
-            const uni = u.university || 'Não informado';
-            uniCounts[uni] = (uniCounts[uni] || 0) + 1;
+    for (const u of users) {
+      const role = normalizeUserRole(u.role);
+      if (role === 'Admin') admins++;
+      else if (role === 'Moderador') moderators++;
+      else if (role === 'Professor') professors++;
+      else students++;
 
-            const course = u.course || 'Não informado';
-            courseCounts[course] = (courseCounts[course] || 0) + 1;
-        });
+      if (u.verified) verified++;
+      if (u.suspended) suspended++;
 
-        const topUnis = Object.entries(uniCounts)
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 8)
-            .map(([label, value]) => ({ label, value }));
+      const createdMs =
+        u.createdAt?.toMillis?.() ||
+        (typeof u.createdAt === 'number' ? u.createdAt : Date.parse(u.createdAt || '') || 0);
+      if (cutoff === 0 || (createdMs > 0 && createdMs >= cutoff)) {
+        newInPeriod++;
+      }
 
-        const topCourses = Object.entries(courseCounts)
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 8)
-            .map(([label, value]) => ({ label, value }));
+      const uni = (u.university || '').trim();
+      if (uni) uniCounts.set(uni, (uniCounts.get(uni) || 0) + 1);
 
-        // Role Data
-        const roleData: ChartDataPoint[] = [
-            { label: 'Estudantes', value: students, color: '#10b981' }, // Emerald
-            { label: 'Professores', value: professors, color: '#3b82f6' }, // Blue
-            { label: 'Admins', value: admins, color: '#ef4444' } // Red
-        ];
+      const course = (u.course || '').trim();
+      if (course) courseCounts.set(course, (courseCounts.get(course) || 0) + 1);
+    }
 
-        // Growth (Buckets similar to Overview)
-        // Reusing logic via simple mapping for now
-        const growthData = new Array(7).fill(0).map((_, i) => ({
-            label: `Day ${i + 1}`,
-            value: 0
-        }));
-        // (Simplified growth chart for demo, assuming pre-filtered users passed in would affect this)
+    const topUniversities = Array.from(uniCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
 
-        return { total, topUnis, topCourses, roleData };
-    }, [users]);
+    const topCourses = Array.from(courseCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
 
-    return (
-        <div className="space-y-10 animate-in fade-in duration-700">
-            {/* KPI Row */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-                <KpiCardSmall label="Base de Usuários" value={metrics.total.toString()} trend="+5.2%" />
-                <KpiCardSmall label="Aquisições (30d)" value={users.length.toString()} trend="+12%" color="blue" />
-                <KpiCardSmall label="Corpo Docente" value={metrics.roleData.find(r => r.label === 'Professores')?.value.toString() || '0'} color="indigo" />
-                <KpiCardSmall label="Engajamento" value="88%" trend="+1.2%" color="emerald" />
-            </div>
+    return {
+      total: users.length,
+      admins,
+      moderators,
+      professors,
+      students,
+      verified,
+      suspended,
+      newInPeriod,
+      topUniversities,
+      topCourses,
+    };
+  }, [users, timeRange]);
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                {/* TOP COURSES - Requested */}
-                <div className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[40px] p-8 md:p-10 shadow-sm">
-                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] flex items-center gap-2 mb-10">
-                        <BookOpen size={14} className="text-[#006c55]" />
-                        Top Hubs Acadêmicos (Cursos)
-                    </h3>
-                    <HorizontalBarChart data={metrics.topCourses} color="emerald" />
-                </div>
+  const roleBars = [
+    { label: 'Estudantes', count: analytics.students },
+    { label: 'Professores', count: analytics.professors },
+    { label: 'Moderadores', count: analytics.moderators },
+    { label: 'Administradores', count: analytics.admins },
+  ];
 
-                {/* TOP UNIVERSITIES */}
-                <div className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[40px] p-8 md:p-10 shadow-sm">
-                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] flex items-center gap-2 mb-10">
-                        <GraduationCap size={14} className="text-amber-500" />
-                        Distribuição por Instituição
-                    </h3>
-                    <HorizontalBarChart data={metrics.topUnis} color="amber" />
-                </div>
-            </div>
+  return (
+    <div className="space-y-4 pb-8">
+      {/* Header Metadata */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+        <span>
+          Origem: <strong className="font-mono text-slate-700 dark:text-slate-200">/users</strong> · Base analisada:{' '}
+          <strong className="tabular-nums text-slate-700 dark:text-slate-200">{analytics.total}</strong> contas
+        </span>
+        <span>Período de crescimento: {RANGE_LABELS[timeRange]}</span>
+      </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                {/* ROLE DISTRIBUTION */}
-                <div className="bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[40px] p-8 md:p-10 flex flex-col items-center shadow-sm">
-                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] flex items-center gap-2 mb-10 w-full text-center">
-                        <Briefcase size={14} className="text-blue-500" />
-                        Perfil de Permissões
-                    </h3>
-                    <DonutChart data={metrics.roleData} />
-                </div>
-
-                {/* ENGAGEMENT MOCK */}
-                <div className="md:col-span-2 bg-white dark:bg-slate-800/40 border border-slate-100 dark:border-white/5 rounded-[40px] p-8 md:p-10 shadow-sm">
-                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] flex items-center gap-2 mb-10">
-                        <UserCheck size={14} className="text-purple-500" />
-                        Densidade de Interação (Beta)
-                    </h3>
-                    <div className="grid grid-cols-12 gap-1.5 h-32">
-                        {Array.from({ length: 24 * 3 }).map((_, i) => {
-                            const rand = Math.random();
-                            return (
-                                <div
-                                    key={i}
-                                    className={`rounded-[2px] transition-all duration-700 hover:scale-125 hover:z-20 ${
-                                        rand > 0.8 ? 'bg-[#006c55] shadow-[0_0_10px_rgba(0,108,85,0.4)]' :
-                                        rand > 0.5 ? 'bg-emerald-500/20' :
-                                        'bg-slate-100 dark:bg-white/5'
-                                    }`}
-                                    title="Atividade registrada"
-                                ></div>
-                            );
-                        })}
-                    </div>
-                    <div className="mt-8 flex items-center justify-between text-[8px] font-black text-slate-400 uppercase tracking-widest">
-                        <span>Low Activity</span>
-                        <div className="flex gap-1">
-                            <div className="w-2 h-2 rounded-sm bg-slate-100 dark:bg-white/5"></div>
-                            <div className="w-2 h-2 rounded-sm bg-emerald-500/20"></div>
-                            <div className="w-2 h-2 rounded-sm bg-[#006c55]"></div>
-                        </div>
-                        <span>Peak Activity</span>
-                    </div>
-                </div>
-            </div>
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+          <div className="flex items-center justify-between text-slate-500 mb-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em]">Total de Contas</span>
+            <Users size={15} />
+          </div>
+          <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
+            {analytics.total.toLocaleString('pt-BR')}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            {analytics.students} estudantes · {analytics.professors} profs
+          </p>
         </div>
-    );
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+          <div className="flex items-center justify-between text-slate-500 mb-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em]">Novos no Período</span>
+            <TrendingUp size={15} className="text-[#006c55] dark:text-emerald-400" />
+          </div>
+          <p className="text-2xl font-bold tabular-nums text-[#006c55] dark:text-emerald-400">
+            +{analytics.newInPeriod.toLocaleString('pt-BR')}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1">{RANGE_LABELS[timeRange]}</p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+          <div className="flex items-center justify-between text-slate-500 mb-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em]">Contas Verificadas</span>
+            <BadgeCheck size={15} className="text-[#006c55] dark:text-emerald-400" />
+          </div>
+          <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
+            {analytics.verified}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            {analytics.total > 0 ? ((analytics.verified / analytics.total) * 100).toFixed(1) : '0.0'}% da base
+          </p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+          <div className="flex items-center justify-between text-slate-500 mb-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em]">Contas Suspensas</span>
+            <UserX size={15} className={analytics.suspended > 0 ? 'text-rose-500' : 'text-slate-400'} />
+          </div>
+          <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
+            {analytics.suspended}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            {analytics.admins} admins · {analytics.moderators} mods
+          </p>
+        </div>
+      </div>
+
+      {/* Distribution Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Roles Breakdown */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <ShieldCheck size={14} className="text-[#006c55] dark:text-emerald-400" />
+            <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-900 dark:text-white">
+              Distribuição por Papel
+            </h3>
+          </div>
+          <div className="space-y-3">
+            {roleBars.map((bar) => {
+              const pct = analytics.total > 0 ? Math.round((bar.count / analytics.total) * 100) : 0;
+              return (
+                <div key={bar.label}>
+                  <div className="flex items-center justify-between text-xs mb-1">
+                    <span className="font-medium text-slate-700 dark:text-slate-300">{bar.label}</span>
+                    <span className="font-bold tabular-nums text-slate-900 dark:text-white">
+                      {bar.count} <span className="text-slate-400 font-normal">({pct}%)</span>
+                    </span>
+                  </div>
+                  <div className="h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#006c55] dark:bg-emerald-500 rounded-full"
+                      style={{ width: `${Math.max(2, pct)}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Top Universities */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <Building2 size={14} className="text-[#006c55] dark:text-emerald-400" />
+            <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-900 dark:text-white">
+              Principais Instituições
+            </h3>
+          </div>
+          {analytics.topUniversities.length === 0 ? (
+            <p className="text-xs text-slate-400 py-6 text-center">Nenhuma instituição informada.</p>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {analytics.topUniversities.map(([uni, count]) => (
+                <div key={uni} className="py-2 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-700 dark:text-slate-300 truncate">{uni}</span>
+                  <span className="font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
+                    {count}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Top Courses */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <GraduationCap size={14} className="text-[#006c55] dark:text-emerald-400" />
+            <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-900 dark:text-white">
+              Principais Cursos
+            </h3>
+          </div>
+          {analytics.topCourses.length === 0 ? (
+            <p className="text-xs text-slate-400 py-6 text-center">Nenhum curso informado.</p>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {analytics.topCourses.map(([course, count]) => (
+                <div key={course} className="py-2 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-700 dark:text-slate-300 truncate">{course}</span>
+                  <span className="font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
+                    {count}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 };
 
 export default UserAnalytics;

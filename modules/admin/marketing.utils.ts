@@ -3,24 +3,250 @@ export type AdPlacement =
   | 'feed_sponsored'
   | 'sidebar_card'
   | 'printshop_banner'
-  | 'global_bar';
+  | 'global_bar'
+  | 'connections_inline'
+  | 'discipline_inline'
+  | 'events_inline'
+  | 'research_inline'
+  | 'community_inline';
+
+export type AdFormat =
+  | 'native_feed'
+  | 'hero_banner'
+  | 'compact_banner'
+  | 'sidebar_card'
+  | 'video_card'
+  | 'institutional_card'
+  | 'service_card'
+  | 'sponsored_event'
+  | 'sponsored_research';
+
+export type AdObjective =
+  | 'awareness'
+  | 'traffic'
+  | 'engagement'
+  | 'conversion'
+  | 'institutional';
 
 export type AdStatus = 'active' | 'paused' | 'scheduled' | 'ended' | 'draft';
+
+export interface PlacementDefinition {
+  id: AdPlacement;
+  label: string;
+  short: string;
+  description: string;
+  allowedFormats: AdFormat[];
+  defaultFormat: AdFormat;
+  allowsVideo: boolean;
+}
+
+export interface FormatDefinition {
+  id: AdFormat;
+  label: string;
+  description: string;
+  recommendedAspectRatio: string;
+  supportsVideo: boolean;
+  maxHeadlineLength: number;
+  maxDescriptionLength: number;
+}
+
+export const AD_PLACEMENTS_CONFIG: Record<AdPlacement, PlacementDefinition> = {
+  home_banner: {
+    id: 'home_banner',
+    label: 'Banner Topo da Home',
+    short: 'Home Topo',
+    description: 'Destaque principal acima do feed na página inicial.',
+    allowedFormats: ['hero_banner', 'compact_banner', 'institutional_card', 'video_card'],
+    defaultFormat: 'hero_banner',
+    allowsVideo: true,
+  },
+  feed_sponsored: {
+    id: 'feed_sponsored',
+    label: 'Card Nativo no Feed',
+    short: 'Feed Nativo',
+    description: 'Inserido entre cards do feed com aparência nativa e selo Patrocinado.',
+    allowedFormats: ['native_feed', 'video_card', 'sponsored_event', 'sponsored_research', 'service_card'],
+    defaultFormat: 'native_feed',
+    allowsVideo: true,
+  },
+  sidebar_card: {
+    id: 'sidebar_card',
+    label: 'Destaque Lateral',
+    short: 'Sidebar',
+    description: 'Card compacto na coluna lateral para desktop.',
+    allowedFormats: ['sidebar_card', 'compact_banner', 'institutional_card'],
+    defaultFormat: 'sidebar_card',
+    allowsVideo: false,
+  },
+  printshop_banner: {
+    id: 'printshop_banner',
+    label: 'Banner nas Gráficas (/pd)',
+    short: 'Gráficas',
+    description: 'Promoções de gráficas parceiras e serviços de impressão.',
+    allowedFormats: ['service_card', 'compact_banner', 'hero_banner'],
+    defaultFormat: 'service_card',
+    allowsVideo: false,
+  },
+  global_bar: {
+    id: 'global_bar',
+    label: 'Faixa Promocional Global',
+    short: 'Faixa Global',
+    description: 'Comunicado compacto exibido no topo da aplicação.',
+    allowedFormats: ['compact_banner', 'institutional_card'],
+    defaultFormat: 'compact_banner',
+    allowsVideo: false,
+  },
+  connections_inline: {
+    id: 'connections_inline',
+    label: 'Sugestões & Conexões',
+    short: 'Conexões',
+    description: 'Anúncio contextual na página de Conexões.',
+    allowedFormats: ['compact_banner', 'service_card', 'institutional_card'],
+    defaultFormat: 'compact_banner',
+    allowsVideo: false,
+  },
+  discipline_inline: {
+    id: 'discipline_inline',
+    label: 'Página de Disciplinas',
+    short: 'Disciplinas',
+    description: 'Anúncio acadêmico ou de serviço na área de Disciplinas.',
+    allowedFormats: ['compact_banner', 'service_card', 'institutional_card'],
+    defaultFormat: 'service_card',
+    allowsVideo: false,
+  },
+  events_inline: {
+    id: 'events_inline',
+    label: 'Página de Eventos',
+    short: 'Eventos',
+    description: 'Divulgação de eventos patrocinados e simpósios.',
+    allowedFormats: ['sponsored_event', 'hero_banner', 'compact_banner'],
+    defaultFormat: 'sponsored_event',
+    allowsVideo: true,
+  },
+  research_inline: {
+    id: 'research_inline',
+    label: 'Página de Pesquisas',
+    short: 'Pesquisas',
+    description: 'Chamadas acadêmicas e questionários patrocinados.',
+    allowedFormats: ['sponsored_research', 'compact_banner', 'institutional_card'],
+    defaultFormat: 'sponsored_research',
+    allowsVideo: false,
+  },
+  community_inline: {
+    id: 'community_inline',
+    label: 'Página de Comunidades',
+    short: 'Comunidades',
+    description: 'Destaque contextual em comunidades acadêmicas.',
+    allowedFormats: ['compact_banner', 'institutional_card', 'service_card'],
+    defaultFormat: 'compact_banner',
+    allowsVideo: false,
+  },
+};
+
+export const AD_FORMATS_CONFIG: Record<AdFormat, FormatDefinition> = {
+  native_feed: {
+    id: 'native_feed',
+    label: 'Card Nativo do Feed',
+    description: 'Visual integrado ao PostCard com selo Patrocinado claro.',
+    recommendedAspectRatio: '16:9 ou 4:3',
+    supportsVideo: true,
+    maxHeadlineLength: 90,
+    maxDescriptionLength: 220,
+  },
+  hero_banner: {
+    id: 'hero_banner',
+    label: 'Banner de Destaque (Hero)',
+    description: 'Banner horizontal amplo com mídia e CTA em evidência.',
+    recommendedAspectRatio: '16:5',
+    supportsVideo: true,
+    maxHeadlineLength: 80,
+    maxDescriptionLength: 180,
+  },
+  compact_banner: {
+    id: 'compact_banner',
+    label: 'Banner Compacto',
+    description: 'Faixa discreta e limpa para espaços enxutos.',
+    recommendedAspectRatio: '4:1',
+    supportsVideo: false,
+    maxHeadlineLength: 70,
+    maxDescriptionLength: 140,
+  },
+  sidebar_card: {
+    id: 'sidebar_card',
+    label: 'Card Lateral',
+    description: 'Formato vertical compacto para barra lateral.',
+    recommendedAspectRatio: '4:3',
+    supportsVideo: false,
+    maxHeadlineLength: 60,
+    maxDescriptionLength: 120,
+  },
+  video_card: {
+    id: 'video_card',
+    label: 'Card com Vídeo',
+    description: 'Vídeo silencioso com controles acessíveis e poster fallback.',
+    recommendedAspectRatio: '16:9',
+    supportsVideo: true,
+    maxHeadlineLength: 85,
+    maxDescriptionLength: 180,
+  },
+  institutional_card: {
+    id: 'institutional_card',
+    label: 'Comunicado Institucional Thoth',
+    description: 'Card oficial do ecossistema Thoth para avisos e novidades.',
+    recommendedAspectRatio: '16:9',
+    supportsVideo: false,
+    maxHeadlineLength: 80,
+    maxDescriptionLength: 200,
+  },
+  service_card: {
+    id: 'service_card',
+    label: 'Serviço / Gráfica Parceira',
+    description: 'Card focado em ofertas de gráficas, cursos ou serviços.',
+    recommendedAspectRatio: '16:9',
+    supportsVideo: false,
+    maxHeadlineLength: 80,
+    maxDescriptionLength: 180,
+  },
+  sponsored_event: {
+    id: 'sponsored_event',
+    label: 'Evento Patrocinado',
+    description: 'Destaque para congressos, workshops e eventos acadêmicos.',
+    recommendedAspectRatio: '16:9',
+    supportsVideo: true,
+    maxHeadlineLength: 85,
+    maxDescriptionLength: 180,
+  },
+  sponsored_research: {
+    id: 'sponsored_research',
+    label: 'Pesquisa Patrocinada',
+    description: 'Chamada para participação em pesquisas acadêmicas.',
+    recommendedAspectRatio: '16:9',
+    supportsVideo: false,
+    maxHeadlineLength: 85,
+    maxDescriptionLength: 200,
+  },
+};
 
 export interface AdCampaign {
   id: string;
   name: string;
   advertiser: string;
+  advertiserAvatar?: string;
+  objective?: AdObjective;
   badgeText: string;
   headline: string;
   description: string;
   ctaLabel: string;
   destinationUrl: string;
   imageUrl?: string;
+  videoUrl?: string;
+  posterUrl?: string;
   accentColor?: string;
   placement: AdPlacement;
+  format?: AdFormat;
   status: AdStatus;
   priority: number; // 1..10
+  frequencyCapPerSession?: number;
   targeting: {
     roles: Array<'all' | 'Estudante' | 'Professor'>;
     universities: string[]; // vazio = todas
@@ -36,6 +262,8 @@ export interface AdCampaign {
   };
   impressions: number;
   clicks: number;
+  dismissals?: number;
+  videoViews?: number;
   createdAt: number;
   updatedAt?: number;
   createdBy?: string;
@@ -55,6 +283,108 @@ export interface MarketingSummary {
   totalClicks: number;
   averageCtr: number;
   totalBudgetBRL: number;
+}
+
+export function isValidPlacement(placement: string): placement is AdPlacement {
+  return Object.prototype.hasOwnProperty.call(AD_PLACEMENTS_CONFIG, placement);
+}
+
+export function getDefaultFormatForPlacement(placement: AdPlacement): AdFormat {
+  return AD_PLACEMENTS_CONFIG[placement]?.defaultFormat || 'compact_banner';
+}
+
+export function isFormatCompatibleWithPlacement(
+  placement: AdPlacement,
+  format: AdFormat
+): boolean {
+  const cfg = AD_PLACEMENTS_CONFIG[placement];
+  if (!cfg) return false;
+  return cfg.allowedFormats.includes(format);
+}
+
+/**
+ * Resolve o formato visual com fallback seguro para campanhas antigas sem o campo `format`.
+ */
+export function resolveAdFormat(campaign: Pick<AdCampaign, 'placement' | 'format' | 'videoUrl'>): AdFormat {
+  const placement: AdPlacement = isValidPlacement(campaign.placement)
+    ? campaign.placement
+    : 'home_banner';
+
+  if (campaign.format && isFormatCompatibleWithPlacement(placement, campaign.format)) {
+    return campaign.format;
+  }
+  if (campaign.videoUrl && isFormatCompatibleWithPlacement(placement, 'video_card')) {
+    return 'video_card';
+  }
+  return getDefaultFormatForPlacement(placement);
+}
+
+/**
+ * Valida URL de destino ou mídia contra protocolos inseguros (javascript:, data:, vbscript:).
+ */
+export function validateAdUrl(url: string, allowRelative = true): boolean {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return false;
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return false;
+  if (allowRelative && trimmed.startsWith('/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function validateCampaignPayload(input: {
+  name: string;
+  headline: string;
+  description?: string;
+  destinationUrl?: string;
+  ctaLabel?: string;
+  placement: AdPlacement;
+  format: AdFormat;
+  videoUrl?: string;
+  imageUrl?: string;
+  startAt?: number | null;
+  endAt?: number | null;
+}): string[] {
+  const errors: string[] = [];
+  if (!input.name?.trim()) errors.push('Informe o nome interno da campanha.');
+  if (!input.headline?.trim()) errors.push('Informe o título principal do anúncio.');
+
+  if (!isValidPlacement(input.placement)) {
+    errors.push('Posicionamento (placement) inválido.');
+  } else if (!isFormatCompatibleWithPlacement(input.placement, input.format)) {
+    errors.push('O formato visual selecionado não é compatível com este posicionamento.');
+  }
+
+  const fmt = AD_FORMATS_CONFIG[input.format];
+  if (fmt) {
+    if (input.headline && input.headline.trim().length > fmt.maxHeadlineLength) {
+      errors.push(`Título excede o limite recomendado de ${fmt.maxHeadlineLength} caracteres.`);
+    }
+    if (input.description && input.description.trim().length > fmt.maxDescriptionLength) {
+      errors.push(`Descrição excede o limite recomendado de ${fmt.maxDescriptionLength} caracteres.`);
+    }
+    if (input.videoUrl?.trim() && !fmt.supportsVideo) {
+      errors.push('O formato escolhido não suporta vídeo.');
+    }
+  }
+
+  if (input.destinationUrl?.trim() && !validateAdUrl(input.destinationUrl, true)) {
+    errors.push('Link de destino inválido ou protocolo não permitido.');
+  }
+  if (input.imageUrl?.trim() && !validateAdUrl(input.imageUrl, false)) {
+    errors.push('URL da imagem deve usar https:// ou http://.');
+  }
+  if (input.videoUrl?.trim() && !validateAdUrl(input.videoUrl, false)) {
+    errors.push('URL do vídeo deve usar https:// ou http://.');
+  }
+  if (input.startAt && input.endAt && input.endAt <= input.startAt) {
+    errors.push('A data de término deve ser posterior à data de início.');
+  }
+
+  return errors;
 }
 
 /**

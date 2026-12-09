@@ -26,10 +26,15 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if isAuthenticated();
       
-      // Dono ou Admin podem gerenciar a conta; outros autenticados apenas atualizam stats
-      allow create: if isOwner(userId);
+      // Dono pode editar perfil (exceto campos privilegiados role/isAdmin/verified/suspended); Admin tem acesso total
+      allow create: if isOwner(userId) &&
+        !request.resource.data.keys().hasAny(['isAdmin']) &&
+        (!('role' in request.resource.data) || request.resource.data.role.lower() != 'admin');
       allow delete: if isOwner(userId) || isAdmin();
-      allow update: if isOwner(userId) || isAdmin() || (
+      allow update: if isAdmin() || (
+        isOwner(userId) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'isAdmin', 'verified', 'suspended'])
+      ) || (
         isAuthenticated() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stats'])
       );
 

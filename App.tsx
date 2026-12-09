@@ -183,7 +183,6 @@ const AppRoutes: React.FC = () => {
             <Route path="/configuracoes" element={<Settings />} />
             <Route path="/suporte" element={<Support />} />
             <Route path="/calendario" element={<Calendario />} />
-            <Route path="/calendario" element={<Calendario />} />
           </Route>
           <Route path="*" element={<Navigate to="/home" replace />} />
         </Routes>

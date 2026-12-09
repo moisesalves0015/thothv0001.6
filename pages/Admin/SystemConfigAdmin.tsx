@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../contexts/AuthContext';
+import StepUpAuthModal, { hasRecentStepUpAuth } from '../../components/admin/StepUpAuthModal';
 import {
   AdminService,
   DEFAULT_PLATFORM_CONFIG,
@@ -37,6 +38,7 @@ const SystemConfigAdmin: React.FC = () => {
   const [config, setConfig] = useState<PlatformSystemConfig>(DEFAULT_PLATFORM_CONFIG);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [stepUpOpen, setStepUpOpen] = useState(false);
 
   useEffect(() => {
     AdminService.getPlatformConfig()
@@ -44,7 +46,7 @@ const SystemConfigAdmin: React.FC = () => {
       .finally(() => setLoading(false));
   }, []);
 
-  const handleSave = async () => {
+  const executeSave = async () => {
     setSaving(true);
     try {
       await AdminService.savePlatformConfig(config, user || undefined);
@@ -55,6 +57,14 @@ const SystemConfigAdmin: React.FC = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSave = async () => {
+    if (!hasRecentStepUpAuth()) {
+      setStepUpOpen(true);
+      return;
+    }
+    await executeSave();
   };
 
   if (loading) {
@@ -617,6 +627,15 @@ const SystemConfigAdmin: React.FC = () => {
           </div>
         </div>
       </div>
+      <StepUpAuthModal
+        isOpen={stepUpOpen}
+        actionLabel="Salvar configurações críticas da plataforma (Manutenção / Feature Flags / Limites)"
+        onCancel={() => setStepUpOpen(false)}
+        onVerified={() => {
+          setStepUpOpen(false);
+          executeSave();
+        }}
+      />
     </div>
   );
 };
