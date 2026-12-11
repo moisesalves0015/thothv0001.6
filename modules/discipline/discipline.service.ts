@@ -13,6 +13,7 @@ import {
     serverTimestamp,
     arrayUnion,
     getDoc,
+    setDoc,
     limit
 } from "firebase/firestore";
 import {
@@ -585,5 +586,160 @@ export class DisciplineService {
             }
         }
         return members;
+    }
+
+    /**
+     * Termômetro Semanal: registra/atualiza o voto de humor do aluno
+     */
+    static async submitMoodVote(
+        disciplineId: string,
+        userId: string,
+        mood: 'happy' | 'neutral' | 'unmotivated' | 'frustrated'
+    ): Promise<void> {
+        const voteRef = doc(db, this.COLLECTION, disciplineId, 'moodVotes', userId);
+        await setDoc(voteRef, {
+            userId,
+            mood,
+            updatedAt: Date.now(),
+        }, { merge: true });
+    }
+
+    /**
+     * Termômetro Semanal: retorna todos os votos da disciplina para o painel do professor
+     */
+    static async getMoodVotes(
+        disciplineId: string
+    ): Promise<Array<{ userId: string; mood: 'happy' | 'neutral' | 'unmotivated' | 'frustrated'; updatedAt?: number }>> {
+        const snap = await getDocs(collection(db, this.COLLECTION, disciplineId, 'moodVotes'));
+        return snap.docs.map((d) => ({
+            userId: d.id,
+            ...(d.data() as any),
+        }));
+    }
+
+    /**
+     * FAQ Interativo: aluno envia uma nova dúvida (fica pendente até o professor responder e decidir visibilidade)
+     */
+    static async askStudentFAQ(
+        disciplineId: string,
+        question: string,
+        user: { uid: string; name: string }
+    ): Promise<string> {
+        const faqsRef = collection(db, this.COLLECTION, disciplineId, 'faqs');
+        const docRef = await addDoc(faqsRef, {
+            question: question.trim(),
+            answer: '',
+            status: 'pending',
+            isPublic: false,
+            askedByUid: user.uid,
+            askedByName: user.name,
+            createdAt: serverTimestamp(),
+        });
+        return docRef.id;
+    }
+
+    /**
+     * FAQ Interativo: professor responde uma dúvida e decide se ela fica pública para todos ou privada
+     */
+    static async answerFAQ(
+        disciplineId: string,
+        faqId: string,
+        answer: string,
+        isPublic: boolean
+    ): Promise<void> {
+        const faqRef = doc(db, this.COLLECTION, disciplineId, 'faqs', faqId);
+        await updateDoc(faqRef, {
+            answer: answer.trim(),
+            isPublic,
+            status: 'answered',
+            answeredAt: Date.now(),
+        });
+    }
+
+    /**
+     * Comentários públicos em Aulas, Materiais e Avisos da disciplina
+     */
+    static async getItemComments(
+        disciplineId: string,
+        itemId: string
+    ): Promise<Array<{ id: string; itemId: string; itemType: string; authorId: string; authorName: string; authorRole?: string; text: string; createdAt: number }>> {
+        const q = query(
+            collection(db, this.COLLECTION, disciplineId, 'itemComments'),
+            where('itemId', '==', itemId)
+        );
+        const snap = await getDocs(q);
+        return snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as any) }))
+            .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    }
+
+    static async addItemComment(
+        disciplineId: string,
+        payload: {
+            itemId: string;
+            itemType: 'material' | 'lesson' | 'announcement';
+            authorId: string;
+            authorName: string;
+            authorRole?: string;
+            text: string;
+        }
+    ): Promise<{ id: string; itemId: string; itemType: string; authorId: string; authorName: string; authorRole?: string; text: string; createdAt: number }> {
+        const now = Date.now();
+        const ref = await addDoc(collection(db, this.COLLECTION, disciplineId, 'itemComments'), {
+            ...payload,
+            text: payload.text.trim(),
+            createdAt: now,
+        });
+        return { id: ref.id, ...payload, text: payload.text.trim(), createdAt: now };
+    }
+
+    /**
+     * Nota pessoal privada do aluno em um material, aula ou aviso (fichamento/resumo sem upload de arquivo)
+     */
+    static async getPersonalNote(
+        disciplineId: string,
+        userId: string,
+        itemId: string
+    ): Promise<string> {
+        const noteRef = doc(db, this.COLLECTION, disciplineId, 'personalNotes', `${userId}_${itemId}`);
+        const snap = await getDoc(noteRef);
+        return snap.exists() ? String((snap.data() as any).content || '') : '';
+    }
+
+    static async savePersonalNote(
+        disciplineId: string,
+        userId: string,
+        itemId: string,
+        itemType: 'material' | 'lesson' | 'announcement',
+        content: string
+    ): Promise<void> {
+        const noteRef = doc(db, this.COLLECTION, disciplineId, 'personalNotes', `${userId}_${itemId}`);
+        await setDoc(noteRef, {
+            userId,
+            itemId,
+            itemType,
+            content: content.trim(),
+            updatedAt: Date.now(),
+        }, { merge: true });
+    }
+
+    /**
+     * Reações rápidas em avisos da disciplina (entendi, importante, duvida)
+     */
+    static async toggleAnnouncementReaction(
+        disciplineId: string,
+        announcementId: string,
+        userId: string,
+        reactionKey: 'understood' | 'important' | 'question'
+    ): Promise<Record<string, string[]>> {
+        const annRef = doc(db, this.COLLECTION, disciplineId, 'announcements', announcementId);
+        const snap = await getDoc(annRef);
+        const current = (snap.exists() ? (snap.data() as any).reactions : {}) || {};
+        const list: string[] = Array.isArray(current[reactionKey]) ? current[reactionKey] : [];
+        const exists = list.includes(userId);
+        const updatedList = exists ? list.filter((id) => id !== userId) : [...list, userId];
+        const nextReactions = { ...current, [reactionKey]: updatedList };
+        await updateDoc(annRef, { reactions: nextReactions });
+        return nextReactions;
     }
 }

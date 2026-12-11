@@ -11,12 +11,18 @@ import {
   ArrowUpRight,
   AlertCircle,
   Loader2,
+  MessageCircle,
+  Share2,
+  ThumbsUp,
+  Star,
+  HelpCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Discipline, DisciplineAnnouncement } from '../../../types';
 import { DisciplineService } from '../../../modules/discipline/discipline.service';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useMobileExpandFocus } from '../../../hooks/useMobileExpandFocus';
+import ItemInteractionDrawer from './ItemInteractionDrawer';
 
 interface DisciplineAnnouncementsBoxProps {
   /** Lista de disciplinas (modo página geral agregada) */
@@ -60,6 +66,7 @@ const DisciplineAnnouncementsBox: React.FC<DisciplineAnnouncementsBoxProps> = ({
   const [submitting, setSubmitting] = useState(false);
 
   const [selectedAnnouncement, setSelectedAnnouncement] = useState<DisciplineAnnouncement | null>(null);
+  const [drawerAnnouncement, setDrawerAnnouncement] = useState<DisciplineAnnouncement | null>(null);
 
   const targetList = useMemo(() => {
     if (discipline) return [discipline];
@@ -421,6 +428,81 @@ const DisciplineAnnouncementsBox: React.FC<DisciplineAnnouncementsBoxProps> = ({
               <div className="p-3 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/70 dark:border-white/10 text-[12.5px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
                 {selectedAnnouncement.content}
               </div>
+
+              {/* Reações rápidas + Compartilhar + Responder/Nota Privada */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                {(
+                  [
+                    { key: 'understood', label: 'Entendi', icon: ThumbsUp },
+                    { key: 'important', label: 'Importante', icon: Star },
+                    { key: 'question', label: 'Dúvida', icon: HelpCircle },
+                  ] as const
+                ).map((rx) => {
+                  const list: string[] = ((selectedAnnouncement as any).reactions?.[rx.key]) || [];
+                  const active = Boolean(user?.uid && list.includes(user.uid));
+                  return (
+                    <button
+                      key={rx.key}
+                      type="button"
+                      onClick={async () => {
+                        if (!user?.uid) return;
+                        try {
+                          const updated = await DisciplineService.toggleAnnouncementReaction(
+                            selectedAnnouncement.disciplineId,
+                            selectedAnnouncement.id,
+                            user.uid,
+                            rx.key
+                          );
+                          setSelectedAnnouncement((prev) =>
+                            prev ? ({ ...prev, reactions: updated } as any) : prev
+                          );
+                          setAnnouncements((prev) =>
+                            prev.map((a) =>
+                              a.id === selectedAnnouncement.id ? ({ ...a, reactions: updated } as any) : a
+                            )
+                          );
+                        } catch {
+                          toast.error('Erro ao registrar reação.');
+                        }
+                      }}
+                      className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-semibold inline-flex items-center gap-1 transition-all ${
+                        active
+                          ? 'bg-[#006c55] text-white border-[#006c55]'
+                          : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#006c55]/50'
+                      }`}
+                    >
+                      <rx.icon size={11} />
+                      <span>{rx.label}</span>
+                      {list.length > 0 && <span className="tabular-nums opacity-85">({list.length})</span>}
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => setDrawerAnnouncement(selectedAnnouncement)}
+                  className="h-7 px-2.5 rounded-lg bg-[#006c55]/10 text-[#006c55] dark:text-emerald-300 text-[10.5px] font-semibold inline-flex items-center gap-1 hover:bg-[#006c55]/20 transition-colors"
+                >
+                  <MessageCircle size={11} />
+                  Responder / Nota
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const text = `[${selectedAnnouncement.disciplineName}] ${selectedAnnouncement.title ? `${selectedAnnouncement.title}: ` : ''}${selectedAnnouncement.content}`;
+                    navigator.clipboard?.writeText(text).then(() => {
+                      toast.success('Aviso copiado para compartilhar!');
+                    }).catch(() => {
+                      toast.error('Não foi possível copiar o aviso.');
+                    });
+                  }}
+                  className="h-7 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10.5px] font-semibold inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white transition-colors"
+                >
+                  <Share2 size={11} />
+                  Compartilhar
+                </button>
+              </div>
             </div>
 
             <div className="pt-2.5 mt-2 border-t border-slate-200/70 dark:border-white/10 flex items-center gap-2">
@@ -453,6 +535,17 @@ const DisciplineAnnouncementsBox: React.FC<DisciplineAnnouncementsBoxProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {drawerAnnouncement && (
+        <ItemInteractionDrawer
+          disciplineId={drawerAnnouncement.disciplineId}
+          itemId={drawerAnnouncement.id}
+          itemType="announcement"
+          itemTitle={drawerAnnouncement.title || drawerAnnouncement.content.slice(0, 60)}
+          isTeacher={canCreate}
+          onClose={() => setDrawerAnnouncement(null)}
+        />
+      )}
     </div>
   );
 };

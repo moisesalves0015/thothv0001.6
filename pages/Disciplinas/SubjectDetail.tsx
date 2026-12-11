@@ -23,8 +23,19 @@ import {
   Plus,
   Target,
   UserPlus,
+  StickyNote,
+  HelpCircle,
+  Globe,
+  Lock,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { DisciplineService } from '../../modules/discipline/discipline.service';
+import {
+  calculateMoodDistribution,
+  filterVisibleFaqs,
+  MoodType,
+  MoodVoteRecord,
+} from '../../modules/discipline/discipline-interaction.utils';
 import { ChatService } from '../../modules/chat/chat.service';
 import { useAuth } from '../../contexts/AuthContext';
 import {
@@ -42,6 +53,7 @@ import UnifiedScheduler from './components/UnifiedScheduler';
 import CRMView from './components/CRMView';
 import DisciplineAutoRemindersBox from './components/DisciplineAutoRemindersBox';
 import DisciplineAnnouncementsBox from './components/DisciplineAnnouncementsBox';
+import ItemInteractionDrawer from './components/ItemInteractionDrawer';
 
 const SubjectDetail: React.FC = () => {
   const { id } = useParams();
@@ -49,8 +61,22 @@ const SubjectDetail: React.FC = () => {
   const { user } = useAuth();
   const [activeFaq, setActiveFaq] = useState<number | null>(null);
   const [chatMsg, setChatMsg] = useState('');
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<MoodType | null>(null);
+  const [moodVotes, setMoodVotes] = useState<MoodVoteRecord[]>([]);
   const [autoRemindersRefreshKey, setAutoRemindersRefreshKey] = useState(0);
+
+  // Interação em Aulas / Materiais (Comentários + Nota Pessoal Privada)
+  const [activeInteraction, setActiveInteraction] = useState<{
+    itemId: string;
+    itemType: 'material' | 'lesson';
+    itemTitle: string;
+  } | null>(null);
+
+  // FAQ Interativo (Aluno pergunta / Professor responde e define visibilidade)
+  const [isAskingFaq, setIsAskingFaq] = useState(false);
+  const [newFaqQuestion, setNewFaqQuestion] = useState('');
+  const [submittingFaq, setSubmittingFaq] = useState(false);
+  const [faqAnswerDrafts, setFaqAnswerDrafts] = useState<Record<string, { answer: string; isPublic: boolean }>>({});
 
   // Dynamic Data States
   const [loading, setLoading] = useState(true);
@@ -101,6 +127,16 @@ const SubjectDetail: React.FC = () => {
           DisciplineService.getAssignments(id)
             .then(setAssignments)
             .catch(err => console.warn('Could not fetch assignments:', err));
+
+          DisciplineService.getMoodVotes(id)
+            .then((votes) => {
+              setMoodVotes(votes);
+              if (user?.uid) {
+                const mine = votes.find((v) => v.userId === user.uid);
+                if (mine) setFeedback(mine.mood);
+              }
+            })
+            .catch(err => console.warn('Could not fetch mood votes:', err));
         }
       } catch (error) {
         console.error('Error fetching subject details:', error);
@@ -149,6 +185,81 @@ const SubjectDetail: React.FC = () => {
     window.addEventListener('thoth:subject-set-view', handleSetView);
     return () => window.removeEventListener('thoth:subject-set-view', handleSetView);
   }, []);
+
+  const handleSubmitMood = async (mood: MoodType) => {
+    if (!id || !user) return;
+    setFeedback(mood);
+    try {
+      await DisciplineService.submitMoodVote(id, user.uid, mood);
+      setMoodVotes((prev) => {
+        const filtered = prev.filter((v) => v.userId !== user.uid);
+        return [...filtered, { userId: user.uid, mood, updatedAt: Date.now() }];
+      });
+      toast.success('Resposta registrada no termômetro da turma!');
+    } catch {
+      toast.error('Não foi possível registrar seu sentimento.');
+    }
+  };
+
+  const handleAskFaq = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!id || !user || !newFaqQuestion.trim() || submittingFaq) return;
+    setSubmittingFaq(true);
+    try {
+      const name = user.displayName || 'Aluno';
+      const newId = await DisciplineService.askStudentFAQ(id, newFaqQuestion.trim(), {
+        uid: user.uid,
+        name,
+      });
+      setFaqs((prev) => [
+        {
+          id: newId,
+          question: newFaqQuestion.trim(),
+          answer: '',
+          status: 'pending',
+          isPublic: false,
+          askedByUid: user.uid,
+          askedByName: name,
+        } as any,
+        ...prev,
+      ]);
+      setNewFaqQuestion('');
+      setIsAskingFaq(false);
+      toast.success('Pergunta enviada ao professor!');
+    } catch {
+      toast.error('Não foi possível enviar sua pergunta.');
+    } finally {
+      setSubmittingFaq(false);
+    }
+  };
+
+  const handleAnswerFaq = async (faqId: string) => {
+    if (!id) return;
+    const draft = faqAnswerDrafts[faqId];
+    if (!draft?.answer?.trim()) {
+      toast.error('Escreva uma resposta antes de salvar.');
+      return;
+    }
+    try {
+      await DisciplineService.answerFAQ(id, faqId, draft.answer.trim(), draft.isPublic);
+      setFaqs((prev) =>
+        prev.map((f) =>
+          f.id === faqId
+            ? ({ ...f, answer: draft.answer.trim(), isPublic: draft.isPublic, status: 'answered' } as any)
+            : f
+        )
+      );
+      toast.success(
+        draft.isPublic
+          ? 'Resposta publicada para toda a turma!'
+          : 'Resposta enviada privadamente ao aluno!'
+      );
+    } catch {
+      toast.error('Erro ao salvar resposta.');
+    }
+  };
+
+  const moodStats = calculateMoodDistribution(moodVotes);
 
   if (loading) return <AppLoadingPage />;
   if (!subject) {
@@ -478,7 +589,24 @@ const SubjectDetail: React.FC = () => {
                           </p>
                         </div>
                       </div>
-                      <ChevronRight size={15} strokeWidth={1.75} className="text-slate-400 group-hover:text-[#006c55] dark:group-hover:text-emerald-400 transition-colors shrink-0" />
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveInteraction({
+                              itemId: lesson.id,
+                              itemType: 'lesson',
+                              itemTitle: lesson.title,
+                            });
+                          }}
+                          className="w-7 h-7 rounded-full text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition-colors"
+                          title="Comentários e Nota Privada"
+                        >
+                          <StickyNote size={13} strokeWidth={1.75} />
+                        </button>
+                        <ChevronRight size={15} strokeWidth={1.75} className="text-slate-400 group-hover:text-[#006c55] dark:group-hover:text-emerald-400 transition-colors shrink-0" />
+                      </div>
                     </div>
                   ))
                 ) : (
@@ -664,14 +792,30 @@ const SubjectDetail: React.FC = () => {
                           </p>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => window.open(file.url, '_blank')}
-                        className="w-7 h-7 rounded-full text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition-colors shrink-0"
-                        title="Baixar arquivo"
-                      >
-                        <Download size={14} strokeWidth={1.75} />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveInteraction({
+                              itemId: file.id,
+                              itemType: 'material',
+                              itemTitle: file.name,
+                            })
+                          }
+                          className="w-7 h-7 rounded-full text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition-colors"
+                          title="Comentar ou fazer nota pessoal"
+                        >
+                          <StickyNote size={13} strokeWidth={1.75} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.open(file.url, '_blank')}
+                          className="w-7 h-7 rounded-full text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition-colors"
+                          title="Baixar arquivo"
+                        >
+                          <Download size={14} strokeWidth={1.75} />
+                        </button>
+                      </div>
                     </div>
                   ))
                 ) : (
@@ -734,46 +878,99 @@ const SubjectDetail: React.FC = () => {
               </div>
             </div>
 
-            {/* FEEDBACK SEMANAL */}
+            {/* FEEDBACK SEMANAL (Aluno responde | Professor visualiza dados e %) */}
             <div className="liquid-glass rounded-[24px] p-3.5 border border-white/40 dark:border-white/10 shadow-2xl">
-              <div className="flex items-center gap-1.5 mb-1.5">
-                <Smile size={14} strokeWidth={1.75} className="text-[#006c55] dark:text-emerald-400" />
-                <h3 className="text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 tracking-[0.16em]">
-                  Termômetro Semanal
-                </h3>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <div className="flex items-center gap-1.5">
+                  <Smile size={14} strokeWidth={1.75} className="text-[#006c55] dark:text-emerald-400" />
+                  <h3 className="text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 tracking-[0.16em]">
+                    Termômetro Semanal
+                  </h3>
+                </div>
+                {canManage && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#006c55]/10 text-[#006c55] dark:text-emerald-300 tabular-nums">
+                    {moodStats.total} {moodStats.total === 1 ? 'resposta' : 'respostas'}
+                  </span>
+                )}
               </div>
-              <p className="text-[12px] font-medium text-slate-700 dark:text-slate-200 leading-snug mb-3">
-                Como você está se sentindo nesta disciplina hoje?
-              </p>
-              <div className="grid grid-cols-4 gap-1.5">
-                {[
-                  { icon: Smile, label: 'Bem', type: 'happy', color: 'text-emerald-500' },
-                  { icon: Meh, label: 'Neutro', type: 'neutral', color: 'text-amber-500' },
-                  { icon: Frown, label: 'Desmot.', type: 'unmotivated', color: 'text-sky-500' },
-                  { icon: Angry, label: 'Difícil', type: 'frustrated', color: 'text-rose-500' },
-                ].map((item) => (
-                  <button
-                    type="button"
-                    key={item.type}
-                    onClick={() => setFeedback(item.type)}
-                    className={`flex flex-col items-center gap-1 p-2 rounded-xl border transition-all ${
-                      feedback === item.type
-                        ? 'bg-white dark:bg-slate-800 border-[#006c55] dark:border-emerald-400 shadow-sm'
-                        : 'bg-white/60 dark:bg-slate-900/50 border-slate-200/70 dark:border-white/10 hover:bg-white dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <item.icon size={17} strokeWidth={1.75} className={item.color} />
-                    <span className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400">
-                      {item.label}
-                    </span>
-                  </button>
-                ))}
-              </div>
+
+              {canManage ? (
+                <>
+                  <p className="text-[11.5px] font-medium text-slate-600 dark:text-slate-300 leading-snug mb-3">
+                    Retorno consolidado de como a turma está se sentindo:
+                  </p>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { icon: Smile, label: 'Bem', type: 'happy' as MoodType, color: 'text-emerald-500', bar: 'bg-emerald-500' },
+                        { icon: Meh, label: 'Neutro', type: 'neutral' as MoodType, color: 'text-amber-500', bar: 'bg-amber-500' },
+                        { icon: Frown, label: 'Desmot.', type: 'unmotivated' as MoodType, color: 'text-sky-500', bar: 'bg-sky-500' },
+                        { icon: Angry, label: 'Difícil', type: 'frustrated' as MoodType, color: 'text-rose-500', bar: 'bg-rose-500' },
+                      ]
+                    ).map((item) => {
+                      const stat = moodStats.items[item.type];
+                      return (
+                        <div
+                          key={item.type}
+                          className="flex flex-col items-center gap-1 p-2 rounded-xl border bg-white/75 dark:bg-slate-900/60 border-slate-200/70 dark:border-white/10"
+                          title={`${stat.count} aluno(s) (${stat.percentage}%)`}
+                        >
+                          <item.icon size={17} strokeWidth={1.75} className={item.color} />
+                          <span className="text-[11px] font-bold text-slate-900 dark:text-white tabular-nums leading-none">
+                            {stat.percentage}%
+                          </span>
+                          <div className="w-full h-1 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${item.bar} transition-all duration-300`}
+                              style={{ width: `${stat.percentage}%` }}
+                            />
+                          </div>
+                          <span className="text-[9px] font-medium text-slate-500 dark:text-slate-400">
+                            {item.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-[12px] font-medium text-slate-700 dark:text-slate-200 leading-snug mb-3">
+                    Como você está se sentindo nesta disciplina hoje?
+                  </p>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { icon: Smile, label: 'Bem', type: 'happy' as MoodType, color: 'text-emerald-500' },
+                        { icon: Meh, label: 'Neutro', type: 'neutral' as MoodType, color: 'text-amber-500' },
+                        { icon: Frown, label: 'Desmot.', type: 'unmotivated' as MoodType, color: 'text-sky-500' },
+                        { icon: Angry, label: 'Difícil', type: 'frustrated' as MoodType, color: 'text-rose-500' },
+                      ]
+                    ).map((item) => (
+                      <button
+                        type="button"
+                        key={item.type}
+                        onClick={() => handleSubmitMood(item.type)}
+                        className={`flex flex-col items-center gap-1 p-2 rounded-xl border transition-all ${
+                          feedback === item.type
+                            ? 'bg-white dark:bg-slate-800 border-[#006c55] dark:border-emerald-400 shadow-sm'
+                            : 'bg-white/60 dark:bg-slate-900/50 border-slate-200/70 dark:border-white/10 hover:bg-white dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <item.icon size={17} strokeWidth={1.75} className={item.color} />
+                        <span className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400">
+                          {item.label}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
 
-            {/* FAQ / DÚVIDAS */}
+            {/* FAQ / DÚVIDAS INTERATIVO */}
             <div className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl">
-              <div className="px-3 pt-3 pb-2 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between">
+              <div className="px-3 pt-3 pb-2 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2">
                 <div className="flex flex-col">
                   <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
                     Dúvidas
@@ -782,52 +979,169 @@ const SubjectDetail: React.FC = () => {
                     perguntas frequentes
                   </span>
                 </div>
-                {canManage && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInitialManagerTab('faq');
-                      setIsManagementOpen(true);
-                    }}
-                    className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-95"
-                  >
-                    <Plus size={16} strokeWidth={1.75} />
-                  </button>
-                )}
-              </div>
-              <div className="p-3 space-y-1.5">
-                {faqs.length > 0 ? (
-                  faqs.map((item, idx) => (
-                    <div
-                      key={item.id}
-                      className="border border-slate-200/70 dark:border-white/10 rounded-xl overflow-hidden bg-white/90 dark:bg-slate-900/80"
+                <div className="flex items-center gap-1.5">
+                  {!canManage && (
+                    <button
+                      type="button"
+                      onClick={() => setIsAskingFaq((v) => !v)}
+                      className="h-7 px-2.5 rounded-full bg-[#006c55] hover:bg-[#005845] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 transition-all active:scale-95"
                     >
-                      <button
-                        type="button"
-                        onClick={() => setActiveFaq(activeFaq === idx ? null : idx)}
-                        className="w-full flex items-center justify-between gap-2 p-2.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/5"
+                      <HelpCircle size={12} />
+                      <span>Perguntar</span>
+                    </button>
+                  )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInitialManagerTab('faq');
+                        setIsManagementOpen(true);
+                      }}
+                      className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-95"
+                      title="Adicionar FAQ"
+                    >
+                      <Plus size={16} strokeWidth={1.75} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {isAskingFaq && !canManage && (
+                <form
+                  onSubmit={handleAskFaq}
+                  className="p-3 bg-emerald-50/60 dark:bg-emerald-500/10 border-b border-slate-200/60 dark:border-white/10 space-y-2"
+                >
+                  <textarea
+                    rows={2}
+                    value={newFaqQuestion}
+                    onChange={(e) => setNewFaqQuestion(e.target.value)}
+                    placeholder="Escreva sua dúvida para o professor..."
+                    className="w-full p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#006c55]/30 resize-none"
+                  />
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsAskingFaq(false)}
+                      className="h-7 px-2.5 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!newFaqQuestion.trim() || submittingFaq}
+                      className="h-7 px-3 rounded-lg bg-[#006c55] text-white text-[11px] font-semibold disabled:opacity-45"
+                    >
+                      Enviar dúvida
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="p-3 space-y-1.5">
+                {(() => {
+                  const visibleFaqs = filterVisibleFaqs(faqs as any[], user?.uid, canManage);
+                  if (visibleFaqs.length === 0) {
+                    return (
+                      <p className="py-6 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                        Nenhuma dúvida registrada.
+                      </p>
+                    );
+                  }
+                  return visibleFaqs.map((item: any, idx: number) => {
+                    const isPending = item.status === 'pending' || !item.answer;
+                    const draft = faqAnswerDrafts[item.id] || {
+                      answer: item.answer || '',
+                      isPublic: item.isPublic !== false,
+                    };
+                    return (
+                      <div
+                        key={item.id}
+                        className="border border-slate-200/70 dark:border-white/10 rounded-xl overflow-hidden bg-white/90 dark:bg-slate-900/80"
                       >
-                        <span className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 leading-snug">
-                          {item.question}
-                        </span>
-                        {activeFaq === idx ? (
-                          <ChevronUp size={14} strokeWidth={1.75} className="text-slate-400 shrink-0" />
-                        ) : (
-                          <ChevronDown size={14} strokeWidth={1.75} className="text-slate-400 shrink-0" />
+                        <button
+                          type="button"
+                          onClick={() => setActiveFaq(activeFaq === idx ? null : idx)}
+                          className="w-full flex items-center justify-between gap-2 p-2.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 leading-snug block">
+                              {item.question}
+                            </span>
+                            {isPending && (
+                              <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[9px] font-bold uppercase">
+                                Aguardando resposta
+                              </span>
+                            )}
+                            {!isPending && item.isPublic === false && (
+                              <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 text-[9px] font-semibold">
+                                <Lock size={9} /> Privada
+                              </span>
+                            )}
+                          </div>
+                          {activeFaq === idx ? (
+                            <ChevronUp size={14} strokeWidth={1.75} className="text-slate-400 shrink-0" />
+                          ) : (
+                            <ChevronDown size={14} strokeWidth={1.75} className="text-slate-400 shrink-0" />
+                          )}
+                        </button>
+                        {activeFaq === idx && (
+                          <div className="px-2.5 pb-2.5 text-[11.5px] text-slate-600 dark:text-slate-300 leading-relaxed border-t border-slate-100 dark:border-white/5 pt-2 space-y-2">
+                            {item.answer ? (
+                              <p>{item.answer}</p>
+                            ) : (
+                              <p className="italic text-slate-400">
+                                {canManage
+                                  ? `Pergunta enviada por ${item.askedByName || 'Aluno'}. Responda abaixo:`
+                                  : 'Sua dúvida foi enviada e aguarda resposta do professor.'}
+                              </p>
+                            )}
+
+                            {canManage && (
+                              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                                <textarea
+                                  rows={2}
+                                  value={draft.answer}
+                                  onChange={(e) =>
+                                    setFaqAnswerDrafts((prev) => ({
+                                      ...prev,
+                                      [item.id]: { ...draft, answer: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="Responder dúvida do aluno..."
+                                  className="w-full p-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-[11.5px] text-slate-900 dark:text-white outline-none resize-none"
+                                />
+                                <div className="flex items-center justify-between gap-2">
+                                  <label className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={draft.isPublic}
+                                      onChange={(e) =>
+                                        setFaqAnswerDrafts((prev) => ({
+                                          ...prev,
+                                          [item.id]: { ...draft, isPublic: e.target.checked },
+                                        }))
+                                      }
+                                      className="rounded accent-[#006c55]"
+                                    />
+                                    <Globe size={11} />
+                                    Visível para todos
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAnswerFaq(item.id)}
+                                    className="h-7 px-2.5 rounded-lg bg-[#006c55] text-white text-[10.5px] font-semibold hover:bg-[#005845]"
+                                  >
+                                    Salvar resposta
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
                         )}
-                      </button>
-                      {activeFaq === idx && (
-                        <div className="px-2.5 pb-2.5 text-[11.5px] text-slate-600 dark:text-slate-300 leading-relaxed border-t border-slate-100 dark:border-white/5 pt-2">
-                          {item.answer}
-                        </div>
-                      )}
-                    </div>
-                  ))
-                ) : (
-                  <p className="py-6 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                    Nenhuma dúvida registrada.
-                  </p>
-                )}
+                      </div>
+                    );
+                  });
+                })()}
               </div>
             </div>
           </div>
@@ -846,6 +1160,18 @@ const SubjectDetail: React.FC = () => {
           initialTab={initialManagerTab}
           onClose={() => setIsManagementOpen(false)}
           onSuccess={() => window.location.reload()}
+        />
+      )}
+
+      {/* PAINEL DE COMENTÁRIOS E NOTA PESSOAL PRIVADA */}
+      {activeInteraction && id && (
+        <ItemInteractionDrawer
+          disciplineId={id}
+          itemId={activeInteraction.itemId}
+          itemType={activeInteraction.itemType}
+          itemTitle={activeInteraction.itemTitle}
+          isTeacher={canManage}
+          onClose={() => setActiveInteraction(null)}
         />
       )}
     </div>
