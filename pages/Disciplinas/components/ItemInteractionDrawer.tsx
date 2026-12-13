@@ -8,7 +8,6 @@ import {
   Globe,
   Save,
   Loader2,
-  Sparkles,
   CheckCircle2,
   BookOpen,
   Tag,
@@ -213,7 +212,7 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <Sparkles size={11} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
+                <BookOpen size={11} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
                 <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#006c55] dark:text-emerald-400">
                   {itemType === 'material'
                     ? 'Material · Estudo & Discussão'

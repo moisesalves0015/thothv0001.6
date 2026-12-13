@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ExternalLink, X, Volume2, VolumeX, Play, Pause, Sparkles } from 'lucide-react';
+import { ExternalLink, X, Volume2, VolumeX, Play, Pause, Megaphone } from 'lucide-react';
 import type { AdCampaign } from '../../modules/admin/marketing.utils';
 
 interface FeedNativeAdCardProps {
@@ -122,7 +122,7 @@ const FeedNativeAdCard: React.FC<FeedNativeAdCardProps> = ({
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider text-white"
                 style={{ backgroundColor: accent }}
               >
-                <Sparkles size={9} />
+                <Megaphone size={9} />
                 {campaign.badgeText || 'Patrocinado'}
               </span>
             </div>

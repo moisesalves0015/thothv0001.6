@@ -1,275 +1,608 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Calendar, BellRing, Search, Plus, Filter,
-  Sparkles, ArrowRight, Grid, List as ListIcon,
-  Compass, Users, Bookmark, Award
+  Calendar,
+  CalendarCheck,
+  Search,
+  Plus,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Bookmark,
+  Award,
+  Download,
+  ShieldCheck,
+  Clock,
+  MapPin,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
-import { collection, query, orderBy, onSnapshot, where, limit, getDocs, documentId } from 'firebase/firestore';
+import {
+  collection,
+  query,
+  orderBy,
+  onSnapshot,
+  doc,
+  getDoc,
+} from 'firebase/firestore';
 import { db, auth } from '../../firebase';
 import { ThothEvent } from '../../types';
 import EventCard from './components/EventCard';
 import CreateEventModal from './components/CreateEventModal';
+import PlatformAdSlot from '../../components/shared/PlatformAdSlot';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
+import {
+  generateCertificatePdfBlob,
+  triggerPdfDownload,
+} from '../../modules/events/certificate.pdf';
+import type { EventModality } from '../../modules/events/event-certificate.utils';
 
 type EventFilter = 'all' | 'workshop' | 'palestra' | 'social' | 'estudo';
-type FeedTab = 'discover' | 'connections' | 'my-events' | 'created';
+type FeedTab = 'discover' | 'my-events' | 'created' | 'past';
+
+interface UserCertificateItem {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  participantName?: string;
+  verificationCode?: string;
+  workloadHours?: number;
+  pdfUrl?: string;
+  date?: any;
+  status?: 'valid' | 'revoked';
+  template?: any;
+}
 
 const Eventos: React.FC = () => {
   const navigate = useNavigate();
   const [events, setEvents] = useState<ThothEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [filter, setFilter] = useState<EventFilter>('all');
+  const [modalityFilter, setModalityFilter] = useState<'all' | EventModality>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<FeedTab>('discover');
 
-  // Connections caching
-  const [connections, setConnections] = useState<string[]>([]);
-
-  // Fetch connections only once
-  useEffect(() => {
-    if (!auth.currentUser) return;
-    const fetchConnections = async () => {
-      try {
-        // Simplified connection fetching strategy: 
-        // In a real app we'd have a robust 'friends' service. 
-        // Here we assume 'connections' collection exists where users array contains current uid
-        const q = query(collection(db, 'connections'), where('users', 'array-contains', auth.currentUser.uid));
-        const snap = await getDocs(q);
-        const connIds = new Set<string>();
-        snap.forEach(doc => {
-          const data = doc.data();
-          data.users.forEach((u: string) => {
-            if (u !== auth.currentUser?.uid) connIds.add(u);
-          });
-        });
-        setConnections(Array.from(connIds));
-      } catch (e) {
-        console.error("Error fetching connections", e);
-      }
-    };
-    fetchConnections();
-  }, []);
-
+  // Certificados reais do usuário
+  const [myCertificates, setMyCertificates] = useState<UserCertificateItem[]>([]);
+  const [verifyCodeInput, setVerifyCodeInput] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<any | null>(null);
 
   useEffect(() => {
     setLoading(true);
-    let q = query(collection(db, 'events'), orderBy('date', 'asc'), limit(50));
+    setErrorMsg(null);
+    const q = query(collection(db, 'events'), orderBy('date', 'asc'));
 
-    // For 'connections' tab, we can't easily query "events where participants contains ANY of list" efficiently in Firestore if the list is huge.
-    // Strategy: Fetch top 50 recents and filter client side OR fetch by user participation for 'my-events'
-
-    if (activeTab === 'my-events' && auth.currentUser) {
-      q = query(collection(db, 'events'), where('participants', 'array-contains', auth.currentUser.uid), orderBy('date', 'asc'));
-    } else if (activeTab === 'created' && auth.currentUser) {
-      q = query(collection(db, 'events'), where('creatorId', '==', auth.currentUser.uid), orderBy('date', 'asc'));
-    }
-    // For 'connections' and 'discover', we'll fetch recent events and filter in memory for better UX on small datasets
-    // In production with thousands of events, this needs Algolia or Typesense.
-
-    const unsub = onSnapshot(q, (snap) => {
-      let eventsData = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ThothEvent));
-
-      if (activeTab === 'connections' && connections.length > 0) {
-        eventsData = eventsData.filter(e =>
-          e.participants.some(p => connections.includes(p))
-        );
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as ThothEvent));
+        setEvents(list);
+        setLoading(false);
+      },
+      (err) => {
+        console.error('[Eventos] Error loading events:', err);
+        setErrorMsg('Não foi possível carregar os eventos no momento.');
+        setLoading(false);
       }
-
-      setEvents(eventsData);
-      setLoading(false);
-    });
+    );
 
     return () => unsub();
-  }, [activeTab, connections]);
+  }, []);
 
-  const filteredEvents = events.filter(e => {
-    const matchesFilter = filter === 'all' || e.type === filter;
-    const matchesSearch = e.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      e.location.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesFilter && matchesSearch;
-  });
+  // Assina certificados reais do usuário autenticado
+  useEffect(() => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) {
+      setMyCertificates([]);
+      return;
+    }
+    const unsub = onSnapshot(
+      collection(db, 'users', uid, 'certificates'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as any) } as UserCertificateItem))
+          .filter((c) => c.status !== 'revoked');
+        setMyCertificates(list);
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [auth.currentUser?.uid]);
+
+  const nowMs = Date.now();
+  const uid = auth.currentUser?.uid;
+
+  const getEventMs = (ev: ThothEvent): number => {
+    if (!ev.date) return 0;
+    if (typeof (ev.date as any).toMillis === 'function') return (ev.date as any).toMillis();
+    if (typeof (ev.date as any).toDate === 'function') return (ev.date as any).toDate().getTime();
+    return new Date(ev.date as any).getTime() || 0;
+  };
+
+  const filteredEvents = useMemo(() => {
+    return events.filter((ev) => {
+      const evMs = getEventMs(ev);
+      const isPast = evMs > 0 && evMs < nowMs - 6 * 60 * 60 * 1000;
+
+      if (activeTab === 'discover' && isPast) return false;
+      if (activeTab === 'past' && !isPast) return false;
+      if (activeTab === 'my-events' && (!uid || !(ev.participants || []).includes(uid))) return false;
+      if (activeTab === 'created' && (!uid || ev.creatorId !== uid)) return false;
+
+      if (filter !== 'all' && ev.type !== filter) return false;
+
+      const evModality: EventModality = (ev as any).modality || 'presencial';
+      if (modalityFilter !== 'all' && evModality !== modalityFilter) return false;
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const hay = [ev.title, ev.location, ev.description, ev.type]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+
+      return true;
+    });
+  }, [events, activeTab, filter, modalityFilter, searchQuery, uid, nowMs]);
+
+  const featuredEvents = useMemo(() => {
+    const upcoming = events.filter((ev) => getEventMs(ev) >= nowMs - 2 * 60 * 60 * 1000);
+    return (upcoming.length > 0 ? upcoming : events).slice(0, 5);
+  }, [events, nowMs]);
+
+  const [featuredIndex, setFeaturedIndex] = useState(0);
+  const [featuredPaused, setFeaturedPaused] = useState(false);
+
+  useEffect(() => {
+    if (featuredIndex >= featuredEvents.length) setFeaturedIndex(0);
+  }, [featuredEvents.length, featuredIndex]);
+
+  useEffect(() => {
+    if (featuredEvents.length <= 1 || featuredPaused) return;
+    const t = window.setInterval(() => {
+      setFeaturedIndex((prev) => (prev + 1) % featuredEvents.length);
+    }, 6000);
+    return () => window.clearInterval(t);
+  }, [featuredEvents.length, featuredPaused]);
+
+  const activeFeatured = featuredEvents[featuredIndex] || null;
+
+  const handleDownloadCertificate = (cert: UserCertificateItem) => {
+    if (cert.pdfUrl) {
+      window.open(cert.pdfUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const dateStr = cert.date?.toDate
+      ? cert.date.toDate().toLocaleDateString('pt-BR')
+      : new Date().toLocaleDateString('pt-BR');
+    const blob = generateCertificatePdfBlob({
+      participantName: cert.participantName || auth.currentUser?.displayName || 'Participante',
+      eventTitle: cert.eventTitle || 'Evento THOTH',
+      eventDateFormatted: dateStr,
+      verificationCode: cert.verificationCode || cert.id,
+      template: {
+        ...(cert.template || {}),
+        workloadHours: cert.workloadHours ?? cert.template?.workloadHours ?? 4,
+      },
+    });
+    triggerPdfDownload(blob, `certificado-${cert.verificationCode || cert.id}.pdf`);
+  };
+
+  const handleVerifyCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = verifyCodeInput.trim().toUpperCase();
+    if (!code) return;
+    setVerifying(true);
+    setVerifyResult(null);
+    try {
+      const snap = await getDoc(doc(db, 'certificateVerifications', code));
+      if (snap.exists()) {
+        setVerifyResult({ found: true, ...(snap.data() as any) });
+      } else {
+        setVerifyResult({ found: false });
+      }
+    } catch {
+      toast.error('Erro ao consultar autenticidade do certificado.');
+    } finally {
+      setVerifying(false);
+    }
+  };
 
   return (
-    <div className="flex flex-col gap-8 mt-0 animate-in fade-in duration-700 pb-20">
-      {/* Header Section */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-        <div>
-          <div className="flex items-center gap-3 mb-2">
-            <div className="p-3 rounded-2xl bg-[#006c55]/10 text-[#006c55]">
-              <Calendar size={24} />
-            </div>
-            <h1 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight leading-none">
-              Eventos & Datas
-            </h1>
-          </div>
-          <p className="text-slate-500 font-bold text-sm ml-1 uppercase tracking-widest opacity-60">
-            Workshops • Palestras • Networking
+    <div className="flex flex-col gap-[20px] mt-0 animate-in fade-in duration-500 pb-20">
+      {/* Header Editorial Padronizado com a Home (fora das caixas) */}
+      <div className="thoth-page-header flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="inline-flex flex-col">
+          <h1 className="text-[28px] md:text-[31px] font-semibold text-slate-900 dark:text-white tracking-[-0.025em] leading-tight drop-shadow-[0_1px_1px_rgba(255,255,255,0.75)] dark:drop-shadow-none">
+            Eventos
+          </h1>
+          <p className="text-slate-600 dark:text-slate-300 text-sm font-normal drop-shadow-[0_1px_1px_rgba(255,255,255,0.65)] dark:drop-shadow-none">
+            Descubra encontros acadêmicos, inscreva-se e emita certificados reais.
           </p>
         </div>
 
         <button
+          type="button"
           onClick={() => setIsCreateModalOpen(true)}
-          className="flex items-center gap-2 px-8 py-4 bg-[#006c55] text-white rounded-[24px] font-black text-xs uppercase tracking-widest shadow-xl shadow-[#006c55]/20 hover:scale-105 active:scale-95 transition-all group"
+          className="self-start sm:self-auto h-10 px-4 rounded-2xl bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center gap-2 shadow-lg shadow-[#006c55]/20 active:scale-95 transition-all"
         >
-          <Plus size={18} className="group-hover:rotate-90 transition-transform" /> Criar Evento
+          <Plus size={16} />
+          <span>Criar Evento</span>
         </button>
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="flex items-center gap-3 bg-white/50 dark:bg-white/5 p-1.5 rounded-[22px] w-fit border border-slate-100 dark:border-white/5 overflow-x-auto max-w-full">
-        <button
-          onClick={() => setActiveTab('discover')}
-          className={`flex items-center gap-2 px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'discover'
-            ? 'bg-white dark:bg-white/10 text-[#006c55] dark:text-emerald-400 shadow-sm'
-            : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-        >
-          <Compass size={16} /> Explorar
-        </button>
-        <button
-          onClick={() => setActiveTab('connections')}
-          className={`flex items-center gap-2 px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'connections'
-            ? 'bg-white dark:bg-white/10 text-[#006c55] dark:text-emerald-400 shadow-sm'
-            : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-        >
-          <Users size={16} /> Seguindo
-        </button>
-        <button
-          onClick={() => setActiveTab('my-events')}
-          className={`flex items-center gap-2 px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'my-events'
-            ? 'bg-white dark:bg-white/10 text-[#006c55] dark:text-emerald-400 shadow-sm'
-            : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-        >
-          <Bookmark size={16} /> Vou ir
-        </button>
-        <button
-          onClick={() => setActiveTab('created')}
-          className={`flex items-center gap-2 px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'created'
-            ? 'bg-white dark:bg-white/10 text-[#006c55] dark:text-emerald-400 shadow-sm'
-            : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-        >
-          <Sparkles size={16} /> Criados
-        </button>
-      </div>
+      {/* Anúncio Contextual de Eventos (fora das caixas, igual à Home) */}
+      <PlatformAdSlot placement="events_inline" />
 
-      <div className="flex flex-col lg:flex-row gap-8">
-        {/* Filters & Content Column */}
-        <div className="flex-1 space-y-8">
-          {/* Search & Filter Pills */}
-          <div className="glass-panel p-6 rounded-[32px] border border-white/10 flex flex-col md:flex-row gap-4">
-            <div className="relative flex-1 group">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#006c55] transition-colors" size={18} />
-              <input
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Buscar evento ou local..."
-                className="w-full bg-slate-50 dark:bg-white/5 border border-transparent focus:border-[#006c55]/30 rounded-2xl pl-12 pr-4 py-4 text-sm font-bold text-slate-900 dark:text-white outline-none transition-all"
-              />
+      {errorMsg && (
+        <div className="liquid-glass rounded-2xl p-4 border border-rose-200 dark:border-rose-500/30 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-medium text-rose-700 dark:text-rose-300">
+            <AlertCircle size={16} />
+            <span>{errorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="h-8 px-3 rounded-xl bg-rose-600 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+          >
+            <RefreshCw size={12} /> Recarregar
+          </button>
+        </div>
+      )}
+
+      {/* Layout Principal em Caixas estilo Home */}
+      <div className="flex flex-col lg:flex-row gap-[24px] w-full items-start">
+        {/* Coluna Principal (Caixa de Eventos + Filtros) */}
+        <section className="flex-1 w-full liquid-glass rounded-[24px] border border-white/40 dark:border-white/10 shadow-2xl overflow-hidden">
+          {/* Cabeçalho da Caixa */}
+          <div className="px-4 pt-4 pb-3 border-b border-slate-200/60 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col">
+              <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
+                Agenda de Eventos
+              </h2>
+              <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1">
+                {filteredEvents.length} {filteredEvents.length === 1 ? 'evento encontrado' : 'eventos encontrados'}
+              </span>
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 md:pb-0">
-              {(['all', 'workshop', 'palestra', 'social', 'estudo'] as EventFilter[]).map(t => (
+            {/* Abas */}
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100/80 dark:bg-slate-800/70 border border-slate-200/60 dark:border-white/10 overflow-x-auto no-scrollbar">
+              {(
+                [
+                  { id: 'discover', label: 'Próximos', icon: Compass },
+                  { id: 'my-events', label: 'Vou ir', icon: Bookmark },
+                  { id: 'created', label: 'Criados', icon: CalendarCheck },
+                  { id: 'past', label: 'Encerrados', icon: Clock },
+                ] as const
+              ).map((tab) => (
                 <button
-                  key={t}
-                  onClick={() => setFilter(t)}
-                  className={`px-5 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all border ${filter === t
-                    ? 'bg-[#006c55] text-white border-transparent'
-                    : 'bg-white/50 dark:bg-white/5 text-slate-500 dark:text-slate-400 border-slate-100 dark:border-white/5 hover:border-[#006c55]/30'
-                    }`}
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
+                    activeTab === tab.id
+                      ? 'bg-white dark:bg-slate-900 text-[#006c55] dark:text-emerald-400 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
                 >
-                  {t === 'all' ? 'Ver Todos' : t}
+                  <tab.icon size={12} />
+                  <span>{tab.label}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Events Grid */}
-          {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {[1, 2, 3, 4].map(i => (
-                <div key={i} className="h-64 glass-panel rounded-3xl animate-pulse bg-slate-50 dark:bg-white/5 flex items-center justify-center">
-                  <Sparkles className="text-slate-200 dark:text-white/5" size={40} />
-                </div>
-              ))}
-            </div>
-          ) : filteredEvents.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {filteredEvents.map(event => (
-                <EventCard key={event.id} event={event} />
-              ))}
-            </div>
-          ) : (
-            <div className="py-20 text-center glass-panel rounded-[40px] border border-dashed border-slate-200 dark:border-white/10">
-              <div className="w-20 h-20 bg-slate-50 dark:bg-white/5 rounded-full flex items-center justify-center mx-auto mb-6">
-                <Calendar size={32} className="text-slate-300" />
+          {/* Busca + Filtros de Categoria e Modalidade */}
+          <div className="p-4 border-b border-slate-200/60 dark:border-white/10 bg-white/40 dark:bg-slate-900/30 space-y-3">
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative flex-1">
+                <Search
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                  size={15}
+                />
+                <input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar por título, tema ou local..."
+                  className="w-full h-10 bg-white/85 dark:bg-slate-900/80 border border-slate-200/75 dark:border-white/10 focus:border-[#006c55]/50 rounded-xl pl-10 pr-3 text-xs font-medium text-slate-900 dark:text-white outline-none transition-all"
+                />
               </div>
-              <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">Nenhum evento encontrado</h3>
-              <p className="text-sm text-slate-500 font-medium max-w-xs mx-auto mt-2">
-                Tente mudar os filtros ou busque por outro termo. Explore novas oportunidades!
-              </p>
+              <select
+                aria-label="Filtrar por modalidade"
+                value={modalityFilter}
+                onChange={(e) => setModalityFilter(e.target.value as any)}
+                className="h-10 px-3 rounded-xl bg-white/85 dark:bg-slate-900/80 border border-slate-200/75 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none"
+              >
+                <option value="all">Todas modalidades</option>
+                <option value="presencial">Presencial</option>
+                <option value="online">Online</option>
+                <option value="hibrido">Híbrido</option>
+              </select>
             </div>
-          )}
-        </div>
 
-        {/* Sidebar Utilities */}
-        <div className="w-full lg:w-[325px] flex flex-col gap-8">
-          {/* Featured Event Card */}
-          <div className="relative group overflow-hidden rounded-[40px] aspect-[4/5] bg-[#0A0A0A] border border-white/10 shadow-2xl p-8 flex flex-col justify-end">
-            <div className="absolute inset-0 bg-gradient-to-t from-emerald-500/40 to-transparent opacity-50 group-hover:scale-110 transition-transform duration-700"></div>
-            <div className="relative z-10 space-y-4">
-              <span className="px-3 py-1.5 rounded-xl bg-white text-[#006c55] text-[10px] font-black uppercase tracking-widest shadow-xl">
-                Destaque
-              </span>
-              <h2 className="text-3xl font-black text-white leading-tight">Hackathon Thoth 2024</h2>
-              <p className="text-white/70 text-sm font-medium">3 dias de código intensivo, networking e prêmios insanos.</p>
-              <button className="flex items-center gap-2 text-white text-[10px] font-black uppercase tracking-[0.2em] group/btn">
-                Saber Mais <ArrowRight size={14} className="group-hover/btn:translate-x-2 transition-transform" />
-              </button>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {(['all', 'workshop', 'palestra', 'social', 'estudo'] as EventFilter[]).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setFilter(t)}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-semibold capitalize whitespace-nowrap border transition-all ${
+                    filter === t
+                      ? 'bg-[#006c55] text-white border-[#006c55]'
+                      : 'bg-white/75 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-white/10 hover:border-[#006c55]/40'
+                  }`}
+                >
+                  {t === 'all' ? 'Todos' : t}
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Certificates Widget (Placeholder for now, will implement component later) */}
-          <div className="glass-panel p-6 rounded-[32px] border border-white/10 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-500">
-                <Award size={20} />
+          {/* Grid de Cards */}
+          <div className="p-4">
+            {loading ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {[1, 2, 3, 4].map((i) => (
+                  <div
+                    key={i}
+                    className="h-60 rounded-2xl bg-slate-100/80 dark:bg-white/5 animate-pulse"
+                  />
+                ))}
               </div>
+            ) : filteredEvents.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredEvents.map((event) => (
+                  <EventCard key={event.id} event={event} />
+                ))}
+              </div>
+            ) : (
+              <div className="py-14 text-center rounded-2xl border border-dashed border-slate-200 dark:border-white/10">
+                <Calendar size={28} className="mx-auto text-slate-300 dark:text-slate-600 mb-2.5" />
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Nenhum evento encontrado
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto mt-1">
+                  Ajuste os filtros ou crie um novo encontro acadêmico para sua turma.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(true)}
+                  className="mt-4 h-9 px-4 rounded-xl bg-[#006c55] text-white text-xs font-semibold hover:bg-[#005845] transition-colors"
+                >
+                  Criar Evento
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Coluna Lateral (315px no Desktop — igual à Home) */}
+        <aside className="w-full lg:w-[315px] flex flex-col gap-[20px] shrink-0">
+          {/* Caixa Lateral 1: Carrossel de Próximos Destaques com Bolinhas */}
+          <div
+            className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl"
+            onMouseEnter={() => setFeaturedPaused(true)}
+            onMouseLeave={() => setFeaturedPaused(false)}
+          >
+            <div className="px-4 pt-3.5 pb-2.5 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-black text-slate-900 dark:text-white">Meus Certificados</h3>
-                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Conquistas Acadêmicas</p>
+                <h3 className="text-[16px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
+                  Próximos Destaques
+                </h3>
+                <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1 block">
+                  em breve na rede
+                </span>
               </div>
+              {featuredEvents.length > 1 && (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Destaque anterior"
+                    onClick={() =>
+                      setFeaturedIndex(
+                        (prev) => (prev - 1 + featuredEvents.length) % featuredEvents.length
+                      )
+                    }
+                    className="w-7 h-7 rounded-full bg-white/80 dark:bg-slate-800 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center transition-colors"
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Próximo destaque"
+                    onClick={() =>
+                      setFeaturedIndex((prev) => (prev + 1) % featuredEvents.length)
+                    }
+                    className="w-7 h-7 rounded-full bg-white/80 dark:bg-slate-800 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center transition-colors"
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              )}
             </div>
+            <div className="p-4">
+              {activeFeatured ? (
+                <div key={activeFeatured.id} className="space-y-3 animate-in fade-in duration-300">
+                  {(activeFeatured.imageUrl || activeFeatured.coverImage) && (
+                    <img
+                      src={activeFeatured.imageUrl || activeFeatured.coverImage}
+                      alt={activeFeatured.title}
+                      className="w-full h-32 object-cover rounded-xl border border-slate-200/70 dark:border-white/10"
+                    />
+                  )}
+                  <div>
+                    <span className="inline-block px-2 py-0.5 rounded-full bg-[#006c55]/12 text-[#006c55] dark:text-emerald-300 text-[10px] font-semibold capitalize">
+                      {activeFeatured.type}
+                    </span>
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white mt-1.5 leading-snug line-clamp-2">
+                      {activeFeatured.title}
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1">
+                      <MapPin size={11} />
+                      <span className="truncate">{activeFeatured.location || 'Online'}</span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/eventos/${activeFeatured.id}`)}
+                    className="w-full h-9 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <span>Ver detalhes</span>
+                    <ArrowRight size={13} />
+                  </button>
 
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-white/5 border border-dashed border-slate-200 dark:border-white/10 flex flex-col items-center justify-center text-center py-8">
-              <Award size={24} className="text-slate-300 mb-2" />
-              <p className="text-xs font-bold text-slate-400">Participe de eventos para ganhar certificados.</p>
+                  {/* Bolinhas indicadoras de slide */}
+                  {featuredEvents.length > 1 && (
+                    <div className="flex items-center justify-center gap-1.5 pt-1" role="tablist" aria-label="Destaques">
+                      {featuredEvents.map((ev, idx) => (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={idx === featuredIndex}
+                          aria-label={`Ver destaque ${idx + 1}: ${ev.title}`}
+                          onClick={() => setFeaturedIndex(idx)}
+                          className={`h-1.5 rounded-full transition-all duration-300 ${
+                            idx === featuredIndex
+                              ? 'w-5 bg-[#006c55] dark:bg-emerald-400'
+                              : 'w-1.5 bg-slate-300 dark:bg-slate-600 hover:bg-slate-400'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400 text-center py-6">
+                  Nenhum evento agendado ainda.
+                </p>
+              )}
             </div>
-
-            <button className="w-full py-3 rounded-xl bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-slate-300 text-[10px] font-black uppercase tracking-widest hover:bg-slate-200 dark:hover:bg-white/10 transition-colors">
-              Ver Todos
-            </button>
           </div>
 
-        </div>
+          {/* Caixa Lateral 2: Meus Certificados Reais + Verificador */}
+          <div className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl">
+            <div className="px-4 pt-3.5 pb-2.5 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between">
+              <div>
+                <h3 className="text-[16px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
+                  Meus Certificados
+                </h3>
+                <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1 block">
+                  {myCertificates.length} emitido(s)
+                </span>
+              </div>
+              <Award size={18} className="text-[#006c55] dark:text-emerald-400" />
+            </div>
+
+            <div className="p-4 space-y-3">
+              {myCertificates.length === 0 ? (
+                <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-white/5 border border-dashed border-slate-200 dark:border-white/10 text-center">
+                  <Award size={22} className="mx-auto text-slate-300 dark:text-slate-600 mb-1.5" />
+                  <p className="text-[11.5px] font-medium text-slate-500 dark:text-slate-400">
+                    Seus certificados em PDF aparecerão aqui após emissão pelo organizador.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[240px] overflow-y-auto no-scrollbar">
+                  {myCertificates.map((cert) => (
+                    <div
+                      key={cert.id}
+                      className="p-2.5 rounded-xl bg-white/85 dark:bg-slate-900/70 border border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                          {cert.eventTitle}
+                        </p>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono truncate">
+                          {cert.verificationCode || cert.id.slice(0, 10)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadCertificate(cert)}
+                        title="Baixar PDF"
+                        className="h-8 px-2.5 rounded-lg bg-[#006c55] hover:bg-[#005845] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Download size={12} />
+                        PDF
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Verificador de Autenticidade */}
+              <form
+                onSubmit={handleVerifyCode}
+                className="pt-3 border-t border-slate-200/60 dark:border-white/10 space-y-2"
+              >
+                <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                  <ShieldCheck size={12} className="text-[#006c55]" />
+                  Verificar Autenticidade
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={verifyCodeInput}
+                    onChange={(e) => setVerifyCodeInput(e.target.value)}
+                    placeholder="Código THOTH-..."
+                    className="flex-1 h-8 px-2.5 rounded-lg bg-white/85 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-slate-900 dark:text-white outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={verifying || !verifyCodeInput.trim()}
+                    className="h-8 px-3 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[10.5px] font-semibold disabled:opacity-45"
+                  >
+                    Validar
+                  </button>
+                </div>
+                {verifyResult && (
+                  <div
+                    className={`p-2.5 rounded-xl text-[11px] border ${
+                      verifyResult.found && verifyResult.status !== 'revoked'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
+                        : 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300'
+                    }`}
+                  >
+                    {verifyResult.found ? (
+                      <div className="space-y-0.5">
+                        <p className="font-bold">
+                          {verifyResult.status === 'revoked'
+                            ? 'Certificado Revogado'
+                            : 'Certificado Válido'}
+                        </p>
+                        <p>Participante: {verifyResult.participantName}</p>
+                        <p>Evento: {verifyResult.eventTitle}</p>
+                        {verifyResult.workloadHours > 0 && (
+                          <p>Carga horária declarada: {verifyResult.workloadHours}h</p>
+                        )}
+                      </div>
+                    ) : (
+                      <p>Código não encontrado nos registros do THOTH.</p>
+                    )}
+                  </div>
+                )}
+              </form>
+            </div>
+          </div>
+        </aside>
       </div>
 
-      {/* Modals */}
+      {/* Modal de Criação de Evento */}
       <CreateEventModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
         onCreated={(eventId) => {
-          // Updated to accept eventId for redirection
           if (eventId) {
             navigate(`/eventos/${eventId}`);
           }
         }}
-      // Pass navigate to modal if needed, but the onCreated callback handles the redirect here 
-      // actually looking at the modal code, it might be better to handle redirect there or pass the ID back up.
-      // I will update the modal to pass the ID back up.
       />
     </div>
   );

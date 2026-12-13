@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
     Calendar, MapPin, Users, Share2, Star, CheckCircle2,
-    ArrowLeft, Clock, Shield, MessageSquare, UserPlus, Sparkles,
-    LayoutDashboard, Award
+    ArrowLeft, Clock, Shield, MessageSquare, UserPlus,
+    LayoutDashboard, Award, Edit3
 } from 'lucide-react';
 import { doc, getDoc, updateDoc, arrayUnion, arrayRemove, onSnapshot } from 'firebase/firestore';
 import { db, auth } from '../../firebase';
@@ -11,6 +11,9 @@ import { ThothEvent } from '../../types';
 import { toast } from 'sonner';
 import InviteModal from './components/InviteModal';
 import CertificateIssuer from './components/CertificateIssuer';
+import CreateEventModal from './components/CreateEventModal';
+import { useAuth } from '../../contexts/AuthContext';
+import { canManageEvent, getEventRegistrationState } from '../../modules/events/event-certificate.utils';
 import { useShareToChat } from '../../contexts/ShareToChatContext';
 import { ChatShareService } from '../../modules/chat/chat-share.service';
 
@@ -18,10 +21,12 @@ const EventDetail: React.FC = () => {
     const { id } = useParams();
     const navigate = useNavigate();
     const { openShareToChat } = useShareToChat();
+    const { userProfile } = useAuth();
     const [event, setEvent] = useState<ThothEvent | null>(null);
     const [loading, setLoading] = useState(true);
     const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
     const [isCertificateIssuerOpen, setIsCertificateIssuerOpen] = useState(false);
+    const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
     useEffect(() => {
         if (!id) return;
@@ -48,12 +53,27 @@ const EventDetail: React.FC = () => {
 
     if (!event) return null;
 
-    const isParticipant = auth.currentUser ? event.participants.includes(auth.currentUser.uid) : false;
-    const isInterested = auth.currentUser ? event.interested.includes(auth.currentUser.uid) : false;
-    const isCreator = auth.currentUser && event.creatorId === auth.currentUser.uid;
+    const isParticipant = auth.currentUser ? (event.participants || []).includes(auth.currentUser.uid) : false;
+    const isInterested = auth.currentUser ? (event.interested || []).includes(auth.currentUser.uid) : false;
+    const isCreator = canManageEvent(event as any, auth.currentUser?.uid, userProfile?.role);
+    const regState = getEventRegistrationState({
+        participants: event.participants || [],
+        maxParticipants: event.maxParticipants,
+        status: (event as any).status,
+        userId: auth.currentUser?.uid,
+        eventDateMs: event.date?.toDate ? event.date.toDate().getTime() : undefined,
+    });
 
     const toggleParticipation = async () => {
         if (!auth.currentUser || !id) return;
+        if (!isParticipant && regState === 'full') {
+            toast.error('Este evento já atingiu a capacidade máxima de vagas.');
+            return;
+        }
+        if (!isParticipant && regState === 'cancelled') {
+            toast.error('Este evento foi cancelado.');
+            return;
+        }
         try {
             const ref = doc(db, 'events', id);
             if (isParticipant) {
@@ -107,11 +127,11 @@ const EventDetail: React.FC = () => {
                     {/* Header Hero */}
                     <div className="glass-panel overflow-hidden rounded-[40px] border border-white/10 relative">
                         <div className="h-64 bg-slate-100 dark:bg-white/5 relative">
-                            {event.coverImage ? (
-                                <img src={event.coverImage} className="w-full h-full object-cover opacity-60" />
+                            {(event.imageUrl || event.coverImage) ? (
+                                <img src={event.imageUrl || event.coverImage} alt={event.title} className="w-full h-full object-cover opacity-70" />
                             ) : (
                                 <div className="w-full h-full flex items-center justify-center">
-                                    <Sparkles size={80} className="text-slate-200 dark:text-white/5" />
+                                    <Calendar size={72} className="text-slate-200 dark:text-white/10" />
                                 </div>
                             )}
                             <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent"></div>
@@ -212,16 +232,24 @@ const EventDetail: React.FC = () => {
 
                         {/* Creator Controls */}
                         {isCreator && (
-                            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 space-y-3">
-                                <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
-                                    <Shield size={16} />
-                                    <span className="text-[10px] font-black uppercase tracking-widest">Área do Organizador</span>
+                            <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 space-y-2.5">
+                                <div className="flex items-center gap-2 text-[#006c55] dark:text-emerald-400">
+                                    <Shield size={15} />
+                                    <span className="text-[10px] font-bold uppercase tracking-widest">Área do Organizador</span>
                                 </div>
                                 <button
-                                    onClick={() => setIsCertificateIssuerOpen(true)}
-                                    className="w-full py-3 rounded-xl bg-amber-500 text-white font-black text-[10px] uppercase tracking-widest hover:scale-105 transition-all shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2"
+                                    type="button"
+                                    onClick={() => setIsEditModalOpen(true)}
+                                    className="w-full h-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-white font-semibold text-xs hover:border-[#006c55] transition-all flex items-center justify-center gap-2"
                                 >
-                                    <Award size={14} /> Emitir Certificados
+                                    <Edit3 size={14} /> Editar Evento
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsCertificateIssuerOpen(true)}
+                                    className="w-full h-10 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white font-semibold text-xs transition-all shadow-md flex items-center justify-center gap-2"
+                                >
+                                    <Award size={14} /> Emitir / Configurar Certificados
                                 </button>
                             </div>
                         )}
@@ -290,6 +318,14 @@ const EventDetail: React.FC = () => {
                 event={event}
                 isOpen={isCertificateIssuerOpen}
                 onClose={() => setIsCertificateIssuerOpen(false)}
+            />
+
+            {/* Edit Event Modal */}
+            <CreateEventModal
+                isOpen={isEditModalOpen}
+                initialEvent={event}
+                onClose={() => setIsEditModalOpen(false)}
+                onCreated={() => {}}
             />
         </div>
     );

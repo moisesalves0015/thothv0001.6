@@ -49,6 +49,8 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<Array<HTMLDivElement | null>>([]);
   const filterRef = useRef<HTMLDivElement>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const isProgrammaticScrollRef = useRef(false);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [autoPlayProgress, setAutoPlayProgress] = useState(0);
   const [isCarouselPaused, setIsCarouselPaused] = useState(false);
@@ -108,11 +110,46 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
     const container = scrollContainerRef.current;
     const cardEl = cardRefs.current[index];
     if (!container || !cardEl) return;
+    isProgrammaticScrollRef.current = true;
     const targetLeft = Math.max(
       0,
       cardEl.offsetLeft - (container.clientWidth - cardEl.clientWidth) / 2
     );
     container.scrollTo({ left: targetLeft, behavior: 'smooth' });
+    window.setTimeout(() => {
+      isProgrammaticScrollRef.current = false;
+    }, 550);
+  }, []);
+
+  // Detecta qual card foi centralizado manualmente pelo usuário (dedo/scroll) e passa o timer para ele
+  const handleManualScroll = useCallback(() => {
+    if (isProgrammaticScrollRef.current) return;
+    if (scrollRafRef.current) window.cancelAnimationFrame(scrollRafRef.current);
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      const container = scrollContainerRef.current;
+      if (!container) return;
+      const viewportCenter = container.scrollLeft + container.clientWidth / 2;
+      let closestIdx = 0;
+      let closestDist = Infinity;
+
+      cardRefs.current.forEach((el, idx) => {
+        if (!el) return;
+        const cardCenter = el.offsetLeft + el.clientWidth / 2;
+        const dist = Math.abs(cardCenter - viewportCenter);
+        if (dist < closestDist) {
+          closestDist = dist;
+          closestIdx = idx;
+        }
+      });
+
+      setActiveSlideIndex((prev) => {
+        if (prev !== closestIdx) {
+          setAutoPlayProgress(0);
+          return closestIdx;
+        }
+        return prev;
+      });
+    });
   }, []);
 
   useEffect(() => {
@@ -392,13 +429,15 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
         )}
       </div>
 
-      {/* Grid de Cards (Carrossel Automático com Barra de Progresso Fina no Rodapé) */}
+      {/* Grid de Cards (Carrossel Automático + Sincronia com Deslize Manual + Pausa ao Pressionar) */}
       <div
         ref={scrollContainerRef}
+        onScroll={handleManualScroll}
         onMouseEnter={() => setIsCarouselPaused(true)}
         onMouseLeave={() => setIsCarouselPaused(false)}
-        onTouchStart={() => setIsCarouselPaused(true)}
-        onTouchEnd={() => setIsCarouselPaused(false)}
+        onPointerDown={() => setIsCarouselPaused(true)}
+        onPointerUp={() => setIsCarouselPaused(false)}
+        onPointerCancel={() => setIsCarouselPaused(false)}
         className="relative flex items-stretch gap-3 overflow-x-auto pl-3 pr-3 pt-3.5 pb-4 scroll-pl-3 snap-x snap-mandatory no-scrollbar flex-1 bg-transparent scroll-smooth min-h-0"
       >
         {loading ? (
@@ -415,12 +454,6 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
                 ref={(el) => {
                   cardRefs.current[idx] = el;
                 }}
-                onClick={() => {
-                  if (activeSlideIndex !== idx) {
-                    setActiveSlideIndex(idx);
-                    setAutoPlayProgress(0);
-                  }
-                }}
                 className="relative snap-center shrink-0 flex flex-col"
               >
                 <KineticCard
@@ -430,44 +463,32 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
                   accent="emerald"
                   className="rounded-[22px] flex-1"
                 >
-                  <div className="relative h-full flex flex-col">
-                    <PostCard
-                      post={post}
-                      onBookmarkToggle={(postId, bookmarked) => {
-                        if (activeFilter === 'bookmarks' && !bookmarked) {
-                          const setPosts = userId ? setUserPosts : setFeedPosts;
-                          setPosts(prev => prev.filter(p => p.id !== postId));
-                        }
-                      }}
-                      onLikeToggle={(postId, liked) => {
-                        console.log(`Post ${postId} ${liked ? 'liked' : 'unliked'}`);
-                      }}
-                      onDelete={() => {
-                        fetchPosts();
-                      }}
-                      onRepostSuccess={fetchPosts}
-                      onOpenImage={(images, index, meta) =>
-                        setActiveImageViewer({
-                          images,
-                          index,
-                          authorName: meta?.authorName,
-                          caption: meta?.caption,
-                        })
+                  <PostCard
+                    post={post}
+                    autoPlayProgress={isActiveCard ? autoPlayProgress : 0}
+                    showAutoPlayBar={visiblePosts.length > 1}
+                    onBookmarkToggle={(postId, bookmarked) => {
+                      if (activeFilter === 'bookmarks' && !bookmarked) {
+                        const setPosts = userId ? setUserPosts : setFeedPosts;
+                        setPosts(prev => prev.filter(p => p.id !== postId));
                       }
-                    />
-                    {/* Barra de progresso fina no rodapé do card ativo */}
-                    {visiblePosts.length > 1 && (
-                      <div
-                        aria-hidden="true"
-                        className="absolute bottom-0 left-3 right-3 h-[3px] rounded-full bg-slate-200/70 dark:bg-white/10 overflow-hidden pointer-events-none z-20"
-                      >
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-[#006c55] via-emerald-500 to-teal-400 transition-[width] duration-75 ease-linear"
-                          style={{ width: `${isActiveCard ? autoPlayProgress : 0}%` }}
-                        />
-                      </div>
-                    )}
-                  </div>
+                    }}
+                    onLikeToggle={(postId, liked) => {
+                      console.log(`Post ${postId} ${liked ? 'liked' : 'unliked'}`);
+                    }}
+                    onDelete={() => {
+                      fetchPosts();
+                    }}
+                    onRepostSuccess={fetchPosts}
+                    onOpenImage={(images, index, meta) =>
+                      setActiveImageViewer({
+                        images,
+                        index,
+                        authorName: meta?.authorName,
+                        caption: meta?.caption,
+                      })
+                    }
+                  />
                 </KineticCard>
               </div>
               );
@@ -499,10 +520,10 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
       <AnimatePresence>
         {activeImageViewer && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.98 }}
+            initial={{ opacity: 0, scale: 0.92 }}
             animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, scale: 0.94 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
             className="absolute inset-0 z-50 rounded-[24px] overflow-hidden bg-slate-950/95 backdrop-blur-2xl flex flex-col"
             onClick={() => setActiveImageViewer(null)}
           >

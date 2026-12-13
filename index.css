@@ -8,6 +8,7 @@
     --border-subtle: 1px solid rgba(33, 37, 41, 0.1);
     --sidebar-width: 280px;
     --sidebar-collapsed-width: 90px;
+    --active-sidebar-offset: 0px;
     --transition-speed: 0.3s;
 
     /* Background Default Logic */
@@ -507,4 +508,13 @@ body.auth-bg::before {
 .group:hover .thoth-sheen-sweep::after,
 .group\/card:hover .thoth-sheen-sweep::after {
     animation: thothSheenSweep 950ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Centralização automática de todos os pop-ups/modais no espaço livre ao lado da Sidebar (Desktop lg+) */
+@media (min-width: 1024px) {
+    .fixed.inset-0.flex.justify-center {
+        padding-left: calc(var(--active-sidebar-offset, 0px) + 1rem) !important;
+        padding-right: 1rem !important;
+        transition: padding-left var(--transition-speed, 0.3s) ease;
+    }
 }

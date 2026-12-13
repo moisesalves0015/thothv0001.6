@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   UserPlus,
-  Sparkles,
   Clock,
   Ban,
   Trash2,
@@ -327,7 +326,7 @@ const Conexoes: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200/70 dark:border-white/10">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#006c55]/12 text-[#006c55] dark:text-emerald-400 flex items-center justify-center shrink-0">
-              {networkTab === 'connections' ? <Users size={19} /> : <Sparkles size={19} />}
+              {networkTab === 'connections' ? <Users size={19} /> : <UserPlus size={19} />}
             </div>
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -422,7 +421,7 @@ const Conexoes: React.FC = () => {
           )
         ) : filteredSuggestions.length === 0 ? (
           <div className="py-12 text-center">
-            <Sparkles size={30} className="mx-auto text-slate-300 dark:text-slate-600 mb-2" />
+            <UserPlus size={30} className="mx-auto text-slate-300 dark:text-slate-600 mb-2" />
             <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
               Nenhuma sugestão disponível no momento
             </p>

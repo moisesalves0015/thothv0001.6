@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ExternalLink, X, Sparkles } from 'lucide-react';
+import { ExternalLink, X, Megaphone } from 'lucide-react';
 import {
   collection,
   query,
@@ -206,7 +206,7 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white"
               style={{ backgroundColor: accent }}
             >
-              <Sparkles size={9} />
+              <Megaphone size={9} />
               {campaign.badgeText || 'Patrocinado'}
             </span>
             {canDismiss && (
@@ -266,7 +266,7 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white"
                 style={{ backgroundColor: accent }}
               >
-                <Sparkles size={9} />
+                <Megaphone size={9} />
                 {campaign.badgeText || 'Patrocinado'}
               </span>
               <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">

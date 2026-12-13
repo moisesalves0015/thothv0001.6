@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   Trash2,
   CheckCheck,
-  Sparkles,
   Loader2,
 } from 'lucide-react';
 import { NotificationService, ThothNotification } from '../../modules/notification/notification.service';
@@ -333,7 +332,7 @@ const Notificacoes: React.FC = () => {
         {!loading && filteredNotifs.length === 0 && (
           <div className="liquid-glass rounded-[24px] py-14 px-6 flex flex-col items-center justify-center text-center">
             <div className="w-12 h-12 rounded-2xl bg-[#006c55]/10 dark:bg-emerald-400/12 text-[#006c55] dark:text-emerald-400 flex items-center justify-center mb-3">
-              <Sparkles size={20} />
+              <Bell size={20} />
             </div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
               Tudo em dia por aqui

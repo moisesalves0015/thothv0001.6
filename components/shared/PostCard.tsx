@@ -53,9 +53,20 @@ interface PostCardProps {
   onDelete?: (postId: string) => void;
   onRepostSuccess?: () => void;
   onOpenImage?: (images: string[], index: number, meta?: { authorName?: string; caption?: string }) => void;
+  autoPlayProgress?: number;
+  showAutoPlayBar?: boolean;
 }
 
-const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggle, onDelete, onRepostSuccess, onOpenImage }) => {
+const PostCard: React.FC<PostCardProps> = ({
+  post,
+  onBookmarkToggle,
+  onLikeToggle,
+  onDelete,
+  onRepostSuccess,
+  onOpenImage,
+  autoPlayProgress = 0,
+  showAutoPlayBar = false,
+}) => {
   const { user, userProfile } = useAuth();
   const { openShareToChat } = useShareToChat();
   const navigate = useNavigate();
@@ -362,11 +373,17 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
     const typeConfig = getPostTypeConfig(displayPost.postType);
     const containerHeight = 'h-full';
 
-    // ... Copy implementation but use displayPost ...
     const Wrapper = ({ children, onClick }: any) => (
-      <div className="relative w-full h-full cursor-pointer overflow-hidden group transition-all duration-300" onClick={onClick}>
+      <button
+        type="button"
+        className="relative z-10 block w-full h-full cursor-zoom-in overflow-hidden group transition-all duration-300 text-left focus:outline-none"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick?.(e);
+        }}
+      >
         {children}
-      </div>
+      </button>
     );
 
     if (imgCount === 1) {
@@ -374,7 +391,7 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
         <Wrapper onClick={() => openModal(0)}>
           <img src={displayPost.images[0]} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out" alt="Publicação" />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950/25 via-transparent to-slate-950/10 pointer-events-none" />
-          <div className="absolute top-2.5 left-2.5">
+          <div className="absolute top-2.5 left-2.5 pointer-events-none">
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/85 dark:bg-slate-900/75 border border-white/60 dark:border-white/15 backdrop-blur-md shadow-sm">
               {React.createElement(typeConfig.icon, { size: 11, className: typeConfig.color })}
               <span className="text-[10px] font-semibold tracking-tight text-slate-800 dark:text-slate-100">{typeConfig.label}</span>
@@ -399,12 +416,12 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
     if (imgCount === 3) {
       return (
         <div className={`grid grid-cols-3 gap-1.5 ${containerHeight} overflow-hidden rounded-2xl flex-shrink-0 relative transition-all duration-300`}>
-          <div className="col-span-2 relative h-full cursor-pointer overflow-hidden group" onClick={() => openModal(0)}>
+          <div className="col-span-2 relative z-10 h-full cursor-zoom-in overflow-hidden group" onClick={(e) => { e.stopPropagation(); openModal(0); }}>
             <img src={displayPost.images[0]} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" alt="Principal" />
           </div>
           <div className="grid grid-rows-2 gap-1.5 h-full">
             {displayPost.images.slice(1, 3).map((img, idx) => (
-              <div key={idx} className="relative h-full cursor-pointer overflow-hidden group" onClick={() => openModal(idx + 1)}>
+              <div key={idx} className="relative z-10 h-full cursor-zoom-in overflow-hidden group" onClick={(e) => { e.stopPropagation(); openModal(idx + 1); }}>
                 <img src={img} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" alt={`Imagem ${idx}`} />
               </div>
             ))}
@@ -416,12 +433,12 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
     if (imgCount === 4) {
       return (
         <div className={`flex flex-col gap-1.5 ${containerHeight} overflow-hidden rounded-2xl flex-shrink-0 relative transition-all duration-300`}>
-          <div className="h-2/3 relative cursor-pointer overflow-hidden group" onClick={() => openModal(0)}>
+          <div className="h-2/3 relative z-10 cursor-zoom-in overflow-hidden group" onClick={(e) => { e.stopPropagation(); openModal(0); }}>
             <img src={displayPost.images[0]} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" alt="Principal" />
           </div>
           <div className="h-1/3 grid grid-cols-3 gap-1.5">
             {displayPost.images.slice(1, 4).map((img, idx) => (
-              <div key={idx} className="relative h-full cursor-pointer overflow-hidden group" onClick={() => openModal(idx + 1)}>
+              <div key={idx} className="relative z-10 h-full cursor-zoom-in overflow-hidden group" onClick={(e) => { e.stopPropagation(); openModal(idx + 1); }}>
                 <img src={img} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" alt={`Imagem ${idx}`} />
               </div>
             ))}
@@ -433,12 +450,12 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
     // 5 ou mais imagens
     return (
       <div className={`grid grid-cols-2 gap-1.5 ${containerHeight} overflow-hidden rounded-2xl flex-shrink-0 relative transition-all duration-300`}>
-        <div className="relative h-full cursor-pointer overflow-hidden group" onClick={() => openModal(0)}>
+        <div className="relative z-10 h-full cursor-zoom-in overflow-hidden group" onClick={(e) => { e.stopPropagation(); openModal(0); }}>
           <img src={displayPost.images[0]} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" alt="Principal" />
         </div>
         <div className="grid grid-cols-2 grid-rows-2 gap-1.5 h-full">
           {displayPost.images.slice(1, 5).map((img, idx) => (
-            <div key={idx} className="relative h-full cursor-pointer overflow-hidden group" onClick={() => openModal(idx + 1)}>
+            <div key={idx} className="relative z-10 h-full cursor-zoom-in overflow-hidden group" onClick={(e) => { e.stopPropagation(); openModal(idx + 1); }}>
               <img src={img} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" alt={`Imagem ${idx}`} />
               {idx === 3 && imgCount > 5 && (
                 <div className="absolute inset-0 bg-black/60 flex items-center justify-center text-white text-[12px] font-black backdrop-blur-[2px]">
@@ -776,6 +793,19 @@ const PostCard: React.FC<PostCardProps> = ({ post, onBookmarkToggle, onLikeToggl
             </motion.button>
           </div>
         </div>
+
+        {/* Barra de progresso fina DENTRO do card, colada no rodapé */}
+        {showAutoPlayBar && (
+          <div
+            aria-hidden="true"
+            className="absolute bottom-0 left-0 right-0 h-[3.5px] bg-slate-200/60 dark:bg-white/10 overflow-hidden pointer-events-none z-30"
+          >
+            <div
+              className="h-full bg-gradient-to-r from-[#006c55] via-emerald-500 to-teal-400 transition-[width] duration-75 ease-linear"
+              style={{ width: `${Math.min(100, Math.max(0, autoPlayProgress))}%` }}
+            />
+          </div>
+        )}
 
         {/* Painel de Configurações Rápidas ao Arrastar para a Esquerda */}
         <AnimatePresence>

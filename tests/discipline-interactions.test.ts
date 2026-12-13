@@ -62,12 +62,17 @@ test('SubjectDetail e DisciplineAnnouncementsBox: notas privadas, comentários, 
   assert.ok(annSrc.includes('Compartilhar'));
 });
 
-test('SidebarFeed: carrossel automático com barra de progresso fina e sem efeito espiadinha', () => {
+test('SidebarFeed e PostCard: carrossel automático sincronizado com deslize manual, barra dentro do card e abertura de fotos', () => {
   const feedSrc = readSrc('components/shared/SidebarFeed.tsx');
   assert.ok(!feedSrc.includes('triggerPeek'), 'Efeito espiadinha deve ser removido');
   assert.ok(feedSrc.includes('autoPlayProgress'));
-  assert.ok(feedSrc.includes('scrollToSlide'));
-  assert.ok(feedSrc.includes('h-[3px]'));
+  assert.ok(feedSrc.includes('handleManualScroll'));
+  assert.ok(feedSrc.includes('onPointerDown'));
+
+  const postCardSrc = readSrc('components/shared/PostCard.tsx');
+  assert.ok(postCardSrc.includes('showAutoPlayBar'));
+  assert.ok(postCardSrc.includes('h-[3.5px]'));
+  assert.ok(postCardSrc.includes('cursor-zoom-in'));
 });
 
 test('ItemInteractionDrawer e SubjectDetail: organização secundária rica do aluno', () => {

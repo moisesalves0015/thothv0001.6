@@ -36,6 +36,17 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, setIsCollapsed }) => {
     const isAdmin = roleLower === 'admin';
     const hasCrmAccess = isAdmin || roleLower === 'moderador' || roleLower === 'moderator';
 
+    // Sincroniza o deslocamento da sidebar no :root para centralizar todos os pop-ups no espaço útil
+    React.useEffect(() => {
+        document.documentElement.style.setProperty(
+            '--active-sidebar-offset',
+            isCollapsed ? 'var(--sidebar-collapsed-width, 90px)' : 'var(--sidebar-width, 280px)'
+        );
+        return () => {
+            document.documentElement.style.setProperty('--active-sidebar-offset', '0px');
+        };
+    }, [isCollapsed]);
+
     React.useEffect(() => {
         const checkAccess = async () => {
             const role = userProfile?.role ? String(userProfile.role).toLowerCase() : '';

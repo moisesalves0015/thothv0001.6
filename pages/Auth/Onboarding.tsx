@@ -91,6 +91,7 @@ const Onboarding: React.FC = () => {
     const [loading, setLoading] = useState(false);
     const [role, setRole] = useState('');
     const [course, setCourse] = useState('');
+    const [certificateName, setCertificateName] = useState(user?.displayName || '');
     const [photoURL, setPhotoURL] = useState(user?.photoURL || '');
     const [bio, setBio] = useState('');
     const [interests, setInterests] = useState<string[]>([]);
@@ -125,6 +126,7 @@ const Onboarding: React.FC = () => {
             await UserService.updateProfile(user.uid, {
                 role,
                 course,
+                certificateName: certificateName.trim() || user.displayName || '',
                 photoURL: finalPhotoURL,
                 bio,
                 interests,

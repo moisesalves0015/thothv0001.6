@@ -19,7 +19,6 @@ import {
   Calendar,
   Image as ImageIcon,
   Loader2,
-  Sparkles,
   Upload,
   MapPin,
 } from 'lucide-react';
@@ -1188,7 +1187,7 @@ const MarketingAdmin: React.FC = () => {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 flex items-center gap-1.5">
-                      <Sparkles size={12} className="text-[#006c55]" /> Prévia ao Vivo
+                      <Eye size={12} className="text-[#006c55]" /> Prévia ao Vivo
                     </span>
                     <div className="flex items-center gap-1.5">
                       <div className="inline-flex rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-0.5">
