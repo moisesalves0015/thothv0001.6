@@ -6,6 +6,7 @@ import EventSuggestionsBox from './components/EventSuggestionsBox';
 import ResearchSuggestionsBox from './components/ResearchSuggestionsBox';
 import PrintHistoryBox from './components/PrintHistoryBox';
 import PlatformAdSlot from '../../components/shared/PlatformAdSlot';
+import BoxOverlayAd from '../../components/shared/BoxOverlayAd';
 import { auth } from '../../firebase';
 import { useEffect, useState } from 'react';
 import { Smartphone, Plus } from 'lucide-react';
@@ -84,11 +85,13 @@ const Home: React.FC = () => {
       <PlatformAdSlot placement="home_between_feed_suggestions" />
 
       <div className="flex flex-col lg:flex-row gap-[30px] w-full items-stretch">
-        <div className="w-full lg:w-[660px] flex flex-col">
+        <div className="w-full lg:w-[660px] flex flex-col relative rounded-[24px] overflow-hidden">
           <ConnectionSuggestions className="h-[340px] lg:h-[340px]" />
+          <BoxOverlayAd placement="box_overlay_connections" />
         </div>
-        <div className="w-full lg:w-[315px] flex flex-col">
+        <div className="w-full lg:w-[315px] flex flex-col relative rounded-[24px] overflow-hidden">
           <PrintHistoryBox className="h-[345px] lg:h-[340px]" />
+          <BoxOverlayAd placement="box_overlay_print" />
         </div>
       </div>
 
@@ -99,8 +102,9 @@ const Home: React.FC = () => {
           <EventSuggestionsBox />
           <ResearchSuggestionsBox />
         </div>
-        <div className="w-full lg:w-[315px] flex flex-col">
+        <div className="w-full lg:w-[315px] flex flex-col relative rounded-[24px] overflow-hidden">
           <RemindersBox className="h-[345px] lg:h-full" />
+          <BoxOverlayAd placement="box_overlay_reminders" />
         </div>
       </div>
     </div>

@@ -10,7 +10,13 @@ export type AdPlacement =
   | 'discipline_inline'
   | 'events_inline'
   | 'research_inline'
-  | 'community_inline';
+  | 'community_inline'
+  | 'box_overlay_feed'
+  | 'box_overlay_connections'
+  | 'box_overlay_print'
+  | 'box_overlay_reminders'
+  | 'box_overlay_events'
+  | 'box_overlay_disciplines';
 
 export type AdFormat =
   | 'native_feed'
@@ -21,7 +27,8 @@ export type AdFormat =
   | 'institutional_card'
   | 'service_card'
   | 'sponsored_event'
-  | 'sponsored_research';
+  | 'sponsored_research'
+  | 'box_takeover';
 
 export type AdObjective =
   | 'awareness'
@@ -161,6 +168,60 @@ export const AD_PLACEMENTS_CONFIG: Record<AdPlacement, PlacementDefinition> = {
     defaultFormat: 'compact_banner',
     allowsVideo: false,
   },
+  box_overlay_feed: {
+    id: 'box_overlay_feed',
+    label: 'Overlay na Caixa: Feed (Home)',
+    short: 'Overlay Feed',
+    description: 'Sobreposto DENTRO da caixa do Feed na Home: cobre o conteúdo com contagem regressiva até liberar o X.',
+    allowedFormats: ['box_takeover'],
+    defaultFormat: 'box_takeover',
+    allowsVideo: false,
+  },
+  box_overlay_connections: {
+    id: 'box_overlay_connections',
+    label: 'Overlay na Caixa: Sugestões de Conexões (Home)',
+    short: 'Overlay Conexões',
+    description: 'Sobreposto DENTRO da caixa de Sugestões de Conexões na Home com contagem regressiva até liberar o X.',
+    allowedFormats: ['box_takeover'],
+    defaultFormat: 'box_takeover',
+    allowsVideo: false,
+  },
+  box_overlay_print: {
+    id: 'box_overlay_print',
+    label: 'Overlay na Caixa: Impressões (Home)',
+    short: 'Overlay Impressões',
+    description: 'Sobreposto DENTRO da caixa de Histórico de Impressões na Home com contagem regressiva até liberar o X.',
+    allowedFormats: ['box_takeover'],
+    defaultFormat: 'box_takeover',
+    allowsVideo: false,
+  },
+  box_overlay_reminders: {
+    id: 'box_overlay_reminders',
+    label: 'Overlay na Caixa: Lembretes (Home)',
+    short: 'Overlay Lembretes',
+    description: 'Sobreposto DENTRO da caixa de Lembretes na Home com contagem regressiva até liberar o X.',
+    allowedFormats: ['box_takeover'],
+    defaultFormat: 'box_takeover',
+    allowsVideo: false,
+  },
+  box_overlay_events: {
+    id: 'box_overlay_events',
+    label: 'Overlay na Caixa: Agenda de Eventos (/eventos)',
+    short: 'Overlay Eventos',
+    description: 'Sobreposto DENTRO da caixa principal da página de Eventos com contagem regressiva até liberar o X.',
+    allowedFormats: ['box_takeover'],
+    defaultFormat: 'box_takeover',
+    allowsVideo: false,
+  },
+  box_overlay_disciplines: {
+    id: 'box_overlay_disciplines',
+    label: 'Overlay na Caixa: Minhas Disciplinas (/disciplinas)',
+    short: 'Overlay Disciplinas',
+    description: 'Sobreposto DENTRO da caixa de Disciplinas com contagem regressiva até liberar o X.',
+    allowedFormats: ['box_takeover'],
+    defaultFormat: 'box_takeover',
+    allowsVideo: false,
+  },
 };
 
 export const AD_FORMATS_CONFIG: Record<AdFormat, FormatDefinition> = {
@@ -245,7 +306,24 @@ export const AD_FORMATS_CONFIG: Record<AdFormat, FormatDefinition> = {
     maxHeadlineLength: 85,
     maxDescriptionLength: 200,
   },
+  box_takeover: {
+    id: 'box_takeover',
+    label: 'Overlay de Caixa com Contagem (Takeover)',
+    description: 'Cobre a caixa escolhida com imagem em destaque e contagem regressiva que vira botão X.',
+    recommendedAspectRatio: '16:9 ou 4:3',
+    supportsVideo: false,
+    maxHeadlineLength: 90,
+    maxDescriptionLength: 180,
+  },
 };
+
+export interface DeviceAdStyle {
+  fullBleed?: boolean;
+  borderRadius?: 'none' | 'md' | 'xl';
+  marginY?: 'none' | 'sm' | 'md';
+  imageHeight?: 'compact' | 'medium' | 'tall' | 'auto';
+  imageOnly?: boolean;
+}
 
 export interface AdCampaign {
   id: string;
@@ -260,7 +338,12 @@ export interface AdCampaign {
   destinationUrl: string;
   imageUrl?: string;
   imageOnly?: boolean;
-  fullBleed?: boolean; // imagem de canto a canto sem bordas/card
+  fullBleed?: boolean; // largura máxima da tela sem margens laterais
+  borderRadius?: 'none' | 'md' | 'xl'; // controle de bordas arredondadas (none = sem arredondamento)
+  marginY?: 'none' | 'sm' | 'md'; // controle de espaçamento vertical
+  desktopStyle?: DeviceAdStyle;
+  mobileStyle?: DeviceAdStyle;
+  countdownSeconds?: number; // segundos de contagem regressiva antes de virar X (box_takeover)
   dismissible?: boolean; // permite ou bloqueia o botão de fechar (X) pelo cliente
   showBadge?: boolean; // exibe ou oculta o selo Patrocinado na imagem pura
   imageHeight?: 'compact' | 'medium' | 'tall' | 'auto';

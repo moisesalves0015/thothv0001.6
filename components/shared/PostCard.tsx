@@ -143,6 +143,10 @@ const PostCard: React.FC<PostCardProps> = ({
     return live?.displayName || live?.fullName || displayAuthor.name;
   })();
 
+  const isAuthorVerified = Boolean(
+    (isAuthorSelf ? userProfile?.verified : authorProfile?.verified) ?? displayAuthor.verified
+  );
+
   // Sync internal state with Display Post changes (e.g. if original post likes change)
   useEffect(() => {
     if (user) {
@@ -373,23 +377,20 @@ const PostCard: React.FC<PostCardProps> = ({
     const typeConfig = getPostTypeConfig(displayPost.postType);
     const containerHeight = 'h-full';
 
-    const Wrapper = ({ children, onClick }: any) => (
-      <button
-        type="button"
-        className="relative z-10 block w-full h-full cursor-zoom-in overflow-hidden group transition-all duration-300 text-left focus:outline-none"
-        onClick={(e) => {
-          e.stopPropagation();
-          onClick?.(e);
-        }}
-      >
-        {children}
-      </button>
-    );
+    const imgButtonClass =
+      'relative z-10 block w-full h-full cursor-zoom-in overflow-hidden group transition-all duration-300 text-left focus:outline-none select-none';
 
     if (imgCount === 1) {
       return (
-        <Wrapper onClick={() => openModal(0)}>
-          <img src={displayPost.images[0]} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out" alt="Publicação" />
+        <button
+          type="button"
+          className={imgButtonClass}
+          onClick={(e) => {
+            e.stopPropagation();
+            openModal(0);
+          }}
+        >
+          <img src={displayPost.images[0]} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out pointer-events-none" alt="Publicação" />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950/25 via-transparent to-slate-950/10 pointer-events-none" />
           <div className="absolute top-2.5 left-2.5 pointer-events-none">
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/85 dark:bg-slate-900/75 border border-white/60 dark:border-white/15 backdrop-blur-md shadow-sm">
@@ -397,17 +398,25 @@ const PostCard: React.FC<PostCardProps> = ({
               <span className="text-[10px] font-semibold tracking-tight text-slate-800 dark:text-slate-100">{typeConfig.label}</span>
             </div>
           </div>
-        </Wrapper>
+        </button>
       );
     }
-    // ... Implement 2, 3, 4, 5+ logic same as before but using displayPost.images ...
+
     if (imgCount === 2) {
       return (
         <div className="grid grid-cols-2 gap-1 w-full h-full">
           {displayPost.images.slice(0, 2).map((img, idx) => (
-            <Wrapper key={idx} onClick={() => openModal(idx)}>
-              <img src={img} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" alt={`Img ${idx}`} />
-            </Wrapper>
+            <button
+              type="button"
+              key={idx}
+              className={imgButtonClass}
+              onClick={(e) => {
+                e.stopPropagation();
+                openModal(idx);
+              }}
+            >
+              <img src={img} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500 pointer-events-none" alt={`Img ${idx}`} />
+            </button>
           ))}
         </div>
       );
@@ -526,8 +535,7 @@ const PostCard: React.FC<PostCardProps> = ({
   return (
     <>
       <motion.div
-        onPanEnd={handleCardPanEnd}
-        className={`thoth-card-surface flex-shrink-0 w-[min(86vw,350px)] sm:w-[350px] h-[540px] lg:h-[500px] flex flex-col bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-[22px] p-3.5 border border-slate-200/70 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 snap-center relative overflow-hidden group transition-colors duration-300 ${isQuickDrawerOpen ? 'z-50' : ''}`}
+        className={`thoth-card-surface select-none [-webkit-touch-callout:none] flex-shrink-0 w-[min(86vw,350px)] sm:w-[350px] h-[540px] lg:h-[500px] flex flex-col bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-[22px] p-3.5 border border-slate-200/70 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 snap-center relative overflow-hidden group transition-colors duration-300 ${isQuickDrawerOpen ? 'z-50' : ''}`}
       >
 
         {/* HEADER DE QUEM RECOMPARTILHOU (Só aparece se for repost) e MENU se for repost */}
@@ -572,7 +580,7 @@ const PostCard: React.FC<PostCardProps> = ({
                 size="md"
                 shape="circle"
               />
-              {displayAuthor.verified && (
+              {isAuthorVerified && (
                 <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-[#006c55] rounded-full flex items-center justify-center ring-2 ring-white dark:ring-slate-800">
                   <CheckCircle size={8} className="text-white" fill="white" />
                 </div>
@@ -581,7 +589,7 @@ const PostCard: React.FC<PostCardProps> = ({
             <div className="flex flex-col min-w-0 flex-1">
               <div className="flex items-center gap-1.5 min-w-0">
                 <h4
-                  className="text-[13.5px] font-semibold text-slate-900 dark:text-white tracking-[-0.015em] leading-tight truncate cursor-pointer hover:text-[#006c55] dark:hover:text-emerald-400 transition-colors"
+                  className="text-[13.5px] font-semibold text-slate-900 dark:text-white tracking-[-0.015em] leading-tight truncate cursor-pointer select-none hover:text-[#006c55] dark:hover:text-emerald-400 transition-colors"
                   onClick={(e) => {
                     e.stopPropagation();
                     setIsProfileModalOpen(true);
@@ -589,7 +597,7 @@ const PostCard: React.FC<PostCardProps> = ({
                 >
                   {currentDisplayName}
                 </h4>
-                {displayAuthor.verified && (
+                {isAuthorVerified && (
                   <BadgeCheck
                     size={14}
                     className="text-[#006c55] dark:text-emerald-400 shrink-0"

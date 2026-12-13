@@ -7,6 +7,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { DisciplineService } from '../../modules/discipline/discipline.service';
 import { Discipline } from '../../types';
 import PlatformAdSlot from '../../components/shared/PlatformAdSlot';
+import BoxOverlayAd from '../../components/shared/BoxOverlayAd';
 
 const Disciplinas: React.FC = () => {
   const { user } = useAuth();
@@ -41,8 +42,9 @@ const Disciplinas: React.FC = () => {
 
       {/* Linha 1: Minhas Disciplinas (Largura Total 1005px) */}
       <PlatformAdSlot placement="discipline_inline" />
-      <section className="w-full">
+      <section className="w-full relative rounded-[24px] overflow-hidden">
         <MySubjectsBox disciplines={disciplines} />
+        <BoxOverlayAd placement="box_overlay_disciplines" />
       </section>
 
       {/* Linha 2: Cronograma (660px) + Lembretes Automáticos e Avisos Agregados (315px) */}

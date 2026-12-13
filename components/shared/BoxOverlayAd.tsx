@@ -1,0 +1,299 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
+import { ExternalLink, Megaphone, X } from 'lucide-react';
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  doc,
+  updateDoc,
+  increment,
+} from 'firebase/firestore';
+import { db } from '../../firebase';
+import { useAuth } from '../../contexts/AuthContext';
+import {
+  AdCampaign,
+  AdPlacement,
+  selectEligibleCampaigns,
+  validateAdUrl,
+} from '../../modules/admin/marketing.utils';
+
+interface BoxOverlayAdProps {
+  placement: AdPlacement;
+  previewCampaign?: AdCampaign | null;
+  previewMode?: boolean;
+  className?: string;
+}
+
+/**
+ * Anúncio de sobreposição dentro de uma caixa específica (Box Takeover):
+ * - Cobre a caixa escolhida com animação dinâmica de entrada/saída
+ * - Exibe contagem regressiva circular SVG que se transforma no botão X ao zerar
+ * - Registra impressões, cliques e dispensas reais no Firestore
+ */
+const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
+  placement,
+  previewCampaign = null,
+  previewMode = false,
+  className = '',
+}) => {
+  const navigate = useNavigate();
+  const { userProfile } = useAuth();
+  const [campaign, setCampaign] = useState<AdCampaign | null>(previewCampaign);
+  const [dismissed, setDismissed] = useState(false);
+  const trackedRef = useRef<string | null>(null);
+
+  const totalSeconds = Math.max(1, Math.min(30, Number(campaign?.countdownSeconds) || 5));
+  const [remainingMs, setRemainingMs] = useState(totalSeconds * 1000);
+
+  useEffect(() => {
+    if (previewMode) {
+      setCampaign(previewCampaign);
+      setDismissed(false);
+      return;
+    }
+
+    let mounted = true;
+    const load = async () => {
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, 'adCampaigns'),
+            where('status', '==', 'active'),
+            where('placement', '==', placement)
+          )
+        );
+        if (!mounted) return;
+        const all = snap.docs.map((d) => ({ id: d.id, ...d.data() } as AdCampaign));
+        const eligible = selectEligibleCampaigns(all, placement, {
+          role: userProfile?.role,
+          university: userProfile?.university,
+          course: userProfile?.course,
+        });
+        const visible = eligible.find(
+          (c) => !sessionStorage.getItem(`thoth_ad_dismiss_${c.id}`)
+        );
+        setCampaign(visible || null);
+      } catch {
+        // silencioso
+      }
+    };
+
+    load();
+    return () => {
+      mounted = false;
+    };
+  }, [placement, previewMode, previewCampaign, userProfile?.role, userProfile?.university, userProfile?.course]);
+
+  // Reinicia contagem quando a campanha ou duração mudar
+  useEffect(() => {
+    if (!campaign || dismissed) return;
+    const durMs = Math.max(1, Math.min(30, Number(campaign.countdownSeconds) || 5)) * 1000;
+    setRemainingMs(durMs);
+
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      const elapsed = Date.now() - startedAt;
+      const left = Math.max(0, durMs - elapsed);
+      setRemainingMs(left);
+      if (left <= 0) {
+        window.clearInterval(timer);
+      }
+    }, 50);
+
+    return () => window.clearInterval(timer);
+  }, [campaign?.id, campaign?.countdownSeconds, dismissed]);
+
+  // Impressão única por sessão
+  useEffect(() => {
+    if (previewMode || !campaign || dismissed || trackedRef.current === campaign.id) return;
+    const sessionKey = `thoth_ad_imp_${campaign.id}`;
+    if (sessionStorage.getItem(sessionKey)) {
+      trackedRef.current = campaign.id;
+      return;
+    }
+    trackedRef.current = campaign.id;
+    sessionStorage.setItem(sessionKey, '1');
+    updateDoc(doc(db, 'adCampaigns', campaign.id), {
+      impressions: increment(1),
+    }).catch(() => {});
+  }, [campaign, dismissed, previewMode]);
+
+  const canCloseNow = remainingMs <= 0;
+  const remainingSec = Math.ceil(remainingMs / 1000);
+  const progressRatio = 1 - remainingMs / (totalSeconds * 1000);
+  const circumference = 2 * Math.PI * 14;
+  const strokeDashoffset = circumference * (1 - Math.min(1, Math.max(0, progressRatio)));
+
+  const handleClose = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!canCloseNow) return;
+    if (!previewMode && campaign) {
+      sessionStorage.setItem(`thoth_ad_dismiss_${campaign.id}`, '1');
+      updateDoc(doc(db, 'adCampaigns', campaign.id), {
+        dismissals: increment(1),
+      }).catch(() => {});
+    }
+    setDismissed(true);
+  };
+
+  const handleCtaClick = () => {
+    if (previewMode || !campaign) return;
+    updateDoc(doc(db, 'adCampaigns', campaign.id), {
+      clicks: increment(1),
+    }).catch(() => {});
+    const dest = (campaign.destinationUrl || '').trim();
+    if (!dest || !validateAdUrl(dest, true)) return;
+    if (/^https?:\/\//i.test(dest)) {
+      window.open(dest, '_blank', 'noopener,noreferrer');
+    } else {
+      navigate(dest.startsWith('/') ? dest : `/${dest}`);
+    }
+  };
+
+  const accent = campaign?.accentColor || '#006c55';
+  const showBadge = campaign?.showBadge !== false;
+
+  return (
+    <AnimatePresence>
+      {campaign && !dismissed && (
+        <motion.div
+          key={campaign.id}
+          initial={{ opacity: 0, scale: 1.04, filter: 'blur(6px)' }}
+          animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+          exit={{ opacity: 0, scale: 0.95, filter: 'blur(8px)' }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          className={`absolute inset-0 z-40 rounded-[inherit] overflow-hidden bg-slate-950 select-none ${className}`}
+        >
+          {/* Imagem principal cobrindo toda a caixa */}
+          <button
+            type="button"
+            onClick={handleCtaClick}
+            className="relative w-full h-full block text-left focus:outline-none group"
+            aria-label={campaign.headline || campaign.name}
+          >
+            {campaign.imageUrl ? (
+              <img
+                src={campaign.imageUrl}
+                alt={campaign.headline || campaign.name}
+                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700"
+              />
+            ) : (
+              <div
+                className="w-full h-full"
+                style={{
+                  background: `linear-gradient(135deg, ${accent} 0%, #0f172a 100%)`,
+                }}
+              />
+            )}
+
+            {/* Gradiente inferior quando há texto/CTA */}
+            {!campaign.imageOnly && (
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-slate-950/20 pointer-events-none" />
+            )}
+
+            {/* Conteúdo textual + CTA */}
+            {!campaign.imageOnly && (
+              <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 space-y-2">
+                {campaign.advertiser && (
+                  <p className="text-[10.5px] font-semibold uppercase tracking-widest text-emerald-300/90">
+                    {campaign.advertiser}
+                  </p>
+                )}
+                <h4 className="text-base sm:text-lg font-bold text-white leading-snug line-clamp-2">
+                  {campaign.headline}
+                </h4>
+                {campaign.description && (
+                  <p className="text-xs text-white/80 line-clamp-2 max-w-md">
+                    {campaign.description}
+                  </p>
+                )}
+                <div className="pt-1">
+                  <span
+                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl text-white text-xs font-semibold shadow-lg"
+                    style={{ backgroundColor: accent }}
+                  >
+                    <span>{campaign.ctaLabel || 'Saiba mais'}</span>
+                    <ExternalLink size={12} />
+                  </span>
+                </div>
+              </div>
+            )}
+          </button>
+
+          {/* Selo Patrocinado */}
+          {showBadge && (
+            <span
+              className="absolute top-3 left-3 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[9.5px] font-bold uppercase tracking-wider text-white shadow-md backdrop-blur-md pointer-events-none"
+              style={{ backgroundColor: accent }}
+            >
+              <Megaphone size={10} />
+              {campaign.badgeText || 'Patrocinado'}
+            </span>
+          )}
+
+          {/* Contagem Regressiva Circular Animada -> Botão X */}
+          <div className="absolute top-3 right-3 z-20">
+            <AnimatePresence mode="wait">
+              {!canCloseNow ? (
+                <motion.div
+                  key="countdown"
+                  initial={{ scale: 0.8, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0.7, opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  title={`Você poderá fechar em ${remainingSec}s`}
+                  className="relative w-9 h-9 rounded-full bg-black/65 backdrop-blur-md flex items-center justify-center shadow-lg"
+                >
+                  <svg className="w-9 h-9 -rotate-90" viewBox="0 0 36 36">
+                    <circle
+                      cx="18"
+                      cy="18"
+                      r="14"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.2)"
+                      strokeWidth="2.5"
+                    />
+                    <circle
+                      cx="18"
+                      cy="18"
+                      r="14"
+                      fill="none"
+                      stroke="#34d399"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeDasharray={circumference}
+                      strokeDashoffset={strokeDashoffset}
+                    />
+                  </svg>
+                  <span className="absolute text-[11px] font-bold text-white tabular-nums">
+                    {remainingSec}
+                  </span>
+                </motion.div>
+              ) : (
+                <motion.button
+                  key="close-btn"
+                  type="button"
+                  onClick={handleClose}
+                  initial={{ scale: 0.65, rotate: -90, opacity: 0 }}
+                  animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                  whileHover={{ scale: 1.08 }}
+                  whileTap={{ scale: 0.92 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+                  aria-label="Fechar anúncio"
+                  className="w-9 h-9 rounded-full bg-black/75 hover:bg-black text-white border border-white/25 backdrop-blur-md flex items-center justify-center shadow-xl cursor-pointer"
+                >
+                  <X size={16} />
+                </motion.button>
+              )}
+            </AnimatePresence>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+export default BoxOverlayAd;

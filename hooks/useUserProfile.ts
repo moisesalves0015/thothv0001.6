@@ -7,6 +7,7 @@ export interface UserProfileBasic {
     displayName: string;
     photoURL: string;
     username: string;
+    verified?: boolean;
 }
 
 export const useUserProfile = (userId: string | undefined) => {
@@ -32,7 +33,8 @@ export const useUserProfile = (userId: string | undefined) => {
                     uid: userId,
                     displayName: data.displayName || data.fullName || 'Usuário',
                     photoURL: data.photoURL || '',
-                    username: data.username || ''
+                    username: data.username || '',
+                    verified: Boolean(data.verified),
                 });
             } else {
                 setProfile(null);

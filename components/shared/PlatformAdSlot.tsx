@@ -36,7 +36,19 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
   const { userProfile } = useAuth();
   const [campaign, setCampaign] = useState<AdCampaign | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
+  );
   const trackedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobileViewport(e.matches);
+    setIsMobileViewport(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -116,20 +128,38 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
   const accent = campaign.accentColor || '#006c55';
   const canDismiss = campaign.dismissible !== false;
   const showBadge = campaign.showBadge !== false;
+  const deviceCfg = isMobileViewport ? campaign.mobileStyle : campaign.desktopStyle;
+  const effFullBleed = deviceCfg?.fullBleed ?? campaign.fullBleed ?? false;
+  const effBorderRadius = deviceCfg?.borderRadius ?? campaign.borderRadius ?? 'xl';
+  const effMarginY = deviceCfg?.marginY ?? campaign.marginY ?? 'none';
+  const effImageHeight = deviceCfg?.imageHeight ?? campaign.imageHeight ?? 'medium';
+  const effImageOnly = deviceCfg?.imageOnly ?? campaign.imageOnly ?? false;
+
+  const radiusClass =
+    effBorderRadius === 'none'
+      ? 'rounded-none'
+      : effBorderRadius === 'md'
+      ? 'rounded-xl'
+      : 'rounded-[20px]';
+  const marginYClass =
+    effMarginY === 'md' ? 'my-4' : effMarginY === 'sm' ? 'my-2' : 'my-0';
+  const fullBleedClass = effFullBleed
+    ? 'w-screen left-1/2 -translate-x-1/2 border-x-0'
+    : '';
   const heightClass =
-    campaign.imageHeight === 'compact'
+    effImageHeight === 'compact'
       ? 'h-[120px] sm:h-[150px] object-cover'
-      : campaign.imageHeight === 'tall'
+      : effImageHeight === 'tall'
       ? 'h-[260px] sm:h-[340px] object-cover'
-      : campaign.imageHeight === 'auto'
+      : effImageHeight === 'auto'
       ? 'h-auto object-contain'
       : 'max-h-[240px] object-cover';
 
   // Modo Banner de Imagem Pura (em card OU full-bleed de canto a canto sem bordas laterais)
-  if (campaign.imageOnly && campaign.imageUrl) {
-    const wrapperClass = campaign.fullBleed
-      ? `relative w-screen left-1/2 -translate-x-1/2 overflow-hidden group ${className}`
-      : `relative rounded-[20px] overflow-hidden border border-white/60 dark:border-white/10 shadow-sm hover:shadow-md transition-all group ${className}`;
+  if (effImageOnly && campaign.imageUrl) {
+    const wrapperClass = effFullBleed
+      ? `relative w-screen left-1/2 -translate-x-1/2 ${radiusClass} ${marginYClass} overflow-hidden group ${className}`
+      : `relative ${radiusClass} ${marginYClass} overflow-hidden border border-white/60 dark:border-white/10 shadow-sm hover:shadow-md transition-all group ${className}`;
 
     return (
       <div className={wrapperClass}>
@@ -245,7 +275,7 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
   // Padrão Hero / Compact / Service / Institutional Banner
   return (
     <div
-      className={`relative liquid-glass rounded-[20px] overflow-hidden border border-white/60 dark:border-white/10 shadow-sm hover:shadow-md transition-all duration-300 ${className}`}
+      className={`relative liquid-glass ${radiusClass} ${marginYClass} ${fullBleedClass} overflow-hidden border border-white/60 dark:border-white/10 shadow-sm hover:shadow-md transition-all duration-300 ${className}`}
     >
       <div className="flex flex-col sm:flex-row items-stretch">
         {campaign.imageUrl && (

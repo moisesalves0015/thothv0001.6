@@ -4,6 +4,7 @@ import { SidebarConfig } from '../../types';
 import PostCard from './PostCard';
 import NewPost from './NewPost';
 import KineticCard from './KineticCard';
+import BoxOverlayAd from './BoxOverlayAd';
 import { useMobileExpandFocus } from '../../hooks/useMobileExpandFocus';
 import { useFeed } from '../../hooks/useFeed';
 import { PostService } from '../../modules/post/post.service';
@@ -287,16 +288,11 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
     return filter ? filter.label : 'Todos';
   };
 
-  const { containerRef, mobileExpandedStyle } = useMobileExpandFocus<HTMLDivElement>(!!activeImageViewer, {
-    expandedHeight: 'min(82dvh, 680px)',
-  });
-
   return (
     <div
-      ref={containerRef}
-      style={mobileExpandedStyle}
-      className="relative h-full min-h-[600px] lg:min-h-[550px] flex flex-col liquid-glass rounded-[24px] px-0 pt-3 pb-0 overflow-hidden shadow-2xl border border-white/40 dark:border-white/10 group/feed transition-[height] duration-300 ease-out"
+      className="relative h-full min-h-[600px] lg:min-h-[550px] flex flex-col liquid-glass rounded-[24px] px-0 pt-3 pb-0 overflow-hidden shadow-2xl border border-white/40 dark:border-white/10 group/feed select-none"
     >
+      <BoxOverlayAd placement="box_overlay_feed" />
       {/* Header Section */}
       <div className="flex flex-col flex-shrink-0 z-10 pb-2 px-3">
         <div className="flex items-center justify-between gap-2">

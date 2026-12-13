@@ -30,6 +30,7 @@ import { ThothEvent } from '../../types';
 import EventCard from './components/EventCard';
 import CreateEventModal from './components/CreateEventModal';
 import PlatformAdSlot from '../../components/shared/PlatformAdSlot';
+import BoxOverlayAd from '../../components/shared/BoxOverlayAd';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -259,7 +260,8 @@ const Eventos: React.FC = () => {
       {/* Layout Principal em Caixas estilo Home */}
       <div className="flex flex-col lg:flex-row gap-[24px] w-full items-start">
         {/* Coluna Principal (Caixa de Eventos + Filtros) */}
-        <section className="flex-1 w-full liquid-glass rounded-[24px] border border-white/40 dark:border-white/10 shadow-2xl overflow-hidden">
+        <section className="relative flex-1 w-full liquid-glass rounded-[24px] border border-white/40 dark:border-white/10 shadow-2xl overflow-hidden">
+          <BoxOverlayAd placement="box_overlay_events" />
           {/* Cabeçalho da Caixa */}
           <div className="px-4 pt-4 pb-3 border-b border-slate-200/60 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex flex-col">

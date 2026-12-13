@@ -123,4 +123,34 @@ test('Ads Studio: upload do dispositivo, ordem, modo imagem pura e slots montado
 
   const discSrc = readSrc('pages/Disciplinas/Disciplinas.tsx');
   assert.ok(discSrc.includes('placement="discipline_inline"'));
+  assert.ok(discSrc.includes('placement="box_overlay_disciplines"'));
+});
+
+test('BoxOverlayAd (Takeover de Caixa com contagem -> X), controle de bordas/margens e Firestore rules dismissals', () => {
+  assert.equal(isValidPlacement('box_overlay_feed'), true);
+  assert.equal(isValidPlacement('box_overlay_events'), true);
+  assert.equal(isFormatCompatibleWithPlacement('box_overlay_feed', 'box_takeover'), true);
+
+  const overlaySrc = readSrc('components/shared/BoxOverlayAd.tsx');
+  assert.ok(overlaySrc.includes('countdownSeconds'));
+  assert.ok(overlaySrc.includes('canCloseNow'));
+  assert.ok(overlaySrc.includes('strokeDashoffset'));
+
+  const slotSrc = readSrc('components/shared/PlatformAdSlot.tsx');
+  assert.ok(slotSrc.includes("effBorderRadius === 'none'"));
+  assert.ok(slotSrc.includes('campaign.mobileStyle'));
+  assert.ok(slotSrc.includes('campaign.desktopStyle'));
+  assert.ok(slotSrc.includes('marginYClass'));
+  assert.ok(slotSrc.includes('fullBleedClass'));
+
+  const mktSrc = readSrc('pages/Admin/MarketingAdmin.tsx');
+  assert.ok(mktSrc.includes('3. Estilo (PC / Celular)'));
+  assert.ok(mktSrc.includes('PC (Desktop)'));
+  assert.ok(mktSrc.includes('Celular (Mobile)'));
+
+  const feedSrc = readSrc('components/shared/SidebarFeed.tsx');
+  assert.ok(feedSrc.includes('placement="box_overlay_feed"'));
+
+  const rulesSrc = readSrc('firestore.rules');
+  assert.ok(rulesSrc.includes("hasOnly(['impressions', 'clicks', 'dismissals'])"));
 });
