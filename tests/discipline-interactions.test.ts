@@ -61,3 +61,43 @@ test('SubjectDetail e DisciplineAnnouncementsBox: notas privadas, comentários, 
   assert.ok(annSrc.includes('Responder / Nota'));
   assert.ok(annSrc.includes('Compartilhar'));
 });
+
+test('SidebarFeed: carrossel automático com barra de progresso fina e sem efeito espiadinha', () => {
+  const feedSrc = readSrc('components/shared/SidebarFeed.tsx');
+  assert.ok(!feedSrc.includes('triggerPeek'), 'Efeito espiadinha deve ser removido');
+  assert.ok(feedSrc.includes('autoPlayProgress'));
+  assert.ok(feedSrc.includes('scrollToSlide'));
+  assert.ok(feedSrc.includes('h-[3px]'));
+});
+
+test('ItemInteractionDrawer e SubjectDetail: organização secundária rica do aluno', () => {
+  const drawerSrc = readSrc('pages/Disciplinas/components/ItemInteractionDrawer.tsx');
+  assert.ok(drawerSrc.includes('Para a Turma'));
+  assert.ok(drawerSrc.includes('Só para mim'));
+  assert.ok(drawerSrc.includes('STUDY_STATUS_OPTIONS'));
+  assert.ok(drawerSrc.includes('QUICK_TAGS'));
+
+  const subjectSrc = readSrc('pages/Disciplinas/SubjectDetail.tsx');
+  assert.ok(subjectSrc.includes('Comentar aula'));
+  assert.ok(subjectSrc.includes('Fichamento'));
+});
+
+test('UnifiedScheduler: carrossel de dias centralizado em hoje no mobile e grid preservado no desktop', () => {
+  const src = readSrc('pages/Disciplinas/components/UnifiedScheduler.tsx');
+  assert.ok(src.includes('WEEKDAY_SHORT'));
+  assert.ok(src.includes('mobileCarouselRef'));
+  assert.ok(src.includes('md:hidden flex items-center'));
+  assert.ok(src.includes('hidden md:grid grid-cols-7'));
+});
+
+test('Ads Studio e PlatformAdSlot: suporte a fullBleed sem bordas, dismissible opcional, showBadge e imageHeight', () => {
+  const slotSrc = readSrc('components/shared/PlatformAdSlot.tsx');
+  assert.ok(slotSrc.includes('campaign.fullBleed'));
+  assert.ok(slotSrc.includes('campaign.dismissible !== false'));
+  assert.ok(slotSrc.includes('campaign.showBadge !== false'));
+
+  const mktSrc = readSrc('pages/Admin/MarketingAdmin.tsx');
+  assert.ok(mktSrc.includes('fullBleed'));
+  assert.ok(mktSrc.includes('dismissible'));
+  assert.ok(mktSrc.includes('imageHeight'));
+});

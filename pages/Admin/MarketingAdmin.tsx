@@ -20,7 +20,10 @@ import {
   Image as ImageIcon,
   Loader2,
   Sparkles,
+  Upload,
+  MapPin,
 } from 'lucide-react';
+import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
   collection,
   query,
@@ -33,7 +36,7 @@ import {
   limit,
 } from 'firebase/firestore';
 import { toast } from 'sonner';
-import { db } from '../../firebase';
+import { db, storage } from '../../firebase';
 import { useAuth } from '../../contexts/AuthContext';
 import { AdminService } from '../../modules/admin/admin.service';
 import { downloadCsv } from '../../modules/admin/admin.utils';
@@ -87,6 +90,11 @@ interface CampaignFormState {
   ctaLabel: string;
   destinationUrl: string;
   imageUrl: string;
+  imageOnly: boolean;
+  fullBleed: boolean;
+  dismissible: boolean;
+  showBadge: boolean;
+  imageHeight: 'compact' | 'medium' | 'tall' | 'auto';
   videoUrl: string;
   accentColor: string;
   placement: AdPlacement;
@@ -94,6 +102,7 @@ interface CampaignFormState {
   objective: AdObjective;
   status: AdStatus;
   priority: number;
+  displayOrder: number;
   targetRole: 'all' | 'Estudante' | 'Professor';
   universitiesText: string;
   coursesText: string;
@@ -112,6 +121,11 @@ const EMPTY_FORM: CampaignFormState = {
   ctaLabel: 'Saiba mais',
   destinationUrl: '',
   imageUrl: '',
+  imageOnly: false,
+  fullBleed: false,
+  dismissible: false,
+  showBadge: true,
+  imageHeight: 'medium',
   videoUrl: '',
   accentColor: '#006c55',
   placement: 'home_banner',
@@ -119,6 +133,7 @@ const EMPTY_FORM: CampaignFormState = {
   objective: 'awareness',
   status: 'active',
   priority: 5,
+  displayOrder: 1,
   targetRole: 'all',
   universitiesText: '',
   coursesText: '',
@@ -142,7 +157,36 @@ const MarketingAdmin: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<CampaignFormState>(EMPTY_FORM);
   const [previewDevice, setPreviewDevice] = useState<'mobile' | 'tablet' | 'desktop'>('desktop');
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!/^image\/(png|jpeg|jpg|webp|gif)$/i.test(file.type)) {
+      toast.error('Formato inválido. Envie PNG, JPG, WEBP ou GIF.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('A imagem deve ter no máximo 5 MB.');
+      return;
+    }
+    setUploadingImage(true);
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const fileRef = storageRef(storage, `ads/${Date.now()}_${safeName}`);
+      await uploadBytes(fileRef, file, { contentType: file.type });
+      const url = await getDownloadURL(fileRef);
+      setForm((prev) => ({ ...prev, imageUrl: url }));
+      toast.success('Imagem enviada com sucesso!');
+    } catch (err) {
+      console.error('Erro no upload da imagem do anúncio:', err);
+      toast.error('Não foi possível enviar a imagem. Verifique as regras do Storage.');
+    } finally {
+      setUploadingImage(false);
+      e.target.value = '';
+    }
+  };
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -189,6 +233,11 @@ const MarketingAdmin: React.FC = () => {
       ctaLabel: c.ctaLabel || 'Saiba mais',
       destinationUrl: c.destinationUrl || '',
       imageUrl: c.imageUrl || '',
+      imageOnly: Boolean(c.imageOnly),
+      fullBleed: Boolean(c.fullBleed),
+      dismissible: c.dismissible === true,
+      showBadge: c.showBadge !== false,
+      imageHeight: c.imageHeight || 'medium',
       videoUrl: c.videoUrl || '',
       accentColor: c.accentColor || '#006c55',
       placement: c.placement || 'home_banner',
@@ -196,6 +245,7 @@ const MarketingAdmin: React.FC = () => {
       objective: c.objective || 'awareness',
       status: c.status || 'active',
       priority: c.priority || 5,
+      displayOrder: typeof c.displayOrder === 'number' ? c.displayOrder : 1,
       targetRole: c.targeting?.roles?.[0] || 'all',
       universitiesText: (c.targeting?.universities || []).join(', '),
       coursesText: (c.targeting?.courses || []).join(', '),
@@ -246,12 +296,18 @@ const MarketingAdmin: React.FC = () => {
         ctaLabel: form.ctaLabel.trim() || 'Acessar',
         destinationUrl: form.destinationUrl.trim() || '/home',
         imageUrl: form.imageUrl.trim() || '',
+        imageOnly: Boolean(form.imageOnly),
+        fullBleed: Boolean(form.fullBleed),
+        dismissible: Boolean(form.dismissible),
+        showBadge: Boolean(form.showBadge),
+        imageHeight: form.imageHeight || 'medium',
         videoUrl: form.videoUrl.trim() || '',
         accentColor: form.accentColor || '#006c55',
         placement: form.placement,
         format: resolvedFormat,
         status: form.status,
         priority: Math.min(10, Math.max(1, Number(form.priority) || 5)),
+        displayOrder: Math.max(1, Number(form.displayOrder) || 1),
         targeting: {
           roles: [form.targetRole],
           universities: form.universitiesText
@@ -807,6 +863,15 @@ const MarketingAdmin: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Descrição exata de onde o anúncio será exibido no front-end */}
+                <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 text-[11px] text-emerald-900 dark:text-emerald-200">
+                  <MapPin size={13} className="shrink-0 mt-0.5 text-[#006c55] dark:text-emerald-400" />
+                  <div>
+                    <strong>Local exato no app:</strong>{' '}
+                    {AD_PLACEMENTS_CONFIG[form.placement]?.description}
+                  </div>
+                </div>
+
                 {AD_FORMATS_CONFIG[form.format]?.supportsVideo && (
                   <div>
                     <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
@@ -895,17 +960,107 @@ const MarketingAdmin: React.FC = () => {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="sm:col-span-2">
-                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                        URL da Imagem / Banner (opcional)
+                    <div className="sm:col-span-2 space-y-1.5">
+                      <label className="text-[10.5px] font-semibold text-slate-500 block">
+                        Imagem / Banner (Upload do dispositivo ou URL)
                       </label>
-                      <input
-                        type="url"
-                        value={form.imageUrl}
-                        onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-                        placeholder="https://..."
-                        className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
-                      />
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="url"
+                          value={form.imageUrl}
+                          onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
+                          placeholder="https://... ou envie do seu dispositivo"
+                          className="flex-1 h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                        />
+                        <label className="h-9 px-3 rounded-lg bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors">
+                          {uploadingImage ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <Upload size={13} />
+                          )}
+                          <span>{uploadingImage ? 'Enviando...' : 'Upload'}</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            onChange={handleImageUpload}
+                            disabled={uploadingImage}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={form.imageOnly}
+                            onChange={(e) => setForm({ ...form, imageOnly: e.target.checked })}
+                            className="rounded accent-[#006c55]"
+                          />
+                          Só imagem (sem card de texto)
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={form.fullBleed}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                fullBleed: e.target.checked,
+                                imageOnly: e.target.checked ? true : form.imageOnly,
+                              })
+                            }
+                            className="rounded accent-[#006c55]"
+                          />
+                          De canto a canto (sem bordas laterais)
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={form.dismissible}
+                            onChange={(e) => setForm({ ...form, dismissible: e.target.checked })}
+                            className="rounded accent-[#006c55]"
+                          />
+                          Permitir cliente fechar (X)
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={form.showBadge}
+                            onChange={(e) => setForm({ ...form, showBadge: e.target.checked })}
+                            className="rounded accent-[#006c55]"
+                          />
+                          Mostrar selo "Patrocinado"
+                        </label>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3 pt-1 flex-wrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="text-[10.5px] font-semibold text-slate-500">Altura imagem:</span>
+                          <select
+                            value={form.imageHeight}
+                            onChange={(e) =>
+                              setForm({ ...form, imageHeight: e.target.value as any })
+                            }
+                            className="h-7 px-2 rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                          >
+                            <option value="compact">Compacta</option>
+                            <option value="medium">Média</option>
+                            <option value="tall">Alta</option>
+                            <option value="auto">Proporção original</option>
+                          </select>
+                        </div>
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="text-[10.5px] font-semibold text-slate-500">Ordem:</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={999}
+                            value={form.displayOrder}
+                            onChange={(e) => setForm({ ...form, displayOrder: Number(e.target.value) })}
+                            className="w-16 h-7 px-2 rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
+                          />
+                        </div>
+                      </div>
                     </div>
                     <div>
                       <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">

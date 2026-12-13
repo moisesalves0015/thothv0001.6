@@ -70,6 +70,7 @@ const SubjectDetail: React.FC = () => {
     itemId: string;
     itemType: 'material' | 'lesson';
     itemTitle: string;
+    initialTab: 'comments' | 'note';
   } | null>(null);
 
   // FAQ Interativo (Aluno pergunta / Professor responde e define visibilidade)
@@ -568,44 +569,63 @@ const SubjectDetail: React.FC = () => {
                   lessons.map((lesson) => (
                     <div
                       key={lesson.id}
-                      className="group flex items-center justify-between p-3 bg-white/90 dark:bg-slate-900/80 hover:bg-white dark:hover:bg-slate-800 border border-slate-200/70 dark:border-white/10 rounded-2xl transition-all cursor-pointer"
+                      className="group p-3 bg-white/90 dark:bg-slate-900/80 hover:bg-white dark:hover:bg-slate-800 border border-slate-200/70 dark:border-white/10 rounded-2xl transition-all space-y-2.5"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                            lesson.watched
-                              ? 'bg-[#006c55] dark:bg-emerald-500 text-white dark:text-slate-950'
-                              : 'bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-400'
-                          }`}
-                        >
-                          {lesson.watched ? <CheckCircle size={16} strokeWidth={1.75} /> : <PlayCircle size={16} strokeWidth={1.75} />}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                              lesson.watched
+                                ? 'bg-[#006c55] dark:bg-emerald-500 text-white dark:text-slate-950'
+                                : 'bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {lesson.watched ? <CheckCircle size={16} strokeWidth={1.75} /> : <PlayCircle size={16} strokeWidth={1.75} />}
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="text-[13px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
+                              {lesson.title}
+                            </h4>
+                            <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                              {lesson.date}
+                            </p>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <h4 className="text-[13px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
-                            {lesson.title}
-                          </h4>
-                          <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                            {lesson.date}
-                          </p>
-                        </div>
+                        <ChevronRight size={15} strokeWidth={1.75} className="text-slate-400 group-hover:text-[#006c55] dark:group-hover:text-emerald-400 transition-colors shrink-0" />
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
+
+                      {/* Barra de participação e organização pessoal refinada (estilo Home) */}
+                      <div className="pt-2 border-t border-slate-100/80 dark:border-white/[0.06] flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
+                          onClick={() =>
                             setActiveInteraction({
                               itemId: lesson.id,
                               itemType: 'lesson',
                               itemTitle: lesson.title,
-                            });
-                          }}
-                          className="w-7 h-7 rounded-full text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition-colors"
-                          title="Comentários e Nota Privada"
+                              initialTab: 'comments',
+                            })
+                          }
+                          className="flex-1 h-8 px-3 rounded-full bg-white/80 dark:bg-white/[0.04] hover:bg-[#006c55]/10 dark:hover:bg-emerald-500/15 border border-slate-200/75 dark:border-white/10 hover:border-[#006c55]/40 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-300 text-[11px] font-medium inline-flex items-center justify-center gap-1.5 transition-all"
                         >
-                          <StickyNote size={13} strokeWidth={1.75} />
+                          <MessageCircle size={12} strokeWidth={1.85} />
+                          <span>Comentar aula</span>
                         </button>
-                        <ChevronRight size={15} strokeWidth={1.75} className="text-slate-400 group-hover:text-[#006c55] dark:group-hover:text-emerald-400 transition-colors shrink-0" />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveInteraction({
+                              itemId: lesson.id,
+                              itemType: 'lesson',
+                              itemTitle: lesson.title,
+                              initialTab: 'note',
+                            })
+                          }
+                          className="flex-1 h-8 px-3 rounded-full bg-white/80 dark:bg-white/[0.04] hover:bg-[#006c55]/10 dark:hover:bg-emerald-500/15 border border-slate-200/75 dark:border-white/10 hover:border-[#006c55]/40 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-300 text-[11px] font-medium inline-flex items-center justify-center gap-1.5 transition-all"
+                        >
+                          <StickyNote size={12} strokeWidth={1.85} />
+                          <span>Minha nota</span>
+                        </button>
                       </div>
                     </div>
                   ))
@@ -777,22 +797,33 @@ const SubjectDetail: React.FC = () => {
                   materials.map((file) => (
                     <div
                       key={file.id}
-                      className="flex items-center justify-between gap-2 p-2.5 bg-white/90 dark:bg-slate-900/80 border border-slate-200/70 dark:border-white/10 rounded-xl group transition-all hover:border-[#006c55]/40"
+                      className="p-2.5 bg-white/90 dark:bg-slate-900/80 border border-slate-200/70 dark:border-white/10 rounded-xl group transition-all hover:border-[#006c55]/40 space-y-2"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-8 h-8 bg-slate-100 dark:bg-white/10 rounded-lg flex items-center justify-center text-[#006c55] dark:text-emerald-400 shrink-0">
-                          {file.type === 'Slides' ? <Paperclip size={14} strokeWidth={1.75} /> : <FileText size={14} strokeWidth={1.75} />}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 bg-slate-100 dark:bg-white/10 rounded-lg flex items-center justify-center text-[#006c55] dark:text-emerald-400 shrink-0">
+                            {file.type === 'Slides' ? <Paperclip size={14} strokeWidth={1.75} /> : <FileText size={14} strokeWidth={1.75} />}
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="text-[12px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
+                              {file.name}
+                            </h4>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                              {file.type} · {file.date}
+                            </p>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <h4 className="text-[12px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
-                            {file.name}
-                          </h4>
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                            {file.type} · {file.date}
-                          </p>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => window.open(file.url, '_blank')}
+                          className="w-7 h-7 rounded-full text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition-colors shrink-0"
+                          title="Baixar arquivo"
+                        >
+                          <Download size={14} strokeWidth={1.75} />
+                        </button>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
+
+                      <div className="pt-1.5 border-t border-slate-100/80 dark:border-white/[0.06] flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
@@ -800,20 +831,28 @@ const SubjectDetail: React.FC = () => {
                               itemId: file.id,
                               itemType: 'material',
                               itemTitle: file.name,
+                              initialTab: 'comments',
                             })
                           }
-                          className="w-7 h-7 rounded-full text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition-colors"
-                          title="Comentar ou fazer nota pessoal"
+                          className="flex-1 h-7 px-2.5 rounded-full bg-white/80 dark:bg-white/[0.04] hover:bg-[#006c55]/10 dark:hover:bg-emerald-500/15 border border-slate-200/75 dark:border-white/10 hover:border-[#006c55]/40 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-300 text-[10.5px] font-medium inline-flex items-center justify-center gap-1 transition-all"
                         >
-                          <StickyNote size={13} strokeWidth={1.75} />
+                          <MessageCircle size={11} strokeWidth={1.85} />
+                          <span>Comentar</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => window.open(file.url, '_blank')}
-                          className="w-7 h-7 rounded-full text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition-colors"
-                          title="Baixar arquivo"
+                          onClick={() =>
+                            setActiveInteraction({
+                              itemId: file.id,
+                              itemType: 'material',
+                              itemTitle: file.name,
+                              initialTab: 'note',
+                            })
+                          }
+                          className="flex-1 h-7 px-2.5 rounded-full bg-white/80 dark:bg-white/[0.04] hover:bg-[#006c55]/10 dark:hover:bg-emerald-500/15 border border-slate-200/75 dark:border-white/10 hover:border-[#006c55]/40 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-300 text-[10.5px] font-medium inline-flex items-center justify-center gap-1 transition-all"
                         >
-                          <Download size={14} strokeWidth={1.75} />
+                          <StickyNote size={11} strokeWidth={1.85} />
+                          <span>Fichamento</span>
                         </button>
                       </div>
                     </div>
@@ -1170,6 +1209,7 @@ const SubjectDetail: React.FC = () => {
           itemId={activeInteraction.itemId}
           itemType={activeInteraction.itemType}
           itemTitle={activeInteraction.itemTitle}
+          initialTab={activeInteraction.initialTab}
           isTeacher={canManage}
           onClose={() => setActiveInteraction(null)}
         />

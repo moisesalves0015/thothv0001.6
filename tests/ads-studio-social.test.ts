@@ -106,3 +106,21 @@ test('Notificações: lista única de alertas com skeleton, filtros e marcar tod
   assert.ok(src.includes('animate-pulse'));
   assert.ok(src.includes('filteredNotifs'));
 });
+
+test('Ads Studio: upload do dispositivo, ordem, modo imagem pura e slots montados na Sidebar, Home e Disciplinas', () => {
+  const mktSrc = readSrc('pages/Admin/MarketingAdmin.tsx');
+  assert.ok(mktSrc.includes('handleImageUpload'));
+  assert.ok(mktSrc.includes('displayOrder'));
+  assert.ok(mktSrc.includes('imageOnly'));
+
+  const sidebarSrc = readSrc('components/layout/Sidebar.tsx');
+  assert.ok(sidebarSrc.includes('placement="sidebar_card"'));
+
+  const homeSrc = readSrc('pages/Home/Home.tsx');
+  assert.ok(homeSrc.includes('placement="home_banner"'));
+  assert.ok(homeSrc.includes('placement="home_between_feed_suggestions"'));
+  assert.ok(homeSrc.includes('placement="home_between_suggestions_events"'));
+
+  const discSrc = readSrc('pages/Disciplinas/Disciplinas.tsx');
+  assert.ok(discSrc.includes('placement="discipline_inline"'));
+});

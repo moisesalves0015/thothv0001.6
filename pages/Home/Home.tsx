@@ -81,6 +81,8 @@ const Home: React.FC = () => {
         <SidebarFeed title="Feed" />
       </section>
 
+      <PlatformAdSlot placement="home_between_feed_suggestions" />
+
       <div className="flex flex-col lg:flex-row gap-[30px] w-full items-stretch">
         <div className="w-full lg:w-[660px] flex flex-col">
           <ConnectionSuggestions className="h-[340px] lg:h-[340px]" />
@@ -89,6 +91,8 @@ const Home: React.FC = () => {
           <PrintHistoryBox className="h-[345px] lg:h-[340px]" />
         </div>
       </div>
+
+      <PlatformAdSlot placement="home_between_suggestions_events" />
 
       <div className="flex flex-col lg:flex-row gap-[30px] w-full items-stretch">
         <div className="w-full lg:w-[660px] flex flex-col gap-6">

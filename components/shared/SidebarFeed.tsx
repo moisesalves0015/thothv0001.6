@@ -47,7 +47,11 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
   const [userPosts, setUserPosts] = useState<Post[]>([]);
   const [userPostsLoading, setUserPostsLoading] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const cardRefs = useRef<Array<HTMLDivElement | null>>([]);
   const filterRef = useRef<HTMLDivElement>(null);
+  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [autoPlayProgress, setAutoPlayProgress] = useState(0);
+  const [isCarouselPaused, setIsCarouselPaused] = useState(false);
 
   // If userId is provided, fetch posts for that specific user
   useEffect(() => {
@@ -91,40 +95,25 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
     // Refresh will happen automatically via subscription
   } : feedRefresh;
 
-  // Reset scroll and trigger recurring "peek" animation when posts change
+  // Reset carrossel ao trocar filtro ou lista de posts (efeito de espiadinha removido)
   useEffect(() => {
-    if (!scrollContainerRef.current) return;
+    setActiveSlideIndex(0);
+    setAutoPlayProgress(0);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTo({ left: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, [posts.length, activeFilter]);
 
-    // Reset to 0 immediately on posts change
-    scrollContainerRef.current.scrollTo({ left: 0, behavior: 'instant' as ScrollBehavior });
-
-    if (posts.length <= 1) return;
-
-    const triggerPeek = () => {
-      if (scrollContainerRef.current) {
-        // Peek right (increased distance to 240px to show 2nd card)
-        scrollContainerRef.current.scrollTo({ left: 240, behavior: 'smooth' });
-
-        // Return after a longer pause
-        setTimeout(() => {
-          if (scrollContainerRef.current) {
-            scrollContainerRef.current.scrollTo({ left: 0, behavior: 'smooth' });
-          }
-        }, 1200);
-      }
-    };
-
-    // Initial peek after short delay
-    const initialTimer = setTimeout(triggerPeek, 1500);
-
-    // Recurring peek every 40 seconds
-    const interval = setInterval(triggerPeek, 40000);
-
-    return () => {
-      clearTimeout(initialTimer);
-      clearInterval(interval);
-    };
-  }, [posts]);
+  const scrollToSlide = useCallback((index: number) => {
+    const container = scrollContainerRef.current;
+    const cardEl = cardRefs.current[index];
+    if (!container || !cardEl) return;
+    const targetLeft = Math.max(
+      0,
+      cardEl.offsetLeft - (container.clientWidth - cardEl.clientWidth) / 2
+    );
+    container.scrollTo({ left: targetLeft, behavior: 'smooth' });
+  }, []);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -178,21 +167,64 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
 
   // handleRefresh removed (from hook)
 
-  const handleScroll = (direction: 'left' | 'right') => {
-    if (scrollContainerRef.current) {
-      const scrollAmount = 362;
-      scrollContainerRef.current.scrollBy({
-        left: direction === 'left' ? -scrollAmount : scrollAmount,
-        behavior: 'smooth'
-      });
-    }
-  };
-
   const filteredPosts = posts.filter(post => {
     if (activeFilter === 'all') return true;
     if (activeFilter === 'bookmarks') return true; // Bookmarks já são filtrados no fetch
     return post.postType === activeFilter;
   });
+
+  const visiblePosts = filteredPosts.slice(0, maxPosts);
+
+  const handleScroll = (direction: 'left' | 'right') => {
+    if (visiblePosts.length === 0) return;
+    const nextIdx =
+      direction === 'right'
+        ? (activeSlideIndex + 1) % visiblePosts.length
+        : (activeSlideIndex - 1 + visiblePosts.length) % visiblePosts.length;
+    setActiveSlideIndex(nextIdx);
+    setAutoPlayProgress(0);
+    scrollToSlide(nextIdx);
+  };
+
+  // Temporizador automático do carrossel (7.5s por card) com pausa no hover/modal
+  useEffect(() => {
+    if (
+      loading ||
+      visiblePosts.length <= 1 ||
+      isCarouselPaused ||
+      isPostModalOpen ||
+      Boolean(activeImageViewer)
+    ) {
+      return;
+    }
+
+    const DURATION_MS = 7500;
+    const TICK_MS = 60;
+    const step = (TICK_MS / DURATION_MS) * 100;
+
+    const timer = window.setInterval(() => {
+      setAutoPlayProgress((prev) => {
+        if (prev + step >= 100) {
+          setActiveSlideIndex((curr) => {
+            const next = (curr + 1) % visiblePosts.length;
+            scrollToSlide(next);
+            return next;
+          });
+          return 0;
+        }
+        return prev + step;
+      });
+    }, TICK_MS);
+
+    return () => window.clearInterval(timer);
+  }, [
+    loading,
+    visiblePosts.length,
+    isCarouselPaused,
+    isPostModalOpen,
+    activeImageViewer,
+    scrollToSlide,
+  ]);
 
   const getFilteredCount = (type: string) => {
     if (type === 'bookmarks') {
@@ -360,52 +392,86 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
         )}
       </div>
 
-      {/* Grid de Cards */}
+      {/* Grid de Cards (Carrossel Automático com Barra de Progresso Fina no Rodapé) */}
       <div
         ref={scrollContainerRef}
+        onMouseEnter={() => setIsCarouselPaused(true)}
+        onMouseLeave={() => setIsCarouselPaused(false)}
+        onTouchStart={() => setIsCarouselPaused(true)}
+        onTouchEnd={() => setIsCarouselPaused(false)}
         className="relative flex items-stretch gap-3 overflow-x-auto pl-3 pr-3 pt-3.5 pb-4 scroll-pl-3 snap-x snap-mandatory no-scrollbar flex-1 bg-transparent scroll-smooth min-h-0"
       >
         {loading ? (
           <div className="w-full flex justify-center items-center">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#006c55] dark:border-emerald-400"></div>
           </div>
-        ) : filteredPosts.length > 0 ? (
+        ) : visiblePosts.length > 0 ? (
           <>
-            {filteredPosts.slice(0, maxPosts).map((post, idx) => (
-              <KineticCard
+            {visiblePosts.map((post, idx) => {
+              const isActiveCard = idx === activeSlideIndex;
+              return (
+              <div
                 key={post.id}
-                scrollContainerRef={scrollContainerRef}
-                axis="x"
-                index={idx}
-                accent="emerald"
-                className="snap-start rounded-[22px]"
-              >
-                <PostCard
-                  post={post}
-                  onBookmarkToggle={(postId, bookmarked) => {
-                    if (activeFilter === 'bookmarks' && !bookmarked) {
-                      const setPosts = userId ? setUserPosts : setFeedPosts;
-                      setPosts(prev => prev.filter(p => p.id !== postId));
-                    }
-                  }}
-                  onLikeToggle={(postId, liked) => {
-                    console.log(`Post ${postId} ${liked ? 'liked' : 'unliked'}`);
-                  }}
-                  onDelete={(postId) => {
-                    fetchPosts();
-                  }}
-                  onRepostSuccess={fetchPosts}
-                  onOpenImage={(images, index, meta) =>
-                    setActiveImageViewer({
-                      images,
-                      index,
-                      authorName: meta?.authorName,
-                      caption: meta?.caption,
-                    })
+                ref={(el) => {
+                  cardRefs.current[idx] = el;
+                }}
+                onClick={() => {
+                  if (activeSlideIndex !== idx) {
+                    setActiveSlideIndex(idx);
+                    setAutoPlayProgress(0);
                   }
-                />
-              </KineticCard>
-            ))}
+                }}
+                className="relative snap-center shrink-0 flex flex-col"
+              >
+                <KineticCard
+                  scrollContainerRef={scrollContainerRef}
+                  axis="x"
+                  index={idx}
+                  accent="emerald"
+                  className="rounded-[22px] flex-1"
+                >
+                  <div className="relative h-full flex flex-col">
+                    <PostCard
+                      post={post}
+                      onBookmarkToggle={(postId, bookmarked) => {
+                        if (activeFilter === 'bookmarks' && !bookmarked) {
+                          const setPosts = userId ? setUserPosts : setFeedPosts;
+                          setPosts(prev => prev.filter(p => p.id !== postId));
+                        }
+                      }}
+                      onLikeToggle={(postId, liked) => {
+                        console.log(`Post ${postId} ${liked ? 'liked' : 'unliked'}`);
+                      }}
+                      onDelete={() => {
+                        fetchPosts();
+                      }}
+                      onRepostSuccess={fetchPosts}
+                      onOpenImage={(images, index, meta) =>
+                        setActiveImageViewer({
+                          images,
+                          index,
+                          authorName: meta?.authorName,
+                          caption: meta?.caption,
+                        })
+                      }
+                    />
+                    {/* Barra de progresso fina no rodapé do card ativo */}
+                    {visiblePosts.length > 1 && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute bottom-0 left-3 right-3 h-[3px] rounded-full bg-slate-200/70 dark:bg-white/10 overflow-hidden pointer-events-none z-20"
+                      >
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#006c55] via-emerald-500 to-teal-400 transition-[width] duration-75 ease-linear"
+                          style={{ width: `${isActiveCard ? autoPlayProgress : 0}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </KineticCard>
+              </div>
+              );
+            })}
             <div className="flex-shrink-0 w-px"></div>
           </>
         ) : (

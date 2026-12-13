@@ -6,6 +6,7 @@ import DisciplineAnnouncementsBox from './components/DisciplineAnnouncementsBox'
 import { useAuth } from '../../contexts/AuthContext';
 import { DisciplineService } from '../../modules/discipline/discipline.service';
 import { Discipline } from '../../types';
+import PlatformAdSlot from '../../components/shared/PlatformAdSlot';
 
 const Disciplinas: React.FC = () => {
   const { user } = useAuth();
@@ -39,6 +40,7 @@ const Disciplinas: React.FC = () => {
       </div>
 
       {/* Linha 1: Minhas Disciplinas (Largura Total 1005px) */}
+      <PlatformAdSlot placement="discipline_inline" />
       <section className="w-full">
         <MySubjectsBox disciplines={disciplines} />
       </section>

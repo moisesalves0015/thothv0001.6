@@ -114,6 +114,59 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
 
   const resolvedFormat = resolveAdFormat(campaign);
   const accent = campaign.accentColor || '#006c55';
+  const canDismiss = campaign.dismissible !== false;
+  const showBadge = campaign.showBadge !== false;
+  const heightClass =
+    campaign.imageHeight === 'compact'
+      ? 'h-[120px] sm:h-[150px] object-cover'
+      : campaign.imageHeight === 'tall'
+      ? 'h-[260px] sm:h-[340px] object-cover'
+      : campaign.imageHeight === 'auto'
+      ? 'h-auto object-contain'
+      : 'max-h-[240px] object-cover';
+
+  // Modo Banner de Imagem Pura (em card OU full-bleed de canto a canto sem bordas laterais)
+  if (campaign.imageOnly && campaign.imageUrl) {
+    const wrapperClass = campaign.fullBleed
+      ? `relative w-screen left-1/2 -translate-x-1/2 overflow-hidden group ${className}`
+      : `relative rounded-[20px] overflow-hidden border border-white/60 dark:border-white/10 shadow-sm hover:shadow-md transition-all group ${className}`;
+
+    return (
+      <div className={wrapperClass}>
+        <button
+          type="button"
+          onClick={handleCtaClick}
+          className="block w-full text-left focus:outline-none"
+          aria-label={campaign.headline || campaign.name}
+        >
+          <img
+            src={campaign.imageUrl}
+            alt={campaign.headline || campaign.name}
+            loading="lazy"
+            className={`w-full ${heightClass} group-hover:scale-[1.008] transition-transform duration-300`}
+          />
+        </button>
+        {showBadge && (
+          <span
+            className="absolute top-2.5 left-3 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white shadow-sm backdrop-blur-md"
+            style={{ backgroundColor: accent }}
+          >
+            {campaign.badgeText || 'Patrocinado'}
+          </span>
+        )}
+        {canDismiss && (
+          <button
+            type="button"
+            onClick={handleDismiss}
+            aria-label="Ocultar anúncio"
+            className="absolute top-2.5 right-3 w-7 h-7 rounded-full bg-black/50 backdrop-blur-md text-white hover:bg-black/75 flex items-center justify-center transition-colors"
+          >
+            <X size={13} />
+          </button>
+        )}
+      </div>
+    );
+  }
 
   // Formato nativo de feed ou vídeo em feed -> usa FeedNativeAdCard
   if (
@@ -125,7 +178,7 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
       <FeedNativeAdCard
         campaign={campaign}
         onCtaClick={handleCtaClick}
-        onDismiss={handleDismiss}
+        onDismiss={canDismiss ? handleDismiss : undefined}
         className={className}
       />
     );
@@ -156,14 +209,16 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
               <Sparkles size={9} />
               {campaign.badgeText || 'Patrocinado'}
             </span>
-            <button
-              type="button"
-              onClick={handleDismiss}
-              aria-label="Ocultar anúncio"
-              className="w-6 h-6 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center"
-            >
-              <X size={12} />
-            </button>
+            {canDismiss && (
+              <button
+                type="button"
+                onClick={handleDismiss}
+                aria-label="Ocultar anúncio"
+                className="w-6 h-6 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center"
+              >
+                <X size={12} />
+              </button>
+            )}
           </div>
           <h4 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
             {campaign.headline}
@@ -238,14 +293,16 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
               <span>{campaign.ctaLabel || 'Saiba mais'}</span>
               <ExternalLink size={12} />
             </button>
-            <button
-              type="button"
-              onClick={handleDismiss}
-              aria-label="Ocultar anúncio"
-              className="w-8 h-8 rounded-xl bg-slate-100/80 dark:bg-white/10 text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center transition-colors"
-            >
-              <X size={14} />
-            </button>
+            {canDismiss && (
+              <button
+                type="button"
+                onClick={handleDismiss}
+                aria-label="Ocultar anúncio"
+                className="w-8 h-8 rounded-xl bg-slate-100/80 dark:bg-white/10 text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center transition-colors"
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
         </div>
       </div>

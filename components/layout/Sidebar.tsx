@@ -20,6 +20,7 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { PrinterService } from '../../modules/print/printer.service';
+import PlatformAdSlot from '../shared/PlatformAdSlot';
 
 interface SidebarProps {
     isCollapsed: boolean;
@@ -128,6 +129,13 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, setIsCollapsed }) => {
                     );
                 })}
             </nav>
+
+            {/* Anúncio Lateral (Sidebar Card) quando expandida */}
+            {!isCollapsed && (
+                <div className="px-2.5 pb-2">
+                    <PlatformAdSlot placement="sidebar_card" />
+                </div>
+            )}
 
             {/* Rodapé do Sidebar */}
             <div className="sidebar-profile flex flex-col gap-2">

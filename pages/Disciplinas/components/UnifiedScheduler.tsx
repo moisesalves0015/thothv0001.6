@@ -103,6 +103,26 @@ const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({ filterDisciplineId 
 
     const selectedDayEvents = getEventsForDay(selectedDate);
     const monthName = viewDate.toLocaleString('pt-BR', { month: 'long' });
+    const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    const currentMonthDays = calendarDays.filter((d) => d.isCurrentMonth);
+    const mobileCarouselRef = React.useRef<HTMLDivElement | null>(null);
+    const mobileDayRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
+
+    // Centraliza automaticamente o dia de hoje (ou selecionado) no carrossel mobile
+    React.useEffect(() => {
+        const container = mobileCarouselRef.current;
+        if (!container) return;
+        const targetDay =
+            currentMonthDays.find((d) => d.isSelected) ||
+            currentMonthDays.find((d) => d.isToday) ||
+            currentMonthDays[0];
+        if (!targetDay) return;
+        const key = `${targetDay.year}-${targetDay.month}-${targetDay.day}`;
+        const el = mobileDayRefs.current[key];
+        if (!el) return;
+        const left = Math.max(0, el.offsetLeft - (container.clientWidth - el.clientWidth) / 2);
+        container.scrollTo({ left, behavior: 'smooth' });
+    }, [viewDate, selectedDate]);
 
     const filterOptions = [
         { id: 'all', label: 'Tudo', icon: <Filter size={12} /> },
@@ -146,8 +166,59 @@ const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({ filterDisciplineId 
                     </div>
                 </div>
 
-                {/* Day Names */}
-                <div className="grid grid-cols-7 gap-1 text-center mb-2">
+                {/* Mobile: Carrossel de Dias horizontal centralizando Hoje / Selecionado */}
+                <div
+                    ref={mobileCarouselRef}
+                    className="md:hidden flex items-center gap-2 overflow-x-auto snap-x snap-mandatory no-scrollbar py-1 px-1"
+                >
+                    {currentMonthDays.map((day) => {
+                        const key = `${day.year}-${day.month}-${day.day}`;
+                        const weekdayIdx = new Date(day.year, day.month, day.day).getDay();
+                        const weekdayLabel = WEEKDAY_SHORT[weekdayIdx];
+                        return (
+                            <button
+                                key={key}
+                                ref={(el) => {
+                                    mobileDayRefs.current[key] = el;
+                                }}
+                                type="button"
+                                onClick={() => handleDateSelect(day)}
+                                className={`snap-center shrink-0 w-[60px] h-[74px] rounded-2xl flex flex-col items-center justify-center gap-1 relative transition-all border ${
+                                    day.isSelected
+                                        ? 'bg-[#006c55] dark:bg-emerald-500 border-[#006c55] dark:border-emerald-400 text-white dark:text-slate-950 shadow-lg shadow-[#006c55]/25 scale-[1.03]'
+                                        : day.isToday
+                                        ? 'bg-emerald-50/90 dark:bg-emerald-500/15 border-[#006c55]/50 dark:border-emerald-400/40 text-[#006c55] dark:text-emerald-300'
+                                        : 'bg-white/75 dark:bg-slate-800/60 border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200'
+                                }`}
+                            >
+                                <span className="text-[19px] font-bold leading-none tabular-nums">
+                                    {day.day}
+                                </span>
+                                <span
+                                    className={`text-[10px] font-semibold uppercase tracking-wide ${
+                                        day.isSelected
+                                            ? 'text-white/90 dark:text-slate-950/80'
+                                            : 'text-slate-400 dark:text-slate-400'
+                                    }`}
+                                >
+                                    {weekdayLabel}
+                                </span>
+                                {day.hasEvents && (
+                                    <span
+                                        className={`absolute bottom-1.5 w-1.5 h-1.5 rounded-full ${
+                                            day.isSelected
+                                                ? 'bg-white dark:bg-slate-950'
+                                                : 'bg-[#006c55] dark:bg-emerald-400'
+                                        }`}
+                                    />
+                                )}
+                            </button>
+                        );
+                    })}
+                </div>
+
+                {/* Desktop: Day Names + Calendar Grid (Intacto no computador) */}
+                <div className="hidden md:grid grid-cols-7 gap-1 text-center mb-2">
                     {['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((day, idx) => (
                         <span key={idx} className="text-[10px] font-semibold text-slate-400 dark:text-slate-500 uppercase py-1">
                             {day}
@@ -155,8 +226,8 @@ const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({ filterDisciplineId 
                     ))}
                 </div>
 
-                {/* Calendar Grid */}
-                <div className="grid grid-cols-7 gap-1.5 flex-1 content-start">
+                {/* Desktop Calendar Grid */}
+                <div className="hidden md:grid grid-cols-7 gap-1.5 flex-1 content-start">
                     {calendarDays.map((day, i) => (
                         <button
                             type="button"

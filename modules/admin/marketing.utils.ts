@@ -1,5 +1,7 @@
 export type AdPlacement =
   | 'home_banner'
+  | 'home_between_feed_suggestions'
+  | 'home_between_suggestions_events'
   | 'feed_sponsored'
   | 'sidebar_card'
   | 'printshop_banner'
@@ -53,91 +55,109 @@ export interface FormatDefinition {
 export const AD_PLACEMENTS_CONFIG: Record<AdPlacement, PlacementDefinition> = {
   home_banner: {
     id: 'home_banner',
-    label: 'Banner Topo da Home',
+    label: 'Home: Entre o Topo/Menu e o Feed',
     short: 'Home Topo',
-    description: 'Destaque principal acima do feed na página inicial.',
+    description: 'Fora das caixas: aparece logo abaixo do cabeçalho/utility bar e acima do Feed na Home.',
     allowedFormats: ['hero_banner', 'compact_banner', 'institutional_card', 'video_card'],
     defaultFormat: 'hero_banner',
     allowsVideo: true,
   },
+  home_between_feed_suggestions: {
+    id: 'home_between_feed_suggestions',
+    label: 'Home: Entre o Feed e Sugestões/Impressões',
+    short: 'Home Meio 1',
+    description: 'Fora das caixas: aparece entre o bloco do Feed e a linha de Conexões + Histórico de Impressões.',
+    allowedFormats: ['hero_banner', 'compact_banner', 'service_card', 'institutional_card', 'video_card'],
+    defaultFormat: 'hero_banner',
+    allowsVideo: true,
+  },
+  home_between_suggestions_events: {
+    id: 'home_between_suggestions_events',
+    label: 'Home: Entre Sugestões e Eventos/Pesquisas',
+    short: 'Home Meio 2',
+    description: 'Fora das caixas: aparece entre Sugestões/Impressões e a seção de Eventos, Pesquisas e Lembretes.',
+    allowedFormats: ['hero_banner', 'compact_banner', 'service_card', 'sponsored_event', 'sponsored_research'],
+    defaultFormat: 'compact_banner',
+    allowsVideo: false,
+  },
   feed_sponsored: {
     id: 'feed_sponsored',
-    label: 'Card Nativo no Feed',
+    label: 'Home: Card Patrocinado dentro do Feed',
     short: 'Feed Nativo',
-    description: 'Inserido entre cards do feed com aparência nativa e selo Patrocinado.',
+    description: 'Inserido diretamente no carrossel de cards do Feed com visual nativo e selo Patrocinado.',
     allowedFormats: ['native_feed', 'video_card', 'sponsored_event', 'sponsored_research', 'service_card'],
     defaultFormat: 'native_feed',
     allowsVideo: true,
   },
   sidebar_card: {
     id: 'sidebar_card',
-    label: 'Destaque Lateral',
+    label: 'Menu Lateral (Sidebar Esquerda Desktop)',
     short: 'Sidebar',
-    description: 'Card compacto na coluna lateral para desktop.',
+    description: 'Card vertical compacto fixado na barra lateral esquerda (visível quando a sidebar está expandida).',
     allowedFormats: ['sidebar_card', 'compact_banner', 'institutional_card'],
     defaultFormat: 'sidebar_card',
     allowsVideo: false,
   },
   printshop_banner: {
     id: 'printshop_banner',
-    label: 'Banner nas Gráficas (/pd)',
+    label: 'Página de Gráficas (/pd): Topo da Loja',
     short: 'Gráficas',
-    description: 'Promoções de gráficas parceiras e serviços de impressão.',
+    description: 'Aparece no topo da vitrine da gráfica parceira, acima do catálogo de serviços.',
     allowedFormats: ['service_card', 'compact_banner', 'hero_banner'],
     defaultFormat: 'service_card',
     allowsVideo: false,
   },
   global_bar: {
     id: 'global_bar',
-    label: 'Faixa Promocional Global',
+    label: 'Faixa Global: Topo de Todas as Páginas',
     short: 'Faixa Global',
-    description: 'Comunicado compacto exibido no topo da aplicação.',
+    description: 'Faixa promocional fina exibida no topo do conteúdo principal em todas as páginas.',
     allowedFormats: ['compact_banner', 'institutional_card'],
     defaultFormat: 'compact_banner',
     allowsVideo: false,
   },
   connections_inline: {
     id: 'connections_inline',
-    label: 'Sugestões & Conexões',
+    label: 'Conexões: Entre Convites e Minhas Conexões',
     short: 'Conexões',
-    description: 'Anúncio contextual na página de Conexões.',
-    allowedFormats: ['compact_banner', 'service_card', 'institutional_card'],
+    description: 'Fora das caixas: aparece entre os blocos de Solicitações/Convites e a caixa Conexões & Sugestões.',
+    allowedFormats: ['compact_banner', 'service_card', 'institutional_card', 'hero_banner'],
     defaultFormat: 'compact_banner',
     allowsVideo: false,
   },
   discipline_inline: {
     id: 'discipline_inline',
-    label: 'Página de Disciplinas',
+    label: 'Disciplinas: Topo da Página de Disciplinas',
     short: 'Disciplinas',
-    description: 'Anúncio acadêmico ou de serviço na área de Disciplinas.',
-    allowedFormats: ['compact_banner', 'service_card', 'institutional_card'],
+    description: 'Fora das caixas: aparece no topo da página /disciplinas, acima dos cards de turmas.',
+    allowedFormats: ['compact_banner', 'service_card', 'institutional_card', 'hero_banner'],
     defaultFormat: 'service_card',
     allowsVideo: false,
   },
   events_inline: {
     id: 'events_inline',
-    label: 'Página de Eventos',
+    label: 'Eventos: Topo da Página de Eventos',
     short: 'Eventos',
-    description: 'Divulgação de eventos patrocinados e simpósios.',
+    description: 'Fora das caixas: aparece no topo da página /eventos, acima da listagem de eventos.',
     allowedFormats: ['sponsored_event', 'hero_banner', 'compact_banner'],
     defaultFormat: 'sponsored_event',
     allowsVideo: true,
   },
   research_inline: {
     id: 'research_inline',
-    label: 'Página de Pesquisas',
+    label: 'Pesquisas: Topo da Página de Pesquisas',
     short: 'Pesquisas',
-    description: 'Chamadas acadêmicas e questionários patrocinados.',
-    allowedFormats: ['sponsored_research', 'compact_banner', 'institutional_card'],
+    description: 'Fora das caixas: aparece no topo da página /pesquisas, acima das chamadas acadêmicas.',
+    allowedFormats: ['sponsored_research', 'compact_banner', 'institutional_card', 'hero_banner'],
     defaultFormat: 'sponsored_research',
     allowsVideo: false,
   },
   community_inline: {
     id: 'community_inline',
-    label: 'Página de Comunidades',
+    label: 'Comunidades: Topo da Página de Comunidades',
     short: 'Comunidades',
-    description: 'Destaque contextual em comunidades acadêmicas.',
-    allowedFormats: ['compact_banner', 'institutional_card', 'service_card'],
+    description: 'Fora das caixas: aparece no topo da página /comunidades, acima da lista de comunidades.',
+    allowedFormats: ['compact_banner', 'institutional_card', 'service_card', 'hero_banner'],
     defaultFormat: 'compact_banner',
     allowsVideo: false,
   },
@@ -239,6 +259,11 @@ export interface AdCampaign {
   ctaLabel: string;
   destinationUrl: string;
   imageUrl?: string;
+  imageOnly?: boolean;
+  fullBleed?: boolean; // imagem de canto a canto sem bordas/card
+  dismissible?: boolean; // permite ou bloqueia o botão de fechar (X) pelo cliente
+  showBadge?: boolean; // exibe ou oculta o selo Patrocinado na imagem pura
+  imageHeight?: 'compact' | 'medium' | 'tall' | 'auto';
   videoUrl?: string;
   posterUrl?: string;
   accentColor?: string;
@@ -246,6 +271,7 @@ export interface AdCampaign {
   format?: AdFormat;
   status: AdStatus;
   priority: number; // 1..10
+  displayOrder?: number; // ordem explícita (menor aparece primeiro)
   frequencyCapPerSession?: number;
   targeting: {
     roles: Array<'all' | 'Estudante' | 'Professor'>;
@@ -465,6 +491,9 @@ export function selectEligibleCampaigns(
   return campaigns
     .filter((c) => isCampaignEligible(c, placement, viewer, nowMs))
     .sort((a, b) => {
+      const orderA = typeof a.displayOrder === 'number' ? a.displayOrder : 999;
+      const orderB = typeof b.displayOrder === 'number' ? b.displayOrder : 999;
+      if (orderA !== orderB) return orderA - orderB;
       const prioDiff = (b.priority || 1) - (a.priority || 1);
       if (prioDiff !== 0) return prioDiff;
       return (b.createdAt || 0) - (a.createdAt || 0);
