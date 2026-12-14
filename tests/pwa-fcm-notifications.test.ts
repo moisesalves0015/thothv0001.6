@@ -319,3 +319,24 @@ test('Teste completo das 6 categorias (chat, notice, reminder, event, connection
   assert.ok(compiledSrc.includes('exports.sendAdminTestPush'));
   assert.ok(compiledSrc.includes('exports.getPushSystemDiagnostics'));
 });
+
+test('Avatar do remetente nas notificações push e prevenção de auto-zoom (16px) no chat mobile iOS', () => {
+  const fnSrc = readSrc('functions/src/index.ts');
+  assert.ok(fnSrc.includes('resolveUserAvatarUrl'));
+  assert.ok(fnSrc.includes('iconUrl: resolvedIconUrl'));
+  assert.ok(fnSrc.includes('iconUrl: callerAvatar'));
+  assert.ok(fnSrc.includes('iconUrl: senderAvatar'));
+
+  const chatSrc = readSrc('pages/Mensagens/Mensagens.tsx');
+  assert.ok(
+    chatSrc.includes('text-[16px] md:text-[13.5px]'),
+    'Textarea do chat deve usar 16px no mobile para evitar auto-zoom no Safari iOS'
+  );
+  assert.ok(
+    chatSrc.includes('text-[16px] md:text-[12.5px]'),
+    'Campos de busca e criação no chat devem usar 16px no mobile'
+  );
+
+  const shareModalSrc = readSrc('pages/Mensagens/components/ChatSharePickerModal.tsx');
+  assert.ok(shareModalSrc.includes('text-[16px] md:text-[12.5px]'));
+});

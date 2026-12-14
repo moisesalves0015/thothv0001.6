@@ -68,6 +68,28 @@ async function isCallerAdmin(uid?: string): Promise<boolean> {
   return role === 'admin' || snap.data()?.isAdmin === true;
 }
 
+async function resolveUserAvatarUrl(uid?: string, fallbackUrl?: string): Promise<string> {
+  if (typeof fallbackUrl === 'string' && /^https?:\/\//i.test(fallbackUrl.trim())) {
+    return fallbackUrl.trim();
+  }
+  const cleanUid = String(uid || '').trim();
+  if (!cleanUid) return '';
+  try {
+    const snap = await db.doc(`users/${cleanUid}`).get();
+    if (!snap.exists) return '';
+    const data = snap.data() || {};
+    const candidates = [data.photoURL, data.avatar, data.profilePhoto];
+    for (const c of candidates) {
+      if (typeof c === 'string' && /^https?:\/\//i.test(c.trim())) {
+        return c.trim();
+      }
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
 async function loadGlobalPushConfig() {
   const snap = await db.doc('systemConfig/notifications').get();
   const data = snap.exists ? snap.data() : {};
@@ -387,13 +409,25 @@ export const onNotificationCreated = functions.firestore
       contextLabel = disciplineName || 'Aviso Acadêmico';
     }
 
+    const senderUidForAvatar =
+      notif.metadata?.fromUserId ||
+      notif.metadata?.senderId ||
+      notif.metadata?.actorId ||
+      notif.fromUserId ||
+      notif.senderId ||
+      '';
+    const resolvedIconUrl = await resolveUserAvatarUrl(
+      senderUidForAvatar,
+      typeof notif.avatar === 'string' ? notif.avatar : ''
+    );
+
     return dispatchPushToUser({
       recipientUid: String(notif.userId),
       category,
       title: formattedTitle,
       body: formattedBody,
       route,
-      iconUrl: typeof notif.avatar === 'string' ? notif.avatar : '',
+      iconUrl: resolvedIconUrl,
       contextLabel,
       idempotencyKey: `notif_${notificationId}_${notif.userId}`,
       notificationId,
@@ -425,10 +459,12 @@ export const onChatMessageCreated = functions.firestore
     const senderName =
       senderData.fullName || senderData.name || msg?.senderName || 'Alguém';
     const senderAvatar =
-      typeof senderData.photoURL === 'string'
+      typeof senderData.photoURL === 'string' && /^https?:\/\//i.test(senderData.photoURL)
         ? senderData.photoURL
-        : typeof senderData.avatar === 'string'
+        : typeof senderData.avatar === 'string' && /^https?:\/\//i.test(senderData.avatar)
         ? senderData.avatar
+        : typeof msg?.senderAvatar === 'string' && /^https?:\/\//i.test(msg.senderAvatar)
+        ? msg.senderAvatar
         : '';
 
     // Identifica contexto: Disciplina vs Grupo vs Privado
@@ -608,6 +644,10 @@ export const sendAdminTestPush = functions.https.onCall(async (data, context) =>
 
   const testTitle = `[TESTE] ${rawTitle}`;
   const idempotencyKey = `test_${Date.now()}_${callerUid.slice(0, 8)}_${targetUid.slice(0, 8)}`;
+  const callerAvatar = await resolveUserAvatarUrl(
+    callerUid,
+    typeof data?.iconUrl === 'string' ? data.iconUrl : ''
+  );
 
   const result = await dispatchPushToUser({
     recipientUid: targetUid,
@@ -615,6 +655,7 @@ export const sendAdminTestPush = functions.https.onCall(async (data, context) =>
     title: testTitle,
     body: rawBody,
     route: safeRoute,
+    iconUrl: callerAvatar,
     idempotencyKey,
     tag: `thoth-test-${category}-${Date.now()}`,
     bypassPreferences: Boolean(data?.bypassPreferences),

@@ -828,7 +828,7 @@ const Mensagens: React.FC = () => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar conversas ou pessoas..."
-                className="w-full h-9 pl-9 pr-8 rounded-xl bg-white/85 dark:bg-slate-800/75 border border-slate-200/75 dark:border-white/10 text-[12.5px] text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-[#006c55] dark:focus:border-emerald-400 transition-all"
+                className="w-full h-9 pl-9 pr-8 rounded-xl bg-white/85 dark:bg-slate-800/75 border border-slate-200/75 dark:border-white/10 text-[16px] md:text-[12.5px] text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-[#006c55] dark:focus:border-emerald-400 transition-all"
               />
               {searchQuery && (
                 <button
@@ -1390,7 +1390,7 @@ const Mensagens: React.FC = () => {
                     onChange={(e) => setInChatSearch(e.target.value)}
                     placeholder="Filtrar mensagens nesta conversa..."
                     autoFocus
-                    className="flex-1 bg-transparent text-[12.5px] text-slate-900 dark:text-white placeholder:text-slate-400 outline-none"
+                    className="flex-1 bg-transparent text-[16px] md:text-[12.5px] text-slate-900 dark:text-white placeholder:text-slate-400 outline-none"
                   />
                   {inChatSearch && (
                     <span className="text-[10.5px] font-medium text-[#006c55] dark:text-emerald-400 tabular-nums">
@@ -2030,7 +2030,7 @@ const Mensagens: React.FC = () => {
                       : 'Selecione uma conversa...'
                   }
                   rows={1}
-                  className="flex-1 min-h-[28px] max-h-28 bg-transparent py-1 text-[13.5px] leading-snug text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none resize-none disabled:opacity-50 no-scrollbar"
+                  className="flex-1 min-h-[28px] max-h-28 bg-transparent py-1 text-[16px] md:text-[13.5px] leading-snug text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none resize-none disabled:opacity-50 no-scrollbar"
                 />
                 <button
                   type="button"
@@ -2197,7 +2197,7 @@ const Mensagens: React.FC = () => {
                     value={modalSearchQuery}
                     onChange={(e) => setModalSearchQuery(e.target.value)}
                     placeholder="Buscar conexões..."
-                    className="w-full h-9 pl-9 pr-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 rounded-xl text-[12.5px] text-slate-900 dark:text-white outline-none focus:border-[#006c55] dark:focus:border-emerald-400"
+                    className="w-full h-9 pl-9 pr-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 rounded-xl text-[16px] md:text-[12.5px] text-slate-900 dark:text-white outline-none focus:border-[#006c55] dark:focus:border-emerald-400"
                   />
                 </div>
               </div>
@@ -2309,7 +2309,7 @@ const Mensagens: React.FC = () => {
                     value={newGroupName}
                     onChange={(e) => setNewGroupName(e.target.value)}
                     placeholder="Ex: Cálculo II — Turma A"
-                    className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 rounded-xl text-[12.5px] text-slate-900 dark:text-white outline-none focus:border-[#006c55] dark:focus:border-emerald-400"
+                    className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 rounded-xl text-[16px] md:text-[12.5px] text-slate-900 dark:text-white outline-none focus:border-[#006c55] dark:focus:border-emerald-400"
                   />
                 </div>
 
@@ -2322,7 +2322,7 @@ const Mensagens: React.FC = () => {
                     value={newGroupDescription}
                     onChange={(e) => setNewGroupDescription(e.target.value)}
                     placeholder="Objetivo ou disciplina do grupo"
-                    className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 rounded-xl text-[12.5px] text-slate-900 dark:text-white outline-none focus:border-[#006c55] dark:focus:border-emerald-400"
+                    className="w-full h-9 px-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 rounded-xl text-[16px] md:text-[12.5px] text-slate-900 dark:text-white outline-none focus:border-[#006c55] dark:focus:border-emerald-400"
                   />
                 </div>
 
@@ -2343,7 +2343,7 @@ const Mensagens: React.FC = () => {
                       value={modalSearchQuery}
                       onChange={(e) => setModalSearchQuery(e.target.value)}
                       placeholder="Filtrar conexões..."
-                      className="w-full h-8 pl-8 pr-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200/75 dark:border-white/10 rounded-xl text-[12px] text-slate-900 dark:text-white outline-none"
+                      className="w-full h-8 pl-8 pr-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200/75 dark:border-white/10 rounded-xl text-[16px] md:text-[12px] text-slate-900 dark:text-white outline-none"
                     />
                   </div>
 

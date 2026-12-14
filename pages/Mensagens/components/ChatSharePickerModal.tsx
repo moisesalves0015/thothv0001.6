@@ -264,7 +264,7 @@ const ChatSharePickerModal: React.FC<ChatSharePickerModalProps> = ({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={`Buscar ${TABS.find((t) => t.id === activeTab)?.label.toLowerCase()}...`}
-                  className="w-full h-9 pl-9 pr-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 text-[12.5px] text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-[#006c55] dark:focus:border-emerald-400 transition-all"
+                  className="w-full h-9 pl-9 pr-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 text-[16px] md:text-[12.5px] text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-[#006c55] dark:focus:border-emerald-400 transition-all"
                 />
               </div>
             </div>
