@@ -56,15 +56,35 @@ self.addEventListener('push', (event) => {
   const route = sanitizePushRoute(data.route || data.url || '/notificacoes');
   const tag = data.tag || data.idempotencyKey || data.category || 'thoth-general';
 
+  const icon =
+    data.iconUrl && /^https?:\/\//i.test(String(data.iconUrl))
+      ? String(data.iconUrl)
+      : '/pwa-192x192.png';
+
+  const category = String(data.category || 'notice');
+  const actions =
+    category === 'chat'
+      ? [{ action: 'open', title: '💬 Responder' }]
+      : category === 'connection'
+      ? [{ action: 'open', title: '🤝 Ver pedido' }]
+      : category === 'event'
+      ? [{ action: 'open', title: '🎓 Ver evento' }]
+      : [{ action: 'open', title: 'Abrir' }];
+
   const options = {
     body,
-    icon: '/pwa-192x192.png',
+    icon,
     badge: '/pwa-192x192.png',
     tag,
     renotify: true,
+    vibrate: [100, 40, 100],
+    actions,
+    ...(data.imageUrl && /^https?:\/\//i.test(String(data.imageUrl))
+      ? { image: String(data.imageUrl) }
+      : {}),
     data: {
       route,
-      category: data.category || 'notice',
+      category,
       notificationId: data.notificationId || '',
       correlationId: data.correlationId || '',
     },

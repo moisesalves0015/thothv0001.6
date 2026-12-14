@@ -329,17 +329,51 @@ const NotificationsAdmin: React.FC = () => {
     const steps: Array<{ label: string; ok: boolean; detail: string }> = [];
     const batchId = `batch_${Date.now()}`;
 
+    const samplePayloads: Record<NotificationCategory, { title: string; body: string; route: string }> = {
+      chat: {
+        title: '💬 Ana Clara • Privado',
+        body: '"Oi! Você já conseguiu revisar os slides da aula de hoje?"',
+        route: '/mensagens',
+      },
+      academic: {
+        title: '📚 Engenharia de Software • Prof. Carlos',
+        body: '"Pessoal, o roteiro atualizado do trabalho já está disponível nos arquivos!"',
+        route: '/disciplinas',
+      },
+      connection: {
+        title: '🤝 Novo pedido de conexão',
+        body: 'Lucas Mendes (Ciência da Computação) quer se conectar com você no THOTH.',
+        route: '/conexoes',
+      },
+      notice: {
+        title: '📢 Aviso • Semana Acadêmica 2026',
+        body: 'As inscrições para as oficinas práticas encerram hoje às 23h59.',
+        route: '/notificacoes',
+      },
+      reminder: {
+        title: '⏰ Lembrete • Entrega do Seminário',
+        body: 'Faltam 30 minutos para o prazo final da sua atividade agendada.',
+        route: '/home',
+      },
+      event: {
+        title: '🎓 Certificado disponível!',
+        body: 'Seu certificado em PDF do Simpósio de Tecnologia já pode ser baixado.',
+        route: '/eventos',
+      },
+    };
+
     try {
       const fn = httpsCallable(getFunctions(), 'sendAdminTestPush');
       for (const cat of categories) {
         const meta = NOTIFICATION_CATEGORY_META[cat];
+        const sample = samplePayloads[cat];
         try {
           const res: any = await fn({
             targetUid: target,
             category: cat,
-            title: `Teste ${meta.label}`,
-            body: `Verificação real da categoria "${meta.label}" no THOTH.`,
-            route: meta.defaultRoute,
+            title: sample.title,
+            body: sample.body,
+            route: sample.route,
             bypassPreferences: true,
           });
           const d = res.data || {};

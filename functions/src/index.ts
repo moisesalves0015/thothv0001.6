@@ -155,6 +155,9 @@ async function dispatchPushToUser(params: {
   notificationId?: string;
   tag?: string;
   chatId?: string;
+  iconUrl?: string;
+  imageUrl?: string;
+  contextLabel?: string;
   bypassPreferences?: boolean;
   forceSystemNotification?: boolean;
 }): Promise<{
@@ -262,6 +265,9 @@ async function dispatchPushToUser(params: {
       tag: params.tag || params.category,
       idempotencyKey: params.idempotencyKey,
       correlationId,
+      iconUrl: params.iconUrl && /^https?:\/\//i.test(params.iconUrl) ? params.iconUrl : '',
+      imageUrl: params.imageUrl && /^https?:\/\//i.test(params.imageUrl) ? params.imageUrl : '',
+      contextLabel: params.contextLabel || '',
       forceSystemNotification: params.forceSystemNotification ? 'true' : 'false',
     },
     webpush: {
@@ -348,16 +354,47 @@ export const onNotificationCreated = functions.firestore
     if (!notif?.userId || notif?.skipPush === true) return null;
 
     const category = mapTypeToCategory(notif.type);
-    const route = sanitizeRoute(
-      notif.metadata?.route || notif.metadata?.url || (category === 'event' ? '/eventos' : '/notificacoes')
-    );
+    const defaultRoute =
+      category === 'connection'
+        ? '/conexoes'
+        : category === 'event'
+        ? '/eventos'
+        : category === 'academic'
+        ? '/disciplinas'
+        : '/notificacoes';
+    const route = sanitizeRoute(notif.metadata?.route || notif.metadata?.url || defaultRoute);
+
+    const rawTitle = String(notif.title || 'Nova atualização').trim();
+    const rawDesc = String(notif.desc || '').trim();
+    const disciplineName = String(notif.metadata?.disciplineName || '').trim();
+
+    let formattedTitle = rawTitle;
+    let formattedBody = rawDesc || 'Toque para visualizar no THOTH.';
+    let contextLabel = '';
+
+    if (category === 'connection') {
+      formattedTitle = rawTitle.startsWith('🤝') ? rawTitle : `🤝 ${rawTitle}`;
+      contextLabel = 'Pedido de conexão';
+    } else if (category === 'event') {
+      formattedTitle = rawTitle.startsWith('🎓') ? rawTitle : `🎓 ${rawTitle}`;
+      contextLabel = 'Eventos & Certificados';
+    } else if (category === 'reminder') {
+      formattedTitle = rawTitle.startsWith('⏰') ? rawTitle : `⏰ ${rawTitle}`;
+      contextLabel = 'Lembrete';
+    } else if (category === 'academic' || category === 'notice') {
+      const prefix = disciplineName ? `📚 ${disciplineName}` : '📢 Aviso';
+      formattedTitle = rawTitle.includes('•') ? rawTitle : `${prefix} • ${rawTitle}`;
+      contextLabel = disciplineName || 'Aviso Acadêmico';
+    }
 
     return dispatchPushToUser({
       recipientUid: String(notif.userId),
       category,
-      title: String(notif.title || 'Nova notificação no THOTH'),
-      body: String(notif.desc || ''),
+      title: formattedTitle,
+      body: formattedBody,
       route,
+      iconUrl: typeof notif.avatar === 'string' ? notif.avatar : '',
+      contextLabel,
       idempotencyKey: `notif_${notificationId}_${notif.userId}`,
       notificationId,
       tag: `${category}_${notif.metadata?.entityId || notificationId}`,
@@ -366,7 +403,7 @@ export const onNotificationCreated = functions.firestore
 
 /**
  * 2. Trigger para novas mensagens de chat em /chats/{chatId}/messages/{messageId}.
- * Valida membros da conversa, respeita silenciamento e privacidade na tela bloqueada.
+ * Diferencia conversa privada, chat de disciplina e grupo, inclui avatar do remetente e prévia da mensagem.
  */
 export const onChatMessageCreated = functions.firestore
   .document('chats/{chatId}/messages/{messageId}')
@@ -384,29 +421,73 @@ export const onChatMessageCreated = functions.firestore
     if (recipients.length === 0) return null;
 
     const senderSnap = await db.doc(`users/${senderId}`).get();
+    const senderData = senderSnap.data() || {};
     const senderName =
-      senderSnap.data()?.fullName || senderSnap.data()?.name || msg?.senderName || 'Alguém';
+      senderData.fullName || senderData.name || msg?.senderName || 'Alguém';
+    const senderAvatar =
+      typeof senderData.photoURL === 'string'
+        ? senderData.photoURL
+        : typeof senderData.avatar === 'string'
+        ? senderData.avatar
+        : '';
+
+    // Identifica contexto: Disciplina vs Grupo vs Privado
+    const isDisciplineChat = Boolean(
+      chatData.type === 'discipline' || chatData.disciplineId || chatData.disciplineName
+    );
+    const isGroupChat = Boolean(chatData.isGroup || chatData.type === 'group' || members.length > 2);
+    const chatLabel = String(
+      chatData.disciplineName || chatData.name || chatData.title || ''
+    ).trim();
+
+    const title = isDisciplineChat
+      ? `📚 ${chatLabel || 'Disciplina'} • ${String(senderName).slice(0, 36)}`
+      : isGroupChat
+      ? `👥 ${chatLabel || 'Grupo'} • ${String(senderName).slice(0, 36)}`
+      : `💬 ${String(senderName).slice(0, 42)} • Privado`;
+
+    const contextLabel = isDisciplineChat
+      ? `Disciplina: ${chatLabel || 'Turma'}`
+      : isGroupChat
+      ? `Grupo: ${chatLabel || 'Conversa em grupo'}`
+      : 'Mensagem privada';
+
+    // Monta prévia rica do conteúdo (texto, imagem, áudio ou arquivo)
+    const rawText = typeof msg?.text === 'string' ? msg.text.trim() : '';
+    const richPreview = rawText
+      ? `"${rawText.slice(0, 120)}${rawText.length > 120 ? '...' : ''}"`
+      : msg?.imageUrl || msg?.type === 'image'
+      ? '🖼️ Enviou uma foto'
+      : msg?.audioUrl || msg?.type === 'audio'
+      ? '🎙️ Enviou uma mensagem de voz'
+      : msg?.fileUrl || msg?.fileName
+      ? `📎 Enviou um arquivo${msg?.fileName ? `: ${String(msg.fileName).slice(0, 40)}` : ''}`
+      : 'Nova mensagem recebida.';
+
     const globalCfg = await loadGlobalPushConfig();
-    const title = globalCfg.templates.chatTitle.replace('{sender}', String(senderName).slice(0, 60));
 
     await Promise.all(
       recipients.map(async (recipientUid) => {
         const recSnap = await db.doc(`users/${recipientUid}`).get();
-        const showPreview = Boolean(recSnap.data()?.notificationPreferences?.showSensitivePreview);
-        const body =
-          showPreview && typeof msg?.text === 'string' && msg.text.trim()
-            ? msg.text.trim().slice(0, 120)
-            : globalCfg.templates.chatPrivateBody;
+        // Prévia habilitada por padrão (usuário pode desativar em Configurações se desejar modo privado)
+        const showPreview =
+          recSnap.data()?.notificationPreferences?.showSensitivePreview !== false;
+        const body = showPreview ? richPreview : globalCfg.templates.chatPrivateBody;
 
-        // Cria registro in-app sem disparar push duplicado (skipPush: true)
         const notifRef = await db.collection('notifications').add({
           userId: recipientUid,
           type: 'academic',
           title,
           desc: body,
+          avatar: senderAvatar,
           isRead: false,
           skipPush: true,
-          metadata: { category: 'chat', chatId, route: '/mensagens' },
+          metadata: {
+            category: 'chat',
+            chatId,
+            contextLabel,
+            route: '/mensagens',
+          },
           timestamp: admin.firestore.FieldValue.serverTimestamp(),
         });
 
@@ -416,6 +497,8 @@ export const onChatMessageCreated = functions.firestore
           title,
           body,
           route: '/mensagens',
+          iconUrl: senderAvatar,
+          contextLabel,
           idempotencyKey: `chat_${messageId}_${recipientUid}`,
           notificationId: notifRef.id,
           tag: `chat_${chatId}`,

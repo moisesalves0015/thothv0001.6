@@ -50,7 +50,7 @@ export interface GlobalPushConfig {
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   pushEnabled: false,
-  showSensitivePreview: false,
+  showSensitivePreview: true,
   categories: {
     chat: true,
     notice: true,
@@ -205,7 +205,7 @@ export function normalizeNotificationPreferences(
 ): NotificationPreferences {
   return {
     pushEnabled: Boolean(raw?.pushEnabled),
-    showSensitivePreview: Boolean(raw?.showSensitivePreview),
+    showSensitivePreview: raw?.showSensitivePreview !== false,
     categories: {
       ...DEFAULT_NOTIFICATION_PREFERENCES.categories,
       ...(raw?.categories || {}),
