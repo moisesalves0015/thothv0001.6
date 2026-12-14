@@ -28,7 +28,15 @@ export const useConnectionSuggestions = () => {
     const loadUserData = useCallback(async (user: any) => {
         try {
             const userDocRef = doc(db, "users", user.uid);
-            const userSnap = await getDoc(userDocRef);
+            // Executa perfil + sugestões em paralelo (evita cascata sequencial)
+            const [userSnap, list] = await Promise.all([
+                getDoc(userDocRef),
+                ConnectionService.getSuggestions(user.uid),
+            ]);
+
+            setSuggestions(list);
+            setFilteredSuggestions(list);
+
             if (userSnap.exists()) {
                 const data = userSnap.data();
                 const userData: Author = {
@@ -41,12 +49,11 @@ export const useConnectionSuggestions = () => {
                     stats: data.stats || { followers: 0, projects: 0 }
                 };
                 setCurrentUserData(userData);
-                await fetchSuggestions(user.uid);
             }
         } catch (error) {
             console.error("Error loading user data:", error);
         }
-    }, [fetchSuggestions]);
+    }, []);
 
     useEffect(() => {
         const unsub = onAuthStateChanged(auth, async (user) => {

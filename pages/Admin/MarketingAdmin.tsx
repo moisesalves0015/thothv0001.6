@@ -24,6 +24,9 @@ import {
   Monitor,
   Smartphone,
   Sliders,
+  AlertTriangle,
+  Layers,
+  Clock,
 } from 'lucide-react';
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
@@ -41,6 +44,7 @@ import { toast } from 'sonner';
 import { db, storage } from '../../firebase';
 import { useAuth } from '../../contexts/AuthContext';
 import { AdminService } from '../../modules/admin/admin.service';
+import { invalidateActiveAdCampaignsCache } from '../../modules/admin/ad-campaigns.cache';
 import { downloadCsv } from '../../modules/admin/admin.utils';
 import {
   AdCampaign,
@@ -48,17 +52,23 @@ import {
   AdFormat,
   AdObjective,
   AdStatus,
+  AdSurfaceId,
   DeviceAdStyle,
   AD_PLACEMENTS_CONFIG,
   AD_FORMATS_CONFIG,
+  AD_SURFACES,
   calculateCtr,
   computeMarketingSummary,
+  getCampaignQualityWarnings,
   getDefaultFormatForPlacement,
   resolveAdFormat,
+  resolvePlacementFromSurface,
+  resolveSurfaceFromPlacement,
   validateCampaignPayload,
 } from '../../modules/admin/marketing.utils';
 import FeedNativeAdCard from '../../components/shared/FeedNativeAdCard';
 import BoxOverlayAd from '../../components/shared/BoxOverlayAd';
+import ThothModalShell from '../../components/shared/ThothModalShell';
 
 const PLACEMENT_META = AD_PLACEMENTS_CONFIG;
 
@@ -95,6 +105,10 @@ interface CampaignFormState {
   destinationUrl: string;
   imageUrl: string;
   imageOnly: boolean;
+  showHeadline: boolean;
+  showDescription: boolean;
+  showImage: boolean;
+  showCta: boolean;
   fullBleed: boolean;
   borderRadius: 'none' | 'md' | 'xl';
   marginY: 'none' | 'sm' | 'md';
@@ -131,6 +145,10 @@ const EMPTY_FORM: CampaignFormState = {
   destinationUrl: '',
   imageUrl: '',
   imageOnly: false,
+  showHeadline: true,
+  showDescription: true,
+  showImage: true,
+  showCta: true,
   fullBleed: false,
   borderRadius: 'xl',
   marginY: 'none',
@@ -182,11 +200,40 @@ const MarketingAdmin: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<CampaignFormState>(EMPTY_FORM);
+  const [initialFormSnapshot, setInitialFormSnapshot] = useState<string>('');
   const [modalTab, setModalTab] = useState<'campaign' | 'creative' | 'style' | 'audience'>('campaign');
   const [styleDevice, setStyleDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [previewDevice, setPreviewDevice] = useState<'mobile' | 'tablet' | 'desktop'>('desktop');
   const [uploadingImage, setUploadingImage] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const isModalDirty = useMemo(
+    () => isModalOpen && initialFormSnapshot !== '' && JSON.stringify(form) !== initialFormSnapshot,
+    [isModalOpen, form, initialFormSnapshot]
+  );
+
+  const currentSurfaceInfo = useMemo(
+    () => resolveSurfaceFromPlacement(form.placement),
+    [form.placement]
+  );
+
+  const qualityWarnings = useMemo(
+    () =>
+      getCampaignQualityWarnings({
+        headline: form.headline,
+        description: form.description,
+        imageUrl: form.imageUrl,
+        videoUrl: form.videoUrl,
+        ctaLabel: form.ctaLabel,
+        destinationUrl: form.destinationUrl,
+        showHeadline: form.showHeadline,
+        showDescription: form.showDescription,
+        showImage: form.showImage,
+        showCta: form.showCta,
+        imageOnly: form.desktopStyle.imageOnly,
+      }),
+    [form]
+  );
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -247,13 +294,14 @@ const MarketingAdmin: React.FC = () => {
   const openCreateModal = () => {
     setEditingId(null);
     setForm(EMPTY_FORM);
+    setInitialFormSnapshot(JSON.stringify(EMPTY_FORM));
     setModalTab('campaign');
     setIsModalOpen(true);
   };
 
   const openEditModal = (c: AdCampaign) => {
     setEditingId(c.id);
-    setForm({
+    const loadedForm: CampaignFormState = {
       name: c.name || '',
       advertiser: c.advertiser || '',
       badgeText: c.badgeText || 'Patrocinado',
@@ -263,6 +311,10 @@ const MarketingAdmin: React.FC = () => {
       destinationUrl: c.destinationUrl || '',
       imageUrl: c.imageUrl || '',
       imageOnly: Boolean(c.imageOnly),
+      showHeadline: c.showHeadline !== false,
+      showDescription: c.showDescription !== false,
+      showImage: c.showImage !== false,
+      showCta: c.showCta !== false,
       fullBleed: Boolean(c.fullBleed),
       borderRadius: c.borderRadius || 'xl',
       marginY: c.marginY || 'none',
@@ -299,13 +351,19 @@ const MarketingAdmin: React.FC = () => {
       endDate: c.schedule?.endAt ? new Date(c.schedule.endAt).toISOString().slice(0, 10) : '',
       totalBRL: c.budget?.totalBRL || 0,
       maxImpressions: c.budget?.maxImpressions ? String(c.budget.maxImpressions) : '',
-    });
+    };
+    setForm(loadedForm);
+    setInitialFormSnapshot(JSON.stringify(loadedForm));
     setModalTab('campaign');
     setIsModalOpen(true);
   };
 
-  const handleSaveCampaign = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveCampaign = async (
+    e?: React.FormEvent,
+    statusOverride?: AdStatus
+  ) => {
+    if (e) e.preventDefault();
+    const effectiveStatus = statusOverride || form.status;
     const startAt = form.startDate ? new Date(`${form.startDate}T00:00:00`).getTime() : null;
     const endAt = form.endDate ? new Date(`${form.endDate}T23:59:59`).getTime() : null;
     const resolvedFormat = AD_PLACEMENTS_CONFIG[form.placement]?.allowedFormats.includes(form.format)
@@ -316,10 +374,15 @@ const MarketingAdmin: React.FC = () => {
       name: form.name,
       headline: form.headline,
       description: form.description,
-      destinationUrl: form.destinationUrl || '/home',
+      destinationUrl: form.destinationUrl,
       ctaLabel: form.ctaLabel,
       placement: form.placement,
       format: resolvedFormat,
+      status: effectiveStatus,
+      showHeadline: form.showHeadline,
+      showDescription: form.showDescription,
+      showImage: form.showImage,
+      showCta: form.showCta,
       imageUrl: form.imageUrl,
       videoUrl: form.videoUrl,
       startAt,
@@ -340,10 +403,14 @@ const MarketingAdmin: React.FC = () => {
         badgeText: form.badgeText.trim() || 'Patrocinado',
         headline: form.headline.trim(),
         description: form.description.trim(),
-        ctaLabel: form.ctaLabel.trim() || 'Acessar',
-        destinationUrl: form.destinationUrl.trim() || '/home',
+        ctaLabel: form.ctaLabel.trim() || 'Saiba mais',
+        destinationUrl: form.destinationUrl.trim(),
         imageUrl: form.imageUrl.trim() || '',
         imageOnly: Boolean(form.desktopStyle.imageOnly),
+        showHeadline: Boolean(form.showHeadline),
+        showDescription: Boolean(form.showDescription),
+        showImage: Boolean(form.showImage),
+        showCta: Boolean(form.showCta),
         fullBleed: Boolean(form.desktopStyle.fullBleed),
         borderRadius: form.desktopStyle.borderRadius || 'xl',
         marginY: form.desktopStyle.marginY || 'none',
@@ -357,7 +424,7 @@ const MarketingAdmin: React.FC = () => {
         accentColor: form.accentColor || '#006c55',
         placement: form.placement,
         format: resolvedFormat,
-        status: form.status,
+        status: effectiveStatus,
         priority: Math.min(10, Math.max(1, Number(form.priority) || 5)),
         displayOrder: Math.max(1, Number(form.displayOrder) || 1),
         targeting: {
@@ -390,11 +457,15 @@ const MarketingAdmin: React.FC = () => {
           action: 'UPDATE_AD_CAMPAIGN',
           targetCollection: 'adCampaigns',
           targetId: editingId,
-          summary: `Campanha "${payload.name}" atualizada (${payload.placement})`,
+          summary: `Campanha "${payload.name}" atualizada (${payload.placement} · ${effectiveStatus})`,
           adminUid: user?.uid,
           adminEmail: user?.email || undefined,
         });
-        toast.success('Campanha atualizada com sucesso!');
+        toast.success(
+          effectiveStatus === 'draft'
+            ? 'Rascunho atualizado com sucesso!'
+            : 'Campanha atualizada com sucesso!'
+        );
       } else {
         const ref = await addDoc(collection(db, 'adCampaigns'), {
           ...payload,
@@ -407,13 +478,18 @@ const MarketingAdmin: React.FC = () => {
           action: 'CREATE_AD_CAMPAIGN',
           targetCollection: 'adCampaigns',
           targetId: ref.id,
-          summary: `Campanha "${payload.name}" criada (${payload.placement})`,
+          summary: `Campanha "${payload.name}" criada (${payload.placement} · ${effectiveStatus})`,
           adminUid: user?.uid,
           adminEmail: user?.email || undefined,
         });
-        toast.success('Campanha publicada no gerenciador de anúncios!');
+        toast.success(
+          effectiveStatus === 'draft'
+            ? 'Campanha salva como rascunho!'
+            : 'Campanha publicada no gerenciador de anúncios!'
+        );
       }
 
+      invalidateActiveAdCampaignsCache();
       setIsModalOpen(false);
     } catch (error) {
       console.error('Erro ao salvar campanha:', error);
@@ -438,6 +514,7 @@ const MarketingAdmin: React.FC = () => {
         adminUid: user?.uid,
         adminEmail: user?.email || undefined,
       });
+      invalidateActiveAdCampaignsCache();
       toast.success(nextStatus === 'active' ? 'Campanha ativada!' : 'Campanha pausada.');
     } catch {
       toast.error('Não foi possível alterar o status da campanha.');
@@ -474,6 +551,7 @@ const MarketingAdmin: React.FC = () => {
         adminUid: user?.uid,
         adminEmail: user?.email || undefined,
       });
+      invalidateActiveAdCampaignsCache();
       toast.success('Campanha removida.');
     } catch {
       toast.error('Erro ao excluir campanha.');
@@ -785,268 +863,421 @@ const MarketingAdmin: React.FC = () => {
         </div>
       )}
 
-      {/* Meta Ads Studio Modal (Create / Edit + Live Banner Preview) */}
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-[130] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
-          onClick={() => setIsModalOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-4xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl overflow-hidden my-auto"
-          >
-            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#006c55] dark:text-emerald-400">
-                  Thoth Ads Studio
+      {/* Thoth Ads Studio Modal (Casca Unificada + Prévia ao Vivo) */}
+      <ThothModalShell
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title={editingId ? 'Editar Campanha & Banner' : 'Criar Nova Campanha & Banner'}
+        subtitle="Configure onde o anúncio aparece, o modo de apresentação, elementos visíveis e estilo por dispositivo."
+        icon={<Megaphone size={18} />}
+        headerBadge={
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#006c55]/10 text-[#006c55] dark:text-emerald-400">
+            Ads Studio
+          </span>
+        }
+        isDirty={isModalDirty}
+        maxWidthClass="max-w-5xl"
+        zIndexClass="z-[130]"
+        activeTab={modalTab}
+        onTabChange={(id) => setModalTab(id as any)}
+        tabs={[
+          { id: 'campaign', label: '1. Campanha & Local', shortLabel: 'Local', icon: <MapPin size={13} /> },
+          {
+            id: 'creative',
+            label: '2. Criativo & Mídia',
+            shortLabel: 'Criativo',
+            icon: <ImageIcon size={13} />,
+            hasWarning: qualityWarnings.length > 0,
+          },
+          { id: 'style', label: '3. Estilo (PC / Celular)', shortLabel: 'Estilo', icon: <Sliders size={13} /> },
+          { id: 'audience', label: '4. Público & Agenda', shortLabel: 'Agenda', icon: <Target size={13} /> },
+        ]}
+        footer={
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              {qualityWarnings.length > 0 ? (
+                <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300 font-medium">
+                  <AlertTriangle size={13} className="shrink-0" />
+                  {qualityWarnings[0]}
                 </span>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  {editingId ? 'Editar Campanha & Banner' : 'Criar Nova Campanha & Banner'}
-                </h3>
-              </div>
+              ) : (
+                <span>
+                  Local: <strong className="text-slate-700 dark:text-slate-200">{PLACEMENT_META[form.placement]?.short}</strong>
+                  {' · '}
+                  {currentSurfaceInfo.isOverlay ? 'Apresentação em Overlay' : 'Apresentação Padrão'}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500"
+                className="h-9 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
-                <X size={16} />
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => handleSaveCampaign(undefined, 'draft')}
+                className="h-9 px-3.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 transition-colors disabled:opacity-50"
+              >
+                Salvar Rascunho
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() =>
+                  handleSaveCampaign(
+                    undefined,
+                    form.status === 'draft' ? 'active' : form.status
+                  )
+                }
+                className="h-9 px-4 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors disabled:opacity-50"
+              >
+                {saving && <Loader2 size={13} className="animate-spin" />}
+                <span>
+                  {editingId
+                    ? 'Salvar Alterações'
+                    : form.status === 'scheduled'
+                    ? 'Agendar Campanha'
+                    : 'Publicar Campanha'}
+                </span>
               </button>
             </div>
+          </div>
+        }
+      >
+        <form
+          onSubmit={(e) => handleSaveCampaign(e)}
+          className="grid grid-cols-1 lg:grid-cols-12"
+        >
+          {/* Left: Configuration Form (7 cols) */}
+          <div className="lg:col-span-7 p-4 sm:p-5 space-y-4 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800">
+            {/* ABA 1: CAMPANHA & LOCAL */}
+            {modalTab === 'campaign' && (() => {
+              const surfDef = AD_SURFACES[currentSurfaceInfo.surfaceId];
+              const canStandard = Boolean(surfDef?.standardPlacement);
+              const canOverlay = Boolean(surfDef?.overlayPlacement);
 
-            <div className="px-5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto no-scrollbar bg-slate-50/70 dark:bg-slate-950/40">
-              {(
-                [
-                  { id: 'campaign', label: '1. Campanha & Local', icon: MapPin },
-                  { id: 'creative', label: '2. Criativo & Mídia', icon: ImageIcon },
-                  { id: 'style', label: '3. Estilo (PC / Celular)', icon: Sliders },
-                  { id: 'audience', label: '4. Público & Agenda', icon: Target },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setModalTab(t.id)}
-                  className={`h-8 px-3 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
-                    modalTab === t.id
-                      ? 'bg-[#006c55] text-white shadow-sm'
-                      : 'bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  <t.icon size={12} />
-                  <span>{t.label}</span>
-                </button>
-              ))}
-            </div>
+              const applySurfaceSelection = (nextSurfaceId: AdSurfaceId, nextIsOverlay: boolean) => {
+                const nextPlacement = resolvePlacementFromSurface(nextSurfaceId, nextIsOverlay);
+                const allowed = AD_PLACEMENTS_CONFIG[nextPlacement].allowedFormats;
+                const nextFormat = allowed.includes(form.format)
+                  ? form.format
+                  : getDefaultFormatForPlacement(nextPlacement);
+                setForm((prev) => ({
+                  ...prev,
+                  placement: nextPlacement,
+                  format: nextFormat,
+                }));
+              };
 
-            <form onSubmit={handleSaveCampaign} className="grid grid-cols-1 lg:grid-cols-12 max-h-[75vh] overflow-y-auto">
-              {/* Left: Configuration Form (7 cols) */}
-              <div className="lg:col-span-7 p-5 space-y-4 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800">
-                {/* ABA 1: CAMPANHA & LOCAL */}
-                {modalTab === 'campaign' && (
+              return (
                 <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                      Nome interno da campanha *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={form.name}
-                      onChange={(e) => setForm({ ...form, name: e.target.value })}
-                      placeholder="Ex: Campanha Volta às Aulas 2026"
-                      className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                      Anunciante / Marca
-                    </label>
-                    <input
-                      type="text"
-                      value={form.advertiser}
-                      onChange={(e) => setForm({ ...form, advertiser: e.target.value })}
-                      placeholder="Ex: Livraria Campus"
-                      className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div>
-                    <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                      Posicionamento (Placement)
-                    </label>
-                    <select
-                      value={form.placement}
-                      onChange={(e) => {
-                        const nextPlacement = e.target.value as AdPlacement;
-                        const allowed = AD_PLACEMENTS_CONFIG[nextPlacement].allowedFormats;
-                        const nextFormat = allowed.includes(form.format)
-                          ? form.format
-                          : getDefaultFormatForPlacement(nextPlacement);
-                        setForm({ ...form, placement: nextPlacement, format: nextFormat });
-                      }}
-                      className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                    >
-                      {Object.entries(PLACEMENT_META).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                      Formato Compatível
-                    </label>
-                    <select
-                      value={form.format}
-                      onChange={(e) => setForm({ ...form, format: e.target.value as AdFormat })}
-                      className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                    >
-                      {(AD_PLACEMENTS_CONFIG[form.placement]?.allowedFormats || []).map((fmtId) => (
-                        <option key={fmtId} value={fmtId}>
-                          {AD_FORMATS_CONFIG[fmtId].label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                      Status
-                    </label>
-                    <select
-                      value={form.status}
-                      onChange={(e) => setForm({ ...form, status: e.target.value as AdStatus })}
-                      className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                    >
-                      {Object.entries(STATUS_META).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                      Prioridade (1-10)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={10}
-                      value={form.priority}
-                      onChange={(e) => setForm({ ...form, priority: Number(e.target.value) })}
-                      className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
-                    />
-                  </div>
-                </div>
-
-                {/* Descrição exata de onde o anúncio será exibido no front-end */}
-                <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 text-[11px] text-emerald-900 dark:text-emerald-200">
-                  <MapPin size={13} className="shrink-0 mt-0.5 text-[#006c55] dark:text-emerald-400" />
-                  <div>
-                    <strong>Local exato no app:</strong>{' '}
-                    {AD_PLACEMENTS_CONFIG[form.placement]?.description}
-                  </div>
-                </div>
-
-                {AD_FORMATS_CONFIG[form.format]?.supportsVideo && (
-                  <div>
-                    <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                      URL do Vídeo MP4/WebM (opcional — inicia sem áudio e pausa fora da tela)
-                    </label>
-                    <input
-                      type="url"
-                      value={form.videoUrl}
-                      onChange={(e) => setForm({ ...form, videoUrl: e.target.value })}
-                      placeholder="https://.../criativo.mp4"
-                      className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
-                    />
-                  </div>
-                )}
-
-                </div>
-                )}
-
-                {/* ABA 2: CRIATIVO & MÍDIA */}
-                {modalTab === 'creative' && (
-                <div className="space-y-3">
-                  <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400 flex items-center gap-1.5">
-                    <ImageIcon size={12} /> Criativo &amp; Mídia do Anúncio
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="sm:col-span-2">
-                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                        Título principal (Headline) *
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        Nome interno da campanha <span className="text-rose-500">*</span>
                       </label>
                       <input
                         type="text"
                         required
-                        value={form.headline}
-                        onChange={(e) => setForm({ ...form, headline: e.target.value })}
-                        placeholder="Ex: 20% OFF na encadernação do seu TCC"
-                        className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                        value={form.name}
+                        onChange={(e) => setForm({ ...form, name: e.target.value })}
+                        placeholder="Ex: Campanha Volta às Aulas 2026"
+                        className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:border-[#006c55] outline-none"
                       />
                     </div>
                     <div>
-                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                        Selo / Badge
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        Anunciante / Marca <span className="text-[10px] font-normal text-slate-400">(opcional)</span>
                       </label>
                       <input
                         type="text"
-                        value={form.badgeText}
-                        onChange={(e) => setForm({ ...form, badgeText: e.target.value })}
-                        placeholder="Patrocinado"
-                        className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                        value={form.advertiser}
+                        onChange={(e) => setForm({ ...form, advertiser: e.target.value })}
+                        placeholder="Ex: Livraria Campus"
+                        className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:border-[#006c55] outline-none"
                       />
                     </div>
                   </div>
 
+                  {/* Separação explícita: ONDE aparece (Área) vs COMO aparece (Padrão vs Overlay) */}
+                  <div className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-950/70 border border-slate-200/90 dark:border-slate-800 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                          1. Onde aparece (Área / Superfície)
+                        </label>
+                        <select
+                          value={currentSurfaceInfo.surfaceId}
+                          onChange={(e) => {
+                            const nextSurf = e.target.value as AdSurfaceId;
+                            applySurfaceSelection(nextSurf, currentSurfaceInfo.isOverlay);
+                          }}
+                          className="w-full h-9 px-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100"
+                        >
+                          {(['Home', 'Páginas', 'Global'] as const).map((group) => (
+                            <optgroup key={group} label={group}>
+                              {Object.values(AD_SURFACES)
+                                .filter((s) => s.group === group)
+                                .map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {s.label}
+                                  </option>
+                                ))}
+                            </optgroup>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                          2. Como é apresentado
+                        </label>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            disabled={!canStandard}
+                            onClick={() => applySurfaceSelection(currentSurfaceInfo.surfaceId, false)}
+                            className={`h-9 px-2.5 rounded-xl text-[11px] font-semibold border transition-all flex items-center justify-center gap-1 ${
+                              !currentSurfaceInfo.isOverlay && canStandard
+                                ? 'bg-[#006c55] text-white border-[#006c55] shadow-sm'
+                                : canStandard
+                                ? 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#006c55]/50'
+                                : 'bg-slate-100 dark:bg-slate-900/40 text-slate-400 border-slate-200/60 dark:border-slate-800 cursor-not-allowed'
+                            }`}
+                          >
+                            <Layers size={12} />
+                            Padrão
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canOverlay}
+                            onClick={() => applySurfaceSelection(currentSurfaceInfo.surfaceId, true)}
+                            className={`h-9 px-2.5 rounded-xl text-[11px] font-semibold border transition-all flex items-center justify-center gap-1 ${
+                              currentSurfaceInfo.isOverlay && canOverlay
+                                ? 'bg-[#006c55] text-white border-[#006c55] shadow-sm'
+                                : canOverlay
+                                ? 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#006c55]/50'
+                                : 'bg-slate-100 dark:bg-slate-900/40 text-slate-400 border-slate-200/60 dark:border-slate-800 cursor-not-allowed'
+                            }`}
+                          >
+                            <Clock size={12} />
+                            Overlay
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 text-[11px] text-emerald-900 dark:text-emerald-200">
+                      <MapPin size={13} className="shrink-0 mt-0.5 text-[#006c55] dark:text-emerald-400" />
+                      <div>
+                        <strong>Local exato no app:</strong>{' '}
+                        {AD_PLACEMENTS_CONFIG[form.placement]?.description}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        Formato Compatível
+                      </label>
+                      <select
+                        value={form.format}
+                        onChange={(e) => setForm({ ...form, format: e.target.value as AdFormat })}
+                        className="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        {(AD_PLACEMENTS_CONFIG[form.placement]?.allowedFormats || []).map((fmtId) => (
+                          <option key={fmtId} value={fmtId}>
+                            {AD_FORMATS_CONFIG[fmtId].label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        Status
+                      </label>
+                      <select
+                        value={form.status}
+                        onChange={(e) => setForm({ ...form, status: e.target.value as AdStatus })}
+                        className="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        {Object.entries(STATUS_META).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        Prioridade (1-10)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={form.priority}
+                        onChange={(e) => setForm({ ...form, priority: Number(e.target.value) })}
+                        className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+
+                  {AD_FORMATS_CONFIG[form.format]?.supportsVideo && (
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        URL do Vídeo MP4/WebM (opcional — inicia sem áudio e pausa fora da tela)
+                      </label>
+                      <input
+                        type="url"
+                        value={form.videoUrl}
+                        onChange={(e) => setForm({ ...form, videoUrl: e.target.value })}
+                        placeholder="https://.../criativo.mp4"
+                        className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* ABA 2: CRIATIVO & MÍDIA (todos os elementos opcionais e alternáveis sem apagar dados) */}
+            {modalTab === 'creative' && (
+              <div className="space-y-4">
+                <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/90 dark:border-slate-800 space-y-2">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 block">
+                    Elementos visíveis no anúncio (desative sem apagar o texto)
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        { key: 'showImage', label: 'Imagem' },
+                        { key: 'showHeadline', label: 'Título' },
+                        { key: 'showDescription', label: 'Descrição' },
+                        { key: 'showCta', label: 'Botão CTA' },
+                        { key: 'showBadge', label: 'Selo' },
+                      ] as const
+                    ).map((item) => {
+                      const active = form[item.key];
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => setForm((prev) => ({ ...prev, [item.key]: !prev[item.key] }))}
+                          aria-pressed={active}
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all ${
+                            active
+                              ? 'bg-[#006c55]/10 text-[#006c55] dark:text-emerald-300 border-[#006c55]/40'
+                              : 'bg-white dark:bg-slate-900 text-slate-400 border-slate-200 dark:border-slate-800 line-through'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {form.showHeadline && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        Título principal (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={form.headline}
+                        onChange={(e) => setForm({ ...form, headline: e.target.value })}
+                        placeholder="Ex: 20% OFF na encadernação do seu TCC"
+                        className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    {form.showBadge && (
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                          Texto do Selo
+                        </label>
+                        <input
+                          type="text"
+                          value={form.badgeText}
+                          onChange={(e) => setForm({ ...form, badgeText: e.target.value })}
+                          placeholder="Patrocinado"
+                          className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {!form.showHeadline && form.showBadge && (
                   <div>
-                    <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                      Descrição curta
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                      Texto do Selo
+                    </label>
+                    <input
+                      type="text"
+                      value={form.badgeText}
+                      onChange={(e) => setForm({ ...form, badgeText: e.target.value })}
+                      placeholder="Patrocinado"
+                      className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                )}
+
+                {form.showDescription && (
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                      Descrição curta (opcional)
                     </label>
                     <textarea
                       rows={2}
                       value={form.description}
                       onChange={(e) => setForm({ ...form, description: e.target.value })}
                       placeholder="Texto objetivo destacando o benefício para o estudante..."
-                      className="w-full p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                      className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
+                )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {form.showCta && (
                     <div>
-                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                        Botão CTA
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        Botão CTA (opcional)
                       </label>
                       <input
                         type="text"
                         value={form.ctaLabel}
                         onChange={(e) => setForm({ ...form, ctaLabel: e.target.value })}
-                        className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                        placeholder="Saiba mais"
+                        className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
                       />
                     </div>
-                    <div className="sm:col-span-2">
-                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                        Link de destino (URL externa ou rota /...)
-                      </label>
-                      <input
-                        type="text"
-                        value={form.destinationUrl}
-                        onChange={(e) => setForm({ ...form, destinationUrl: e.target.value })}
-                        placeholder="https://... ou /eventos"
-                        className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
-                      />
-                    </div>
+                  )}
+                  <div className={form.showCta ? 'sm:col-span-2' : 'sm:col-span-3'}>
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                      Link de destino (URL externa ou rota /..., opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={form.destinationUrl}
+                      onChange={(e) => setForm({ ...form, destinationUrl: e.target.value })}
+                      placeholder="https://... ou /eventos"
+                      className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                    />
                   </div>
+                </div>
 
+                {form.showImage && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="sm:col-span-2 space-y-1.5">
-                      <label className="text-[10.5px] font-semibold text-slate-500 block">
-                        Imagem / Banner (Upload do dispositivo ou URL)
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block">
+                        Imagem / Banner (Upload do dispositivo ou URL, opcional)
                       </label>
                       <div className="flex items-center gap-2">
                         <input
@@ -1054,9 +1285,9 @@ const MarketingAdmin: React.FC = () => {
                           value={form.imageUrl}
                           onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
                           placeholder="https://... ou envie do seu dispositivo"
-                          className="flex-1 h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                          className="flex-1 h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
                         />
-                        <label className="h-9 px-3 rounded-lg bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors">
+                        <label className="h-9 px-3 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors">
                           {uploadingImage ? (
                             <Loader2 size={13} className="animate-spin" />
                           ) : (
@@ -1072,127 +1303,18 @@ const MarketingAdmin: React.FC = () => {
                           />
                         </label>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5">
-                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={form.imageOnly}
-                            onChange={(e) => setForm({ ...form, imageOnly: e.target.checked })}
-                            className="rounded accent-[#006c55]"
-                          />
-                          Só imagem (sem card de texto)
-                        </label>
-                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={form.fullBleed}
-                            onChange={(e) =>
-                              setForm({
-                                ...form,
-                                fullBleed: e.target.checked,
-                                imageOnly: e.target.checked ? true : form.imageOnly,
-                              })
-                            }
-                            className="rounded accent-[#006c55]"
-                          />
-                          De canto a canto (sem bordas laterais)
-                        </label>
-                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={form.dismissible}
-                            onChange={(e) => setForm({ ...form, dismissible: e.target.checked })}
-                            className="rounded accent-[#006c55]"
-                          />
-                          Permitir cliente fechar (X)
-                        </label>
-                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={form.showBadge}
-                            onChange={(e) => setForm({ ...form, showBadge: e.target.checked })}
-                            className="rounded accent-[#006c55]"
-                          />
-                          Mostrar selo "Patrocinado"
-                        </label>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1.5">
-                        <div>
-                          <span className="text-[10px] font-semibold text-slate-500 block mb-0.5">Altura:</span>
-                          <select
-                            value={form.imageHeight}
-                            onChange={(e) =>
-                              setForm({ ...form, imageHeight: e.target.value as any })
-                            }
-                            className="w-full h-7 px-2 rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
-                          >
-                            <option value="compact">Compacta</option>
-                            <option value="medium">Média</option>
-                            <option value="tall">Alta</option>
-                            <option value="auto">Original</option>
-                          </select>
-                        </div>
-                        <div>
-                          <span className="text-[10px] font-semibold text-slate-500 block mb-0.5">Bordas:</span>
-                          <select
-                            value={form.borderRadius}
-                            onChange={(e) =>
-                              setForm({ ...form, borderRadius: e.target.value as any })
-                            }
-                            className="w-full h-7 px-2 rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
-                          >
-                            <option value="none">Retas (0px)</option>
-                            <option value="md">Suaves (12px)</option>
-                            <option value="xl">Arredondadas</option>
-                          </select>
-                        </div>
-                        <div>
-                          <span className="text-[10px] font-semibold text-slate-500 block mb-0.5">Margem Vert.:</span>
-                          <select
-                            value={form.marginY}
-                            onChange={(e) =>
-                              setForm({ ...form, marginY: e.target.value as any })
-                            }
-                            className="w-full h-7 px-2 rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
-                          >
-                            <option value="none">Sem margem</option>
-                            <option value="sm">Pequena</option>
-                            <option value="md">Média</option>
-                          </select>
-                        </div>
-                        <div>
-                          <span className="text-[10px] font-semibold text-slate-500 block mb-0.5">
-                            {form.format === 'box_takeover' ? 'Contagem (s):' : 'Ordem:'}
-                          </span>
-                          {form.format === 'box_takeover' ? (
-                            <input
-                              type="number"
-                              min={1}
-                              max={30}
-                              value={form.countdownSeconds}
-                              onChange={(e) =>
-                                setForm({ ...form, countdownSeconds: Number(e.target.value) })
-                              }
-                              className="w-full h-7 px-2 rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
-                            />
-                          ) : (
-                            <input
-                              type="number"
-                              min={1}
-                              max={999}
-                              value={form.displayOrder}
-                              onChange={(e) =>
-                                setForm({ ...form, displayOrder: Number(e.target.value) })
-                              }
-                              className="w-full h-7 px-2 rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
-                            />
-                          )}
-                        </div>
-                      </div>
+                      {form.imageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setForm({ ...form, imageUrl: '' })}
+                          className="text-[10.5px] font-semibold text-rose-600 hover:underline"
+                        >
+                          Remover imagem atual
+                        </button>
+                      )}
                     </div>
                     <div>
-                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
                         Cor de Destaque
                       </label>
                       <div className="flex items-center gap-2">
@@ -1200,217 +1322,252 @@ const MarketingAdmin: React.FC = () => {
                           type="color"
                           value={form.accentColor}
                           onChange={(e) => setForm({ ...form, accentColor: e.target.value })}
-                          className="h-9 w-10 rounded-lg border border-slate-200 dark:border-slate-800 cursor-pointer"
+                          className="h-9 w-10 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer"
                         />
                         <input
                           type="text"
                           value={form.accentColor}
                           onChange={(e) => setForm({ ...form, accentColor: e.target.value })}
-                          className="flex-1 h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-900 dark:text-white"
+                          className="flex-1 h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-900 dark:text-white"
                         />
                       </div>
                     </div>
                   </div>
-                </div>
                 )}
 
-                {/* ABA 3: ESTILO INDEPENDENTE PARA PC E CELULAR */}
-                {modalTab === 'style' && (() => {
-                  const key = styleDevice === 'mobile' ? 'mobileStyle' : 'desktopStyle';
-                  const cur = form[key];
-                  const updateDeviceStyle = (patch: Partial<Required<DeviceAdStyle>>) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      [key]: { ...prev[key], ...patch },
-                      ...(styleDevice === 'desktop' ? patch : {}),
-                    }));
-
-                  return (
-                    <div className="space-y-4">
-                      {/* Seletor PC vs Celular (sincronizado com a Prévia ao Vivo) */}
-                      <div className="flex items-center justify-between gap-2 flex-wrap p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                        <div>
-                          <span className="text-xs font-bold text-slate-800 dark:text-white block">
-                            Personalização por Dispositivo
-                          </span>
-                          <span className="text-[10.5px] text-slate-500">
-                            Configure margens, largura máxima e bordas separadamente para PC e Celular
-                          </span>
-                        </div>
-                        <div className="inline-flex rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-0.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setStyleDevice('desktop');
-                              setPreviewDevice('desktop');
-                            }}
-                            className={`px-3 py-1.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                              styleDevice === 'desktop'
-                                ? 'bg-[#006c55] text-white'
-                                : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                            }`}
-                          >
-                            <Monitor size={12} /> PC (Desktop)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setStyleDevice('mobile');
-                              setPreviewDevice('mobile');
-                            }}
-                            className={`px-3 py-1.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                              styleDevice === 'mobile'
-                                ? 'bg-[#006c55] text-white'
-                                : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                            }`}
-                          >
-                            <Smartphone size={12} /> Celular (Mobile)
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Opções específicas do dispositivo selecionado */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={cur.imageOnly}
-                            onChange={(e) => updateDeviceStyle({ imageOnly: e.target.checked })}
-                            className="rounded accent-[#006c55]"
-                          />
-                          Só imagem (sem card de texto)
-                        </label>
-                        <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={cur.fullBleed}
-                            onChange={(e) => updateDeviceStyle({ fullBleed: e.target.checked })}
-                            className="rounded accent-[#006c55]"
-                          />
-                          Largura máxima (sem margens laterais)
-                        </label>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                          <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                            Bordas ({styleDevice === 'mobile' ? 'Celular' : 'PC'})
-                          </label>
-                          <select
-                            value={cur.borderRadius}
-                            onChange={(e) =>
-                              updateDeviceStyle({ borderRadius: e.target.value as any })
-                            }
-                            className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                          >
-                            <option value="none">Retas (sem arredondamento)</option>
-                            <option value="md">Suaves (12px)</option>
-                            <option value="xl">Arredondadas (20px)</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                            Margem Vertical ({styleDevice === 'mobile' ? 'Celular' : 'PC'})
-                          </label>
-                          <select
-                            value={cur.marginY}
-                            onChange={(e) => updateDeviceStyle({ marginY: e.target.value as any })}
-                            className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                          >
-                            <option value="none">Sem margem (0px)</option>
-                            <option value="sm">Pequena (8px)</option>
-                            <option value="md">Média (16px)</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                            Altura Imagem ({styleDevice === 'mobile' ? 'Celular' : 'PC'})
-                          </label>
-                          <select
-                            value={cur.imageHeight}
-                            onChange={(e) =>
-                              updateDeviceStyle({ imageHeight: e.target.value as any })
-                            }
-                            className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                          >
-                            <option value="compact">Compacta</option>
-                            <option value="medium">Média</option>
-                            <option value="tall">Alta</option>
-                            <option value="auto">Proporção original</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      {/* Comportamento geral do anúncio */}
-                      <div className="pt-3 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={form.dismissible}
-                            onChange={(e) => setForm({ ...form, dismissible: e.target.checked })}
-                            className="rounded accent-[#006c55]"
-                          />
-                          Permitir cliente fechar (X)
-                        </label>
-                        <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={form.showBadge}
-                            onChange={(e) => setForm({ ...form, showBadge: e.target.checked })}
-                            className="rounded accent-[#006c55]"
-                          />
-                          Mostrar selo "Patrocinado"
-                        </label>
-                        <div>
-                          <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                            {form.format === 'box_takeover'
-                              ? 'Contagem regressiva até liberar X (segundos)'
-                              : 'Ordem de exibição (menor primeiro)'}
-                          </label>
-                          {form.format === 'box_takeover' ? (
-                            <input
-                              type="number"
-                              min={1}
-                              max={30}
-                              value={form.countdownSeconds}
-                              onChange={(e) =>
-                                setForm({ ...form, countdownSeconds: Number(e.target.value) })
-                              }
-                              className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
-                            />
-                          ) : (
-                            <input
-                              type="number"
-                              min={1}
-                              max={999}
-                              value={form.displayOrder}
-                              onChange={(e) =>
-                                setForm({ ...form, displayOrder: Number(e.target.value) })
-                              }
-                              className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
-                            />
-                          )}
-                        </div>
-                      </div>
+                {!form.showImage && (
+                  <div className="max-w-xs">
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                      Cor de Destaque
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={form.accentColor}
+                        onChange={(e) => setForm({ ...form, accentColor: e.target.value })}
+                        className="h-9 w-10 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer"
+                      />
+                      <input
+                        type="text"
+                        value={form.accentColor}
+                        onChange={(e) => setForm({ ...form, accentColor: e.target.value })}
+                        className="flex-1 h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-900 dark:text-white"
+                      />
                     </div>
-                  );
-                })()}
+                  </div>
+                )}
 
-                {/* ABA 4: PÚBLICO & AGENDA */}
-                {modalTab === 'audience' && (
-                <div className="space-y-3">
-                  <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400 flex items-center gap-1.5">
-                    <Target size={12} /> Segmentação de Público &amp; Orçamento
-                  </span>
+                {qualityWarnings.length > 0 && (
+                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 space-y-1">
+                    <p className="text-[11px] font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                      <AlertTriangle size={13} /> Avisos de revisão (não bloqueiam salvamento)
+                    </p>
+                    <ul className="text-[11px] text-amber-700 dark:text-amber-200 list-disc pl-4 space-y-0.5">
+                      {qualityWarnings.map((w, i) => (
+                        <li key={i}>{w}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ABA 3: ESTILO INDEPENDENTE PARA PC E CELULAR */}
+            {modalTab === 'style' && (() => {
+              const key = styleDevice === 'mobile' ? 'mobileStyle' : 'desktopStyle';
+              const cur = form[key];
+              const updateDeviceStyle = (patch: Partial<Required<DeviceAdStyle>>) =>
+                setForm((prev) => ({
+                  ...prev,
+                  [key]: { ...prev[key], ...patch },
+                  ...(styleDevice === 'desktop' ? patch : {}),
+                }));
+
+              return (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 flex-wrap p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <div>
+                      <span className="text-xs font-bold text-slate-800 dark:text-white block">
+                        Personalização por Dispositivo
+                      </span>
+                      <span className="text-[10.5px] text-slate-500">
+                        Configure margens, largura máxima e bordas separadamente para PC e Celular
+                      </span>
+                    </div>
+                    <div className="inline-flex rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStyleDevice('desktop');
+                          setPreviewDevice('desktop');
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                          styleDevice === 'desktop'
+                            ? 'bg-[#006c55] text-white'
+                            : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <Monitor size={12} /> PC (Desktop)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStyleDevice('mobile');
+                          setPreviewDevice('mobile');
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                          styleDevice === 'mobile'
+                            ? 'bg-[#006c55] text-white'
+                            : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <Smartphone size={12} /> Celular (Mobile)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={cur.imageOnly}
+                        onChange={(e) => updateDeviceStyle({ imageOnly: e.target.checked })}
+                        className="rounded accent-[#006c55]"
+                      />
+                      Só imagem (sem card de texto)
+                    </label>
+                    <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={cur.fullBleed}
+                        onChange={(e) => updateDeviceStyle({ fullBleed: e.target.checked })}
+                        className="rounded accent-[#006c55]"
+                      />
+                      Largura máxima (sem margens laterais)
+                    </label>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
+                        Bordas ({styleDevice === 'mobile' ? 'Celular' : 'PC'})
+                      </label>
+                      <select
+                        value={cur.borderRadius}
+                        onChange={(e) =>
+                          updateDeviceStyle({ borderRadius: e.target.value as any })
+                        }
+                        className="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        <option value="none">Retas (sem arredondamento)</option>
+                        <option value="md">Suaves (12px)</option>
+                        <option value="xl">Arredondadas (20px)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
+                        Margem Vertical ({styleDevice === 'mobile' ? 'Celular' : 'PC'})
+                      </label>
+                      <select
+                        value={cur.marginY}
+                        onChange={(e) => updateDeviceStyle({ marginY: e.target.value as any })}
+                        className="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        <option value="none">Sem margem (0px)</option>
+                        <option value="sm">Pequena (8px)</option>
+                        <option value="md">Média (16px)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
+                        Altura Imagem ({styleDevice === 'mobile' ? 'Celular' : 'PC'})
+                      </label>
+                      <select
+                        value={cur.imageHeight}
+                        onChange={(e) =>
+                          updateDeviceStyle({ imageHeight: e.target.value as any })
+                        }
+                        className="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        <option value="compact">Compacta</option>
+                        <option value="medium">Média</option>
+                        <option value="tall">Alta</option>
+                        <option value="auto">Proporção original</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Comportamento na tela (separado do período de publicação) */}
+                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.dismissible}
+                        onChange={(e) => setForm({ ...form, dismissible: e.target.checked })}
+                        className="rounded accent-[#006c55]"
+                      />
+                      Permitir cliente fechar (X)
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.showBadge}
+                        onChange={(e) => setForm({ ...form, showBadge: e.target.checked })}
+                        className="rounded accent-[#006c55]"
+                      />
+                      Mostrar selo "Patrocinado"
+                    </label>
+                    <div>
+                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
+                        {currentSurfaceInfo.isOverlay
+                          ? 'Tempo de exposição na tela até liberar X (segundos)'
+                          : 'Ordem de exibição (menor aparece primeiro)'}
+                      </label>
+                      {currentSurfaceInfo.isOverlay ? (
+                        <input
+                          type="number"
+                          min={1}
+                          max={30}
+                          value={form.countdownSeconds}
+                          onChange={(e) =>
+                            setForm({ ...form, countdownSeconds: Number(e.target.value) })
+                          }
+                          className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
+                        />
+                      ) : (
+                        <input
+                          type="number"
+                          min={1}
+                          max={999}
+                          value={form.displayOrder}
+                          onChange={(e) =>
+                            setForm({ ...form, displayOrder: Number(e.target.value) })
+                          }
+                          className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white"
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* ABA 4: PÚBLICO & PERÍODO DE PUBLICAÇÃO */}
+            {modalTab === 'audience' && (
+              <div className="space-y-4">
+                <div className="space-y-3">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <Target size={12} /> Segmentação de Público
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
                         Público-alvo
                       </label>
                       <select
                         value={form.targetRole}
                         onChange={(e) => setForm({ ...form, targetRole: e.target.value as any })}
-                        className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                        className="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
                       >
                         <option value="all">Todos os usuários</option>
                         <option value="Estudante">Apenas Estudantes</option>
@@ -1418,7 +1575,7 @@ const MarketingAdmin: React.FC = () => {
                       </select>
                     </div>
                     <div>
-                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
                         Universidades (vírgula)
                       </label>
                       <input
@@ -1426,11 +1583,11 @@ const MarketingAdmin: React.FC = () => {
                         value={form.universitiesText}
                         onChange={(e) => setForm({ ...form, universitiesText: e.target.value })}
                         placeholder="Vazio = todas"
-                        className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                        className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
                       />
                     </div>
                     <div>
-                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
                         Cursos (vírgula)
                       </label>
                       <input
@@ -1438,36 +1595,44 @@ const MarketingAdmin: React.FC = () => {
                         value={form.coursesText}
                         onChange={(e) => setForm({ ...form, coursesText: e.target.value })}
                         placeholder="Vazio = todos"
-                        className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                        className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
                       />
                     </div>
                   </div>
+                </div>
 
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <Calendar size={12} /> Período de Publicação &amp; Limites
+                  </span>
+                  <p className="text-[11px] text-slate-500">
+                    Define entre quais datas a campanha pode ser entregue (diferente do tempo em segundos de exposição do Overlay).
+                  </p>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div>
-                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                        Início
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        Data de Início
                       </label>
                       <input
                         type="date"
                         value={form.startDate}
                         onChange={(e) => setForm({ ...form, startDate: e.target.value })}
-                        className="w-full h-9 px-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                        className="w-full h-9 px-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
                       />
                     </div>
                     <div>
-                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-                        Término
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        Data de Término
                       </label>
                       <input
                         type="date"
                         value={form.endDate}
                         onChange={(e) => setForm({ ...form, endDate: e.target.value })}
-                        className="w-full h-9 px-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                        className="w-full h-9 px-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
                       />
                     </div>
                     <div>
-                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
                         Orçamento (R$)
                       </label>
                       <input
@@ -1476,11 +1641,11 @@ const MarketingAdmin: React.FC = () => {
                         step="0.01"
                         value={form.totalBRL}
                         onChange={(e) => setForm({ ...form, totalBRL: Number(e.target.value) })}
-                        className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                        className="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
                       />
                     </div>
                     <div>
-                      <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
                         Teto Impressões
                       </label>
                       <input
@@ -1489,55 +1654,63 @@ const MarketingAdmin: React.FC = () => {
                         value={form.maxImpressions}
                         onChange={(e) => setForm({ ...form, maxImpressions: e.target.value })}
                         placeholder="Ilimitado"
-                        className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                        className="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
                       />
                     </div>
                   </div>
                 </div>
-                )}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Live Preview (5 cols) */}
+          <div className="lg:col-span-5 p-4 sm:p-5 bg-slate-50 dark:bg-slate-950 flex flex-col justify-between gap-4">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 flex items-center gap-1.5">
+                  <Eye size={12} className="text-[#006c55]" /> Prévia ao Vivo
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <div className="inline-flex rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-0.5">
+                    {(['mobile', 'tablet', 'desktop'] as const).map((dev) => (
+                      <button
+                        key={dev}
+                        type="button"
+                        onClick={() => setPreviewDevice(dev)}
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+                          previewDevice === dev
+                            ? 'bg-[#006c55] text-white'
+                            : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {dev === 'mobile' ? 'Celular' : dev === 'tablet' ? 'Tablet' : 'Desktop'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
-              {/* Right: Live Preview (5 cols) */}
-              <div className="lg:col-span-5 p-5 bg-slate-50 dark:bg-slate-950 flex flex-col justify-between gap-4">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 flex items-center gap-1.5">
-                      <Eye size={12} className="text-[#006c55]" /> Prévia ao Vivo
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <div className="inline-flex rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-0.5">
-                        {(['mobile', 'tablet', 'desktop'] as const).map((dev) => (
-                          <button
-                            key={dev}
-                            type="button"
-                            onClick={() => setPreviewDevice(dev)}
-                            className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
-                              previewDevice === dev
-                                ? 'bg-[#006c55] text-white'
-                                : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                            }`}
-                          >
-                            {dev === 'mobile' ? 'Celular' : dev === 'tablet' ? 'Tablet' : 'Desktop'}
-                          </button>
-                        ))}
-                      </div>
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
-                        {AD_FORMATS_CONFIG[form.format]?.label || PLACEMENT_META[form.placement].short}
-                      </span>
-                    </div>
-                  </div>
+              {/* Preview Container responsivo por dispositivo e formato */}
+              <div
+                className={`mx-auto transition-all duration-200 ${
+                  previewDevice === 'mobile'
+                    ? 'max-w-[300px]'
+                    : previewDevice === 'tablet'
+                    ? 'max-w-[420px]'
+                    : 'w-full'
+                }`}
+              >
+                {(() => {
+                  const devStyle = previewDevice === 'mobile' ? form.mobileStyle : form.desktopStyle;
+                  const radiusCls =
+                    devStyle.borderRadius === 'none'
+                      ? 'rounded-none'
+                      : devStyle.borderRadius === 'md'
+                      ? 'rounded-xl'
+                      : 'rounded-2xl';
 
-                  {/* Preview Container responsivo por dispositivo e formato */}
-                  <div
-                    className={`mx-auto transition-all duration-200 ${
-                      previewDevice === 'mobile'
-                        ? 'max-w-[300px]'
-                        : previewDevice === 'tablet'
-                        ? 'max-w-[420px]'
-                        : 'w-full'
-                    }`}
-                  >
-                    {form.format === 'box_takeover' || form.placement.startsWith('box_overlay_') ? (
+                  if (form.format === 'box_takeover' || form.placement.startsWith('box_overlay_')) {
+                    return (
                       <div className="relative h-64 w-full rounded-[22px] overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900">
                         <div className="p-4 opacity-35 text-xs text-slate-500">
                           Conteúdo interno da caixa ({PLACEMENT_META[form.placement].short}) coberto pelo anúncio...
@@ -1550,12 +1723,16 @@ const MarketingAdmin: React.FC = () => {
                             name: form.name || 'Prévia Overlay',
                             advertiser: form.advertiser || 'Thoth Parceiros',
                             badgeText: form.badgeText || 'Patrocinado',
-                            headline: form.headline || 'Anúncio sobreposto na caixa',
-                            description: form.description || 'Cobre a caixa com contagem regressiva até liberar o X.',
+                            headline: form.headline,
+                            description: form.description,
                             ctaLabel: form.ctaLabel || 'Saiba mais',
-                            destinationUrl: form.destinationUrl || '/home',
+                            destinationUrl: form.destinationUrl,
                             imageUrl: form.imageUrl || undefined,
-                            imageOnly: form.imageOnly,
+                            imageOnly: devStyle.imageOnly,
+                            showHeadline: form.showHeadline,
+                            showDescription: form.showDescription,
+                            showImage: form.showImage,
+                            showCta: form.showCta,
                             showBadge: form.showBadge,
                             countdownSeconds: form.countdownSeconds,
                             accentColor: form.accentColor || '#006c55',
@@ -1572,9 +1749,35 @@ const MarketingAdmin: React.FC = () => {
                           }}
                         />
                       </div>
-                    ) : form.format === 'native_feed' ||
+                    );
+                  }
+
+                  if (devStyle.imageOnly && form.showImage && form.imageUrl) {
+                    return (
+                      <div className={`relative overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm ${radiusCls}`}>
+                        <img
+                          src={form.imageUrl}
+                          alt={form.headline || form.name || 'Prévia'}
+                          className="w-full max-h-56 object-cover"
+                        />
+                        {form.showBadge && (
+                          <span
+                            className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white"
+                            style={{ backgroundColor: form.accentColor || '#006c55' }}
+                          >
+                            {form.badgeText || 'Patrocinado'}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (
+                    form.format === 'native_feed' ||
                     form.format === 'video_card' ||
-                    form.placement === 'feed_sponsored' ? (
+                    form.placement === 'feed_sponsored'
+                  ) {
+                    return (
                       <FeedNativeAdCard
                         previewMode
                         campaign={{
@@ -1582,14 +1785,13 @@ const MarketingAdmin: React.FC = () => {
                           name: form.name || 'Prévia',
                           advertiser: form.advertiser || 'Thoth Parceiros',
                           badgeText: form.badgeText || 'Patrocinado',
-                          headline: form.headline || 'Título do seu anúncio aparecerá aqui',
-                          description:
-                            form.description ||
-                            'Descrição curta do anúncio nativo integrado ao feed dos estudantes.',
-                          ctaLabel: form.ctaLabel || 'Saiba mais',
-                          destinationUrl: form.destinationUrl || '/home',
-                          imageUrl: form.imageUrl || undefined,
+                          headline: form.showHeadline ? form.headline : '',
+                          description: form.showDescription ? form.description : '',
+                          ctaLabel: form.showCta ? form.ctaLabel || 'Saiba mais' : '',
+                          destinationUrl: form.destinationUrl,
+                          imageUrl: form.showImage ? form.imageUrl || undefined : undefined,
                           videoUrl: form.videoUrl || undefined,
+                          showBadge: form.showBadge,
                           accentColor: form.accentColor || '#006c55',
                           placement: form.placement,
                           format: form.format,
@@ -1603,82 +1805,45 @@ const MarketingAdmin: React.FC = () => {
                           createdAt: Date.now(),
                         }}
                       />
-                    ) : form.format === 'sidebar_card' || form.placement === 'sidebar_card' ? (
-                      <div className="max-w-[250px] mx-auto rounded-2xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-                        {form.imageUrl && (
-                          <div className="h-28 w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
-                            <img src={form.imageUrl} alt="Preview" className="w-full h-full object-cover" />
-                          </div>
-                        )}
-                        <div className="p-3.5 space-y-2">
-                          <span
-                            className="inline-block px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white"
-                            style={{ backgroundColor: form.accentColor || '#006c55' }}
-                          >
-                            {form.badgeText || 'Patrocinado'}
-                          </span>
-                          <h4 className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
-                            {form.headline || 'Destaque lateral compacto'}
-                          </h4>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
-                            {form.description || 'Texto curto otimizado para coluna lateral.'}
-                          </p>
-                          <div
-                            className="w-full h-8 rounded-xl text-white text-[11px] font-semibold flex items-center justify-center gap-1.5"
-                            style={{ backgroundColor: form.accentColor || '#006c55' }}
-                          >
-                            {form.ctaLabel || 'Saiba mais'}
-                            <ExternalLink size={11} />
-                          </div>
+                    );
+                  }
+
+                  return (
+                    <div className={`${radiusCls} overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row items-stretch`}>
+                      {form.showImage && form.imageUrl && (
+                        <div className="sm:w-36 h-28 sm:h-auto shrink-0 overflow-hidden bg-slate-200 dark:bg-slate-800">
+                          <img src={form.imageUrl} alt="Preview" className="w-full h-full object-cover" />
                         </div>
-                      </div>
-                    ) : form.format === 'compact_banner' || form.placement === 'global_bar' ? (
-                      <div className="rounded-xl px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between gap-3">
-                        <div className="min-w-0 flex items-center gap-2">
-                          <span
-                            className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white shrink-0"
-                            style={{ backgroundColor: form.accentColor || '#006c55' }}
-                          >
-                            {form.badgeText || 'Aviso'}
-                          </span>
-                          <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                            {form.headline || 'Faixa compacta no topo da tela'}
-                          </span>
-                        </div>
-                        <span
-                          className="px-2.5 py-1 rounded-lg text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
-                          style={{ backgroundColor: form.accentColor || '#006c55' }}
-                        >
-                          {form.ctaLabel || 'Ver'}
-                          <ExternalLink size={10} />
-                        </span>
-                      </div>
-                    ) : (
-                      /* Hero / Service / Institutional / Event / Research Banner */
-                      <div className="rounded-2xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row items-stretch">
-                        {form.imageUrl && (
-                          <div className="sm:w-36 h-28 sm:h-auto shrink-0 overflow-hidden bg-slate-200 dark:bg-slate-800">
-                            <img src={form.imageUrl} alt="Preview" className="w-full h-full object-cover" />
-                          </div>
-                        )}
-                        <div className="flex-1 p-4 space-y-2">
+                      )}
+                      <div className="flex-1 p-4 space-y-2">
+                        {(form.showBadge || form.advertiser) && (
                           <div className="flex items-center justify-between gap-2">
-                            <span
-                              className="px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider text-white"
-                              style={{ backgroundColor: form.accentColor || '#006c55' }}
-                            >
-                              {form.badgeText || 'Patrocinado'}
-                            </span>
-                            <span className="text-[10.5px] font-medium text-slate-400 truncate">
-                              {form.advertiser || 'Anunciante'}
-                            </span>
+                            {form.showBadge && (
+                              <span
+                                className="px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider text-white"
+                                style={{ backgroundColor: form.accentColor || '#006c55' }}
+                              >
+                                {form.badgeText || 'Patrocinado'}
+                              </span>
+                            )}
+                            {form.advertiser && (
+                              <span className="text-[10.5px] font-medium text-slate-400 truncate">
+                                {form.advertiser}
+                              </span>
+                            )}
                           </div>
+                        )}
+                        {form.showHeadline && (
                           <h4 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
-                            {form.headline || 'Título do seu anúncio aparecerá aqui'}
+                            {form.headline || <span className="text-slate-400 italic">Sem título</span>}
                           </h4>
+                        )}
+                        {form.showDescription && form.description && (
                           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed line-clamp-2">
-                            {form.description || 'Descrição curta do banner ou oferta para os estudantes.'}
+                            {form.description}
                           </p>
+                        )}
+                        {form.showCta && (
                           <div className="pt-1">
                             <span
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-white text-xs font-semibold"
@@ -1688,49 +1853,39 @@ const MarketingAdmin: React.FC = () => {
                               <ExternalLink size={12} />
                             </span>
                           </div>
-                        </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-
-                  <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
-                    <div className="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
-                      <Calendar size={12} /> Entrega Configurada
                     </div>
-                    <p>
-                      Público: <strong>{form.targetRole === 'all' ? 'Todos' : form.targetRole}</strong>
-                    </p>
-                    <p>
-                      Período:{' '}
-                      <strong>
-                        {form.startDate || 'Imediato'} até {form.endDate || 'Sem término'}
-                      </strong>
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setIsModalOpen(false)}
-                    className="h-9 px-4 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="h-9 px-4 rounded-lg bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                  >
-                    {saving && <Loader2 size={13} className="animate-spin" />}
-                    <span>{editingId ? 'Salvar Campanha' : 'Publicar Campanha'}</span>
-                  </button>
-                </div>
+                  );
+                })()}
               </div>
-            </form>
+
+              <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
+                <div className="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+                  <Calendar size={12} /> Resumo da Entrega
+                </div>
+                <p>
+                  Superfície: <strong>{AD_SURFACES[currentSurfaceInfo.surfaceId]?.label}</strong>
+                </p>
+                <p>
+                  Público: <strong>{form.targetRole === 'all' ? 'Todos' : form.targetRole}</strong>
+                </p>
+                <p>
+                  Publicação:{' '}
+                  <strong>
+                    {form.startDate || 'Imediato'} até {form.endDate || 'Sem término'}
+                  </strong>
+                </p>
+                {currentSurfaceInfo.isOverlay && (
+                  <p>
+                    Exposição na tela: <strong>{form.countdownSeconds}s até liberar X</strong>
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        </form>
+      </ThothModalShell>
     </div>
   );
 };

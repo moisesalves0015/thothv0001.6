@@ -1,17 +1,10 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ExternalLink, X, Megaphone } from 'lucide-react';
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  doc,
-  updateDoc,
-  increment,
-} from 'firebase/firestore';
+import { doc, updateDoc, increment } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useAuth } from '../../contexts/AuthContext';
+import { getActiveAdCampaignsCached } from '../../modules/admin/ad-campaigns.cache';
 import {
   AdCampaign,
   AdPlacement,
@@ -53,17 +46,10 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
   useEffect(() => {
     let mounted = true;
 
-    const loadCampaign = async () => {
+    const scheduleId = window.setTimeout(async () => {
       try {
-        const snap = await getDocs(
-          query(
-            collection(db, 'adCampaigns'),
-            where('status', '==', 'active'),
-            where('placement', '==', placement)
-          )
-        );
+        const all = await getActiveAdCampaignsCached();
         if (!mounted) return;
-        const all = snap.docs.map((d) => ({ id: d.id, ...d.data() } as AdCampaign));
         const eligible = selectEligibleCampaigns(all, placement, {
           role: userProfile?.role,
           university: userProfile?.university,
@@ -77,11 +63,11 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
       } catch {
         // Silencioso caso não haja campanhas ou índice
       }
-    };
+    }, 0);
 
-    loadCampaign();
     return () => {
       mounted = false;
+      window.clearTimeout(scheduleId);
     };
   }, [placement, userProfile?.role, userProfile?.university, userProfile?.course]);
 
@@ -128,6 +114,10 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
   const accent = campaign.accentColor || '#006c55';
   const canDismiss = campaign.dismissible !== false;
   const showBadge = campaign.showBadge !== false;
+  const showHeadline = campaign.showHeadline !== false;
+  const showDescription = campaign.showDescription !== false;
+  const showImage = campaign.showImage !== false;
+  const showCta = campaign.showCta !== false;
   const deviceCfg = isMobileViewport ? campaign.mobileStyle : campaign.desktopStyle;
   const effFullBleed = deviceCfg?.fullBleed ?? campaign.fullBleed ?? false;
   const effBorderRadius = deviceCfg?.borderRadius ?? campaign.borderRadius ?? 'xl';
@@ -156,7 +146,7 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
       : 'max-h-[240px] object-cover';
 
   // Modo Banner de Imagem Pura (em card OU full-bleed de canto a canto sem bordas laterais)
-  if (effImageOnly && campaign.imageUrl) {
+  if (effImageOnly && showImage && campaign.imageUrl) {
     const wrapperClass = effFullBleed
       ? `relative w-screen left-1/2 -translate-x-1/2 ${radiusClass} ${marginYClass} overflow-hidden group ${className}`
       : `relative ${radiusClass} ${marginYClass} overflow-hidden border border-white/60 dark:border-white/10 shadow-sm hover:shadow-md transition-all group ${className}`;
@@ -220,53 +210,63 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
       <div
         className={`relative liquid-glass rounded-[20px] overflow-hidden border border-white/60 dark:border-white/10 shadow-sm ${className}`}
       >
-        {campaign.imageUrl && (
+        {showImage && campaign.imageUrl && (
           <div className="h-32 w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
             <img
               src={campaign.imageUrl}
-              alt={campaign.headline}
+              alt={campaign.headline || campaign.name}
               loading="lazy"
               className="w-full h-full object-cover"
             />
           </div>
         )}
         <div className="p-3.5 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white"
-              style={{ backgroundColor: accent }}
-            >
-              <Megaphone size={9} />
-              {campaign.badgeText || 'Patrocinado'}
-            </span>
-            {canDismiss && (
-              <button
-                type="button"
-                onClick={handleDismiss}
-                aria-label="Ocultar anúncio"
-                className="w-6 h-6 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center"
-              >
-                <X size={12} />
-              </button>
-            )}
-          </div>
-          <h4 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
-            {campaign.headline}
-          </h4>
-          {campaign.description && (
+          {(showBadge || canDismiss) && (
+            <div className="flex items-center justify-between gap-2">
+              {showBadge ? (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white"
+                  style={{ backgroundColor: accent }}
+                >
+                  <Megaphone size={9} />
+                  {campaign.badgeText || 'Patrocinado'}
+                </span>
+              ) : (
+                <span />
+              )}
+              {canDismiss && (
+                <button
+                  type="button"
+                  onClick={handleDismiss}
+                  aria-label="Ocultar anúncio"
+                  className="w-6 h-6 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+          )}
+          {showHeadline && campaign.headline && (
+            <h4 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+              {campaign.headline}
+            </h4>
+          )}
+          {showDescription && campaign.description && (
             <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2">
               {campaign.description}
             </p>
           )}
-          <button
-            type="button"
-            onClick={handleCtaClick}
-            className="w-full h-8 rounded-xl text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm hover:opacity-95 transition-opacity"
-            style={{ backgroundColor: accent }}
-          >
-            <span>{campaign.ctaLabel || 'Saiba mais'}</span>
-            <ExternalLink size={11} />
-          </button>
+          {showCta && (
+            <button
+              type="button"
+              onClick={handleCtaClick}
+              className="w-full h-8 rounded-xl text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm hover:opacity-95 transition-opacity"
+              style={{ backgroundColor: accent }}
+            >
+              <span>{campaign.ctaLabel || 'Saiba mais'}</span>
+              <ExternalLink size={11} />
+            </button>
+          )}
         </div>
       </div>
     );
@@ -278,11 +278,11 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
       className={`relative liquid-glass ${radiusClass} ${marginYClass} ${fullBleedClass} overflow-hidden border border-white/60 dark:border-white/10 shadow-sm hover:shadow-md transition-all duration-300 ${className}`}
     >
       <div className="flex flex-col sm:flex-row items-stretch">
-        {campaign.imageUrl && (
+        {showImage && campaign.imageUrl && (
           <div className="sm:w-44 h-28 sm:h-auto shrink-0 overflow-hidden bg-slate-100 dark:bg-slate-800">
             <img
               src={campaign.imageUrl}
-              alt={campaign.headline}
+              alt={campaign.headline || campaign.name}
               loading="lazy"
               className="w-full h-full object-cover"
             />
@@ -291,22 +291,30 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
 
         <div className="flex-1 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2">
-              <span
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white"
-                style={{ backgroundColor: accent }}
-              >
-                <Megaphone size={9} />
-                {campaign.badgeText || 'Patrocinado'}
-              </span>
-              <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
-                {campaign.advertiser}
-              </span>
-            </div>
-            <h4 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug">
-              {campaign.headline}
-            </h4>
-            {campaign.description && (
+            {(showBadge || campaign.advertiser) && (
+              <div className="flex items-center gap-2">
+                {showBadge && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white"
+                    style={{ backgroundColor: accent }}
+                  >
+                    <Megaphone size={9} />
+                    {campaign.badgeText || 'Patrocinado'}
+                  </span>
+                )}
+                {campaign.advertiser && (
+                  <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                    {campaign.advertiser}
+                  </span>
+                )}
+              </div>
+            )}
+            {showHeadline && campaign.headline && (
+              <h4 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug">
+                {campaign.headline}
+              </h4>
+            )}
+            {showDescription && campaign.description && (
               <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
                 {campaign.description}
               </p>
@@ -314,15 +322,17 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleCtaClick}
-              className="h-9 px-4 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm hover:opacity-95 transition-opacity"
-              style={{ backgroundColor: accent }}
-            >
-              <span>{campaign.ctaLabel || 'Saiba mais'}</span>
-              <ExternalLink size={12} />
-            </button>
+            {showCta && (
+              <button
+                type="button"
+                onClick={handleCtaClick}
+                className="h-9 px-4 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm hover:opacity-95 transition-opacity"
+                style={{ backgroundColor: accent }}
+              >
+                <span>{campaign.ctaLabel || 'Saiba mais'}</span>
+                <ExternalLink size={12} />
+              </button>
+            )}
             {canDismiss && (
               <button
                 type="button"

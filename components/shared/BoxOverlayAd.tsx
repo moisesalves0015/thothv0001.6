@@ -2,17 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ExternalLink, Megaphone, X } from 'lucide-react';
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  doc,
-  updateDoc,
-  increment,
-} from 'firebase/firestore';
+import { doc, updateDoc, increment } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useAuth } from '../../contexts/AuthContext';
+import { getActiveAdCampaignsCached } from '../../modules/admin/ad-campaigns.cache';
 import {
   AdCampaign,
   AdPlacement,
@@ -56,17 +49,12 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
     }
 
     let mounted = true;
-    const load = async () => {
+    // Adia a busca do anúncio para o próximo tick para nunca competir com o carregamento
+    // principal do conteúdo da caixa (Feed, Conexões, Impressões, Lembretes, Eventos, Disciplinas)
+    const scheduleId = window.setTimeout(async () => {
       try {
-        const snap = await getDocs(
-          query(
-            collection(db, 'adCampaigns'),
-            where('status', '==', 'active'),
-            where('placement', '==', placement)
-          )
-        );
+        const all = await getActiveAdCampaignsCached();
         if (!mounted) return;
-        const all = snap.docs.map((d) => ({ id: d.id, ...d.data() } as AdCampaign));
         const eligible = selectEligibleCampaigns(all, placement, {
           role: userProfile?.role,
           university: userProfile?.university,
@@ -79,11 +67,11 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
       } catch {
         // silencioso
       }
-    };
+    }, 0);
 
-    load();
     return () => {
       mounted = false;
+      window.clearTimeout(scheduleId);
     };
   }, [placement, previewMode, previewCampaign, userProfile?.role, userProfile?.university, userProfile?.course]);
 
@@ -101,7 +89,7 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
       if (left <= 0) {
         window.clearInterval(timer);
       }
-    }, 50);
+    }, 100);
 
     return () => window.clearInterval(timer);
   }, [campaign?.id, campaign?.countdownSeconds, dismissed]);
@@ -155,17 +143,26 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
 
   const accent = campaign?.accentColor || '#006c55';
   const showBadge = campaign?.showBadge !== false;
+  const showHeadline = campaign?.showHeadline !== false;
+  const showDescription = campaign?.showDescription !== false;
+  const showImage = campaign?.showImage !== false;
+  const showCta = campaign?.showCta !== false;
+  const hasTextOverlay =
+    !campaign?.imageOnly &&
+    ((showHeadline && Boolean(campaign?.headline)) ||
+      (showDescription && Boolean(campaign?.description)) ||
+      showCta);
 
   return (
     <AnimatePresence>
       {campaign && !dismissed && (
         <motion.div
           key={campaign.id}
-          initial={{ opacity: 0, scale: 1.04, filter: 'blur(6px)' }}
-          animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-          exit={{ opacity: 0, scale: 0.95, filter: 'blur(8px)' }}
-          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-          className={`absolute inset-0 z-40 rounded-[inherit] overflow-hidden bg-slate-950 select-none ${className}`}
+          initial={{ opacity: 0, scale: 1.02 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.97 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          className={`absolute inset-0 z-40 rounded-[inherit] overflow-hidden bg-slate-950 select-none will-change-transform ${className}`}
         >
           {/* Imagem principal cobrindo toda a caixa */}
           <button
@@ -174,7 +171,7 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
             className="relative w-full h-full block text-left focus:outline-none group"
             aria-label={campaign.headline || campaign.name}
           >
-            {campaign.imageUrl ? (
+            {showImage && campaign.imageUrl ? (
               <img
                 src={campaign.imageUrl}
                 alt={campaign.headline || campaign.name}
@@ -190,35 +187,39 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
             )}
 
             {/* Gradiente inferior quando há texto/CTA */}
-            {!campaign.imageOnly && (
+            {hasTextOverlay && (
               <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-slate-950/20 pointer-events-none" />
             )}
 
             {/* Conteúdo textual + CTA */}
-            {!campaign.imageOnly && (
+            {hasTextOverlay && (
               <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 space-y-2">
                 {campaign.advertiser && (
                   <p className="text-[10.5px] font-semibold uppercase tracking-widest text-emerald-300/90">
                     {campaign.advertiser}
                   </p>
                 )}
-                <h4 className="text-base sm:text-lg font-bold text-white leading-snug line-clamp-2">
-                  {campaign.headline}
-                </h4>
-                {campaign.description && (
+                {showHeadline && campaign.headline && (
+                  <h4 className="text-base sm:text-lg font-bold text-white leading-snug line-clamp-2">
+                    {campaign.headline}
+                  </h4>
+                )}
+                {showDescription && campaign.description && (
                   <p className="text-xs text-white/80 line-clamp-2 max-w-md">
                     {campaign.description}
                   </p>
                 )}
-                <div className="pt-1">
-                  <span
-                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl text-white text-xs font-semibold shadow-lg"
-                    style={{ backgroundColor: accent }}
-                  >
-                    <span>{campaign.ctaLabel || 'Saiba mais'}</span>
-                    <ExternalLink size={12} />
-                  </span>
-                </div>
+                {showCta && (
+                  <div className="pt-1">
+                    <span
+                      className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl text-white text-xs font-semibold shadow-lg"
+                      style={{ backgroundColor: accent }}
+                    >
+                      <span>{campaign.ctaLabel || 'Saiba mais'}</span>
+                      <ExternalLink size={12} />
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </button>

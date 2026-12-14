@@ -8,6 +8,7 @@ import {
 
 export interface CertificateRenderData {
   participantName: string;
+  participantPhotoDataUrl?: string;
   eventTitle: string;
   eventDateFormatted: string;
   verificationCode: string;
@@ -95,7 +96,8 @@ export function generateCertificatePdfBlob(data: CertificateRenderData): Blob {
     doc.circle(pageWidth - 8, pageHeight - 8, 16, 'F');
   }
 
-  // 4. Faixa lateral dupla THOTH + moldura institucional
+  // 4. Faixa lateral dupla THOTH + moldura institucional com margem segura de impressão
+  const marginMm = Math.max(10, Math.min(22, Number(cfg.marginMm) || 14));
   doc.setFillColor(acR, acG, acB);
   doc.rect(0, 0, 8, pageHeight, 'F');
   doc.setFillColor(245, 158, 11); // acento dourado vibrante
@@ -103,26 +105,65 @@ export function generateCertificatePdfBlob(data: CertificateRenderData): Blob {
 
   doc.setDrawColor(acR, acG, acB);
   doc.setLineWidth(1.2);
-  doc.roundedRect(14, 10, pageWidth - 24, pageHeight - 20, 4, 4);
+  doc.roundedRect(marginMm, Math.max(8, marginMm - 4), pageWidth - marginMm - 10, pageHeight - Math.max(16, (marginMm - 4) * 2), 4, 4);
   doc.setLineWidth(0.3);
-  doc.roundedRect(17, 13, pageWidth - 30, pageHeight - 26, 3, 3);
+  doc.roundedRect(marginMm + 3, Math.max(11, marginMm - 1), pageWidth - marginMm - 16, pageHeight - Math.max(22, (marginMm - 1) * 2), 3, 3);
 
   // 5. Medalha / Selo 3D oficial no canto superior direito
-  const sealX = pageWidth - 28;
-  const sealY = 26;
+  const sealX = pageWidth - 26;
+  const sealY = 25;
   doc.setFillColor(245, 158, 11);
-  doc.circle(sealX, sealY, 10.5, 'F');
+  doc.circle(sealX, sealY, 9.5, 'F');
   doc.setFillColor(acR, acG, acB);
-  doc.circle(sealX, sealY, 8.2, 'F');
+  doc.circle(sealX, sealY, 7.4, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
+  doc.setFontSize(6.8);
   doc.setTextColor(255, 255, 255);
-  doc.text('THOTH', sealX, sealY + 1, { align: 'center' });
-  doc.setFontSize(4.8);
-  doc.text('OFICIAL', sealX, sealY + 4, { align: 'center' });
+  doc.text('THOTH', sealX, sealY + 0.8, { align: 'center' });
+  doc.setFontSize(4.5);
+  doc.text('OFICIAL', sealX, sealY + 3.6, { align: 'center' });
+
+  // 5b. Logos institucionais (upload/ordem/posição/escala) na zona segura superior
+  const visibleLogos = (cfg.logos || []).filter(
+    (l) => l.visible !== false && l.dataUrl && l.dataUrl.startsWith('data:image/')
+  );
+  const logoTopY = Math.max(14, marginMm + 2);
+  if (visibleLogos.length > 0) {
+    const leftLogos = visibleLogos.filter((l) => l.position === 'top-left');
+    const centerLogos = visibleLogos.filter((l) => l.position === 'top-center');
+    const rightLogos = visibleLogos.filter((l) => l.position === 'top-right');
+
+    const drawLogoGroup = (items: typeof visibleLogos, anchor: 'left' | 'center' | 'right') => {
+      if (items.length === 0) return;
+      const gap = 4;
+      const widths = items.map((l) => 22 * Math.max(0.6, Math.min(1.5, Number(l.scale) || 1)));
+      const totalW = widths.reduce((a, b) => a + b, 0) + gap * (items.length - 1);
+      let startX = marginMm + 7;
+      if (anchor === 'center') startX = centerX - totalW / 2;
+      if (anchor === 'right') startX = sealX - 14 - totalW;
+
+      items.forEach((logo, idx) => {
+        const sc = Math.max(0.6, Math.min(1.5, Number(logo.scale) || 1));
+        const w = 22 * sc;
+        const h = 11 * sc;
+        const fmt = logo.dataUrl.includes('image/jpeg') || logo.dataUrl.includes('image/jpg') ? 'JPEG' : 'PNG';
+        try {
+          doc.addImage(logo.dataUrl, fmt, startX, logoTopY, w, h, undefined, 'FAST');
+        } catch {
+          // ignora imagem malformada
+        }
+        startX += w + gap;
+      });
+    };
+
+    drawLogoGroup(leftLogos, 'left');
+    drawLogoGroup(centerLogos, 'center');
+    drawLogoGroup(rightLogos, 'right');
+  }
 
   const font = cfg.fontFamily || 'helvetica';
-  let cursorY = cfg.orientation === 'landscape' ? 27 : 35;
+  const hasCenterLogos = visibleLogos.some((l) => l.position === 'top-center');
+  let cursorY = (cfg.orientation === 'landscape' ? 27 : 35) + (hasCenterLogos ? 11 : 0);
 
   // 6. Instituição / Realização
   doc.setFont(font, 'bold');
@@ -147,8 +188,8 @@ export function generateCertificatePdfBlob(data: CertificateRenderData): Blob {
   doc.setLineWidth(1.1);
   doc.line(centerX - 32, cursorY, centerX + 32, cursorY);
 
-  // 8. "Certificamos que" + Nome do Participante em destaque
-  cursorY += 10.5;
+  // 8. "Certificamos que" + Foto opcional + Nome opcional do Participante em destaque
+  cursorY += 10;
   doc.setFont(font, 'normal');
   doc.setFontSize(11.5);
   doc.setTextColor(isDarkTheme ? 148 : 100, isDarkTheme ? 163 : 116, isDarkTheme ? 184 : 139);
@@ -156,14 +197,40 @@ export function generateCertificatePdfBlob(data: CertificateRenderData): Blob {
     align: 'center',
   });
 
-  cursorY += 12.5;
-  doc.setFont(font, 'bold');
-  doc.setFontSize(26);
-  doc.setTextColor(isDarkTheme ? 52 : acR, isDarkTheme ? 211 : acG, isDarkTheme ? 153 : acB);
-  doc.text(sanitizeCertificateText(data.participantName, 120), centerX, cursorY, {
-    align: 'center',
-    maxWidth: pageWidth - 56,
-  });
+  if (cfg.showParticipantPhoto && data.participantPhotoDataUrl?.startsWith('data:image/')) {
+    cursorY += 4;
+    const photoSize = 15;
+    try {
+      const fmt = data.participantPhotoDataUrl.includes('image/jpeg') ? 'JPEG' : 'PNG';
+      doc.addImage(
+        data.participantPhotoDataUrl,
+        fmt,
+        centerX - photoSize / 2,
+        cursorY,
+        photoSize,
+        photoSize,
+        undefined,
+        'FAST'
+      );
+      doc.setDrawColor(acR, acG, acB);
+      doc.setLineWidth(0.5);
+      doc.roundedRect(centerX - photoSize / 2, cursorY, photoSize, photoSize, 2, 2);
+      cursorY += photoSize + 3;
+    } catch {
+      // ignora se a imagem não puder ser embutida
+    }
+  }
+
+  if (cfg.showParticipantName !== false) {
+    cursorY += 12;
+    doc.setFont(font, 'bold');
+    doc.setFontSize(25);
+    doc.setTextColor(isDarkTheme ? 52 : acR, isDarkTheme ? 211 : acG, isDarkTheme ? 153 : acB);
+    doc.text(sanitizeCertificateText(data.participantName, 120), centerX, cursorY, {
+      align: 'center',
+      maxWidth: pageWidth - 56,
+    });
+  }
 
   // 9. Texto descritivo com evento, data e carga horária declarada
   cursorY += 11;

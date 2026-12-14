@@ -13,6 +13,7 @@ import {
   UserPlus,
   Mic,
   Search,
+  AlertTriangle,
 } from 'lucide-react';
 import { addDoc, collection, doc, getDocs, limit, query, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db, auth, storage } from '../../../firebase';
@@ -26,6 +27,7 @@ import {
   validateEventAssetFile,
   validateEventForm,
 } from '../../../modules/events/event-certificate.utils';
+import ThothModalShell from '../../../components/shared/ThothModalShell';
 
 interface CreateEventModalProps {
   isOpen: boolean;
@@ -66,6 +68,7 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
 
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [initialSnapshot, setInitialSnapshot] = useState<string>('');
 
   // Equipe Organizadora & Palestrantes / Mesa Redonda (perfis THOTH + cadastro manual)
   const [organizersList, setOrganizersList] = useState<EventPersonEntry[]>([]);
@@ -152,7 +155,7 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
         ? new Date(initialEvent.date as any)
         : null;
       const evAny = initialEvent as any;
-      setFormData({
+      const loaded = {
         title: initialEvent.title || '',
         description: initialEvent.description || '',
         agenda: evAny.agenda || '',
@@ -169,18 +172,22 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
         workloadHours: typeof evAny.workloadHours === 'number' ? evAny.workloadHours : 4,
         status: evAny.status || 'published',
         imageUrl: initialEvent.imageUrl || initialEvent.coverImage || '',
-      });
+      };
+      const loadedOrg = Array.isArray(evAny.organizersList) ? evAny.organizersList : [];
+      const loadedSpk = Array.isArray(evAny.speakersList) ? evAny.speakersList : [];
+      setFormData(loaded);
       setImagePreview(initialEvent.imageUrl || initialEvent.coverImage || null);
       setImageFile(null);
-      setOrganizersList(Array.isArray(evAny.organizersList) ? evAny.organizersList : []);
-      setSpeakersList(Array.isArray(evAny.speakersList) ? evAny.speakersList : []);
+      setOrganizersList(loadedOrg);
+      setSpeakersList(loadedSpk);
+      setInitialSnapshot(JSON.stringify({ formData: loaded, organizersList: loadedOrg, speakersList: loadedSpk }));
     } else {
-      setFormData({
+      const fresh = {
         title: '',
         description: '',
         agenda: '',
-        type: 'workshop',
-        modality: 'presencial',
+        type: 'workshop' as ThothEvent['type'],
+        modality: 'presencial' as EventModality,
         date: '',
         time: '',
         location: '',
@@ -190,15 +197,29 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
         organizerName: auth.currentUser?.displayName || '',
         hasCertificate: true,
         workloadHours: 4,
-        status: 'published',
+        status: 'published' as EventPublishStatus,
         imageUrl: '',
-      });
+      };
+      setFormData(fresh);
       setImagePreview(null);
       setImageFile(null);
       setOrganizersList([]);
       setSpeakersList([]);
+      setInitialSnapshot(JSON.stringify({ formData: fresh, organizersList: [], speakersList: [] }));
     }
   }, [isOpen, initialEvent]);
+
+  const isDirty =
+    isOpen &&
+    initialSnapshot !== '' &&
+    (Boolean(imageFile) ||
+      JSON.stringify({ formData, organizersList, speakersList }) !== initialSnapshot);
+
+  const enrolledCount = Array.isArray(initialEvent?.participants)
+    ? initialEvent!.participants.length
+    : 0;
+  const isEditingPublishedWithEnrollees =
+    isEditMode && formData.status === 'published' && enrolledCount > 1;
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -217,12 +238,17 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (
+    e?: React.FormEvent,
+    statusOverride?: EventPublishStatus
+  ) => {
+    if (e) e.preventDefault();
     if (!auth.currentUser) {
       toast.error('Você precisa estar autenticado.');
       return;
     }
+
+    const effectiveStatus = statusOverride || formData.status;
 
     const validationErrors = validateEventForm({
       title: formData.title,
@@ -237,6 +263,12 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
+      if (validationErrors.title) setActiveTab('cover');
+      else if (validationErrors.date || validationErrors.time || validationErrors.location || validationErrors.accessLink || validationErrors.maxParticipants) {
+        setActiveTab('modality');
+      } else if (validationErrors.workloadHours) {
+        setActiveTab('certificate');
+      }
       toast.error(Object.values(validationErrors)[0]);
       return;
     }
@@ -281,26 +313,36 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
         organizerName: formData.organizerName.trim() || auth.currentUser.displayName || 'Organizador',
         hasCertificate: Boolean(formData.hasCertificate),
         workloadHours: formData.hasCertificate ? Math.max(0, Number(formData.workloadHours) || 0) : 0,
-        status: formData.status,
+        status: effectiveStatus,
         maxParticipants: formData.maxParticipants ? parseInt(formData.maxParticipants, 10) : null,
         updatedAt: serverTimestamp(),
       };
 
       if (isEditMode && initialEvent?.id) {
         await updateDoc(doc(db, 'events', initialEvent.id), payload);
-        toast.success('Evento atualizado com sucesso!');
+        toast.success(
+          effectiveStatus === 'draft'
+            ? 'Evento salvo como rascunho!'
+            : 'Evento atualizado com sucesso!'
+        );
         onCreated(initialEvent.id);
       } else {
         const docRef = await addDoc(collection(db, 'events'), {
           ...payload,
           creatorId: auth.currentUser.uid,
-          collaborators: [],
+          collaborators: Array.from(
+            new Set(organizersList.map((o) => o.uid).filter(Boolean) as string[])
+          ),
           participants: [auth.currentUser.uid],
           interested: [],
           invited: [],
           createdAt: serverTimestamp(),
         });
-        toast.success('Evento criado com sucesso!');
+        toast.success(
+          effectiveStatus === 'draft'
+            ? 'Evento salvo como rascunho!'
+            : 'Evento publicado com sucesso!'
+        );
         onCreated(docRef.id);
       }
 
@@ -314,67 +356,121 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 bg-slate-950/55 backdrop-blur-md animate-in fade-in duration-200"
-      onClick={onClose}
+    <ThothModalShell
+      isOpen={isOpen}
+      onClose={onClose}
+      title={isEditMode ? 'Editar Evento' : 'Criar Novo Evento'}
+      subtitle="Configure capa, modalidade, programação, equipe organizadora e certificado."
+      icon={<CalendarPlus size={20} />}
+      headerBadge={
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#006c55]/10 text-[#006c55] dark:text-emerald-400">
+          {formData.status === 'draft'
+            ? 'Rascunho'
+            : formData.status === 'cancelled'
+            ? 'Cancelado'
+            : 'Publicado'}
+        </span>
+      }
+      isDirty={isDirty}
+      maxWidthClass="max-w-3xl"
+      zIndexClass="z-[110]"
+      activeTab={activeTab}
+      onTabChange={(id) => setActiveTab(id as any)}
+      tabs={[
+        {
+          id: 'cover',
+          label: '1. Capa & Identidade',
+          shortLabel: 'Capa',
+          icon: <ImageIcon size={13} />,
+          hasWarning: Boolean(errors.title),
+        },
+        {
+          id: 'modality',
+          label: '2. Modalidade & Local',
+          shortLabel: 'Local',
+          icon: <MapPin size={13} />,
+          hasWarning: Boolean(errors.date || errors.time || errors.location || errors.accessLink || errors.maxParticipants),
+        },
+        {
+          id: 'team',
+          label: '3. Programação & Equipe',
+          shortLabel: 'Equipe',
+          icon: <Mic size={13} />,
+          badgeCount: speakersList.length + organizersList.length || undefined,
+        },
+        {
+          id: 'certificate',
+          label: '4. Certificado',
+          shortLabel: 'Certificado',
+          icon: <Award size={13} />,
+          hasWarning: Boolean(errors.workloadHours),
+        },
+      ]}
+      footer={
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+            <span>Status:</span>
+            <select
+              value={formData.status}
+              onChange={(e) =>
+                setFormData({ ...formData, status: e.target.value as EventPublishStatus })
+              }
+              aria-label="Status de publicação do evento"
+              className="h-8 px-2.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100"
+            >
+              <option value="published">Publicado</option>
+              <option value="draft">Rascunho</option>
+              {isEditMode && <option value="cancelled">Cancelado</option>}
+            </select>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => handleSubmit(undefined, 'draft')}
+              className="h-9 px-3.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-50"
+            >
+              Salvar Rascunho
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() =>
+                handleSubmit(
+                  undefined,
+                  formData.status === 'draft' ? 'published' : formData.status
+                )
+              }
+              className="h-9 px-4 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-xs font-bold inline-flex items-center gap-2 shadow-sm disabled:opacity-50"
+            >
+              {loading && <Loader2 size={14} className="animate-spin" />}
+              <span>{isEditMode ? 'Salvar Alterações' : 'Publicar Evento'}</span>
+            </button>
+          </div>
+        </div>
+      }
     >
-      <div
-        className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl w-full max-w-3xl rounded-[28px] overflow-hidden border border-white/60 dark:border-white/10 shadow-2xl flex flex-col max-h-[90dvh]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between bg-slate-50/70 dark:bg-white/[0.02]">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-[#006c55]/12 rounded-2xl text-[#006c55] dark:text-emerald-400 flex items-center justify-center">
-              <CalendarPlus size={20} />
-            </div>
+      {/* Form */}
+      <form onSubmit={(e) => handleSubmit(e)} className="p-4 sm:p-6 space-y-5">
+        {isEditingPublishedWithEnrollees && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 p-3 rounded-2xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 text-xs text-amber-900 dark:text-amber-200"
+          >
+            <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
             <div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white leading-tight">
-                {isEditMode ? 'Editar Evento' : 'Criar Novo Evento'}
-              </h2>
-              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                Configure capa, modalidade, programação e emissão de certificado
-              </p>
+              <strong>Evento publicado com {enrolledCount} inscritos:</strong> alterações de data, horário ou local afetam os participantes já inscritos.
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar"
-            className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center justify-center"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        {/* Abas Responsivas de Configuração */}
-        <div className="px-6 py-2.5 border-b border-slate-200/70 dark:border-white/10 flex items-center gap-1.5 overflow-x-auto no-scrollbar bg-white/60 dark:bg-slate-900/60">
-          {(
-            [
-              { id: 'cover', label: '1. Capa & Identidade', icon: ImageIcon },
-              { id: 'modality', label: '2. Modalidade & Local', icon: MapPin },
-              { id: 'team', label: '3. Programação & Equipe', icon: Mic },
-              { id: 'certificate', label: '4. Certificado', icon: Award },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveTab(t.id)}
-              className={`h-8 px-3 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
-                activeTab === t.id
-                  ? 'bg-[#006c55] text-white shadow-sm'
-                  : 'bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <t.icon size={12} />
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="p-6 overflow-y-auto flex-1 space-y-6">
+        )}
           {/* ABA 1: CAPA & IDENTIDADE */}
           {activeTab === 'cover' && (
           <div className="space-y-5">
@@ -845,28 +941,8 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
             )}
           </div>
           )}
-
-          {/* Rodapé */}
-          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-10 px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="h-10 px-5 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center gap-2 shadow-md disabled:opacity-50"
-            >
-              {loading && <Loader2 size={14} className="animate-spin" />}
-              <span>{isEditMode ? 'Salvar Alterações' : 'Publicar Evento'}</span>
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </ThothModalShell>
   );
 };
 

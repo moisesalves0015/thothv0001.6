@@ -19,6 +19,17 @@ export interface CertificateSignatory {
   enabled: boolean;
 }
 
+export type CertificateLogoPosition = 'top-left' | 'top-center' | 'top-right';
+
+export interface CertificateLogoItem {
+  id: string;
+  label: string;
+  dataUrl: string; // PNG/JPG/WEBP dataURL seguro para prévia e jsPDF sem erro CORS
+  position: CertificateLogoPosition;
+  scale: number; // 0.6 a 1.5
+  visible: boolean;
+}
+
 export interface CertificateTemplateConfig {
   orientation: 'landscape' | 'portrait';
   backgroundColor: string;
@@ -36,9 +47,13 @@ export interface CertificateTemplateConfig {
   signatories?: CertificateSignatory[];
   speakersList?: EventPersonEntry[];
   organizersList?: EventPersonEntry[];
+  logos?: CertificateLogoItem[];
+  marginMm?: number; // margem segura de impressão em mm (10..22)
   workloadHours: number;
   showDate: boolean;
   showWorkload: boolean;
+  showParticipantName?: boolean;
+  showParticipantPhoto?: boolean;
   showSpeakers?: boolean;
   showOrganizers?: boolean;
   showMemberPhotos?: boolean;
@@ -65,9 +80,13 @@ export const DEFAULT_CERTIFICATE_TEMPLATE: CertificateTemplateConfig = {
   organizerName: 'Organização do Evento',
   signerName: 'Coordenação do Evento',
   signerRole: 'Organizador Responsável',
+  logos: [],
+  marginMm: 14,
   workloadHours: 4,
   showDate: true,
   showWorkload: true,
+  showParticipantName: true,
+  showParticipantPhoto: false,
   showVerificationCode: true,
 };
 

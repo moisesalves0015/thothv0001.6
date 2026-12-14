@@ -338,6 +338,10 @@ export interface AdCampaign {
   destinationUrl: string;
   imageUrl?: string;
   imageOnly?: boolean;
+  showHeadline?: boolean; // exibe ou oculta o título sem apagar o texto salvo
+  showDescription?: boolean; // exibe ou oculta a descrição sem apagar o texto salvo
+  showImage?: boolean; // exibe ou oculta a imagem sem apagar a URL salva
+  showCta?: boolean; // exibe ou oculta o botão CTA sem apagar o rótulo salvo
   fullBleed?: boolean; // largura máxima da tela sem margens laterais
   borderRadius?: 'none' | 'md' | 'xl'; // controle de bordas arredondadas (none = sem arredondamento)
   marginY?: 'none' | 'sm' | 'md'; // controle de espaçamento vertical
@@ -394,6 +398,173 @@ export interface MarketingSummary {
   totalBudgetBRL: number;
 }
 
+export type AdSurfaceId =
+  | 'home_top'
+  | 'home_feed'
+  | 'home_between_feed_suggestions'
+  | 'home_between_suggestions_events'
+  | 'home_connections_box'
+  | 'home_print_box'
+  | 'home_reminders_box'
+  | 'sidebar'
+  | 'global_top'
+  | 'events_page'
+  | 'disciplines_page'
+  | 'connections_page'
+  | 'printshop_page'
+  | 'research_page'
+  | 'community_page';
+
+export interface AdSurfaceDefinition {
+  id: AdSurfaceId;
+  label: string;
+  group: 'Home' | 'Páginas' | 'Global';
+  standardPlacement?: AdPlacement;
+  overlayPlacement?: AdPlacement;
+  description: string;
+}
+
+/**
+ * Separa claramente ONDE o anúncio aparece (superfície/área) de COMO ele é apresentado (padrão vs overlay),
+ * mantendo 100% de compatibilidade com os placements persistidos no Firestore.
+ */
+export const AD_SURFACES: Record<AdSurfaceId, AdSurfaceDefinition> = {
+  home_top: {
+    id: 'home_top',
+    label: 'Home — Topo (entre menu e feed)',
+    group: 'Home',
+    standardPlacement: 'home_banner',
+    description: 'Banner exibido fora das caixas, logo abaixo do cabeçalho na Home.',
+  },
+  home_feed: {
+    id: 'home_feed',
+    label: 'Home — Caixa do Feed',
+    group: 'Home',
+    standardPlacement: 'feed_sponsored',
+    overlayPlacement: 'box_overlay_feed',
+    description: 'Pode aparecer como card nativo no carrossel do Feed ou como overlay cobrindo a caixa.',
+  },
+  home_between_feed_suggestions: {
+    id: 'home_between_feed_suggestions',
+    label: 'Home — Entre Feed e Sugestões',
+    group: 'Home',
+    standardPlacement: 'home_between_feed_suggestions',
+    description: 'Banner posicionado fora das caixas, entre o Feed e a seção de Conexões/Impressões.',
+  },
+  home_between_suggestions_events: {
+    id: 'home_between_suggestions_events',
+    label: 'Home — Entre Sugestões e Eventos',
+    group: 'Home',
+    standardPlacement: 'home_between_suggestions_events',
+    description: 'Banner posicionado entre Sugestões/Impressões e Eventos/Pesquisas na Home.',
+  },
+  home_connections_box: {
+    id: 'home_connections_box',
+    label: 'Home — Caixa de Conexões',
+    group: 'Home',
+    overlayPlacement: 'box_overlay_connections',
+    description: 'Sobreposição com contagem regressiva dentro da caixa de Sugestões de Conexões na Home.',
+  },
+  home_print_box: {
+    id: 'home_print_box',
+    label: 'Home — Caixa de Impressões',
+    group: 'Home',
+    overlayPlacement: 'box_overlay_print',
+    description: 'Sobreposição com contagem regressiva dentro da caixa de Histórico de Impressões na Home.',
+  },
+  home_reminders_box: {
+    id: 'home_reminders_box',
+    label: 'Home — Caixa de Lembretes',
+    group: 'Home',
+    overlayPlacement: 'box_overlay_reminders',
+    description: 'Sobreposição com contagem regressiva dentro da caixa de Lembretes na Home.',
+  },
+  events_page: {
+    id: 'events_page',
+    label: 'Página de Eventos (/eventos)',
+    group: 'Páginas',
+    standardPlacement: 'events_inline',
+    overlayPlacement: 'box_overlay_events',
+    description: 'Pode aparecer no topo da página de Eventos ou como overlay dentro da agenda.',
+  },
+  disciplines_page: {
+    id: 'disciplines_page',
+    label: 'Página de Disciplinas (/disciplinas)',
+    group: 'Páginas',
+    standardPlacement: 'discipline_inline',
+    overlayPlacement: 'box_overlay_disciplines',
+    description: 'Pode aparecer no topo da página de Disciplinas ou como overlay na lista de turmas.',
+  },
+  connections_page: {
+    id: 'connections_page',
+    label: 'Página de Conexões (/conexoes)',
+    group: 'Páginas',
+    standardPlacement: 'connections_inline',
+    description: 'Banner entre Convites e Minhas Conexões.',
+  },
+  printshop_page: {
+    id: 'printshop_page',
+    label: 'Página de Gráficas (/pd)',
+    group: 'Páginas',
+    standardPlacement: 'printshop_banner',
+    description: 'Banner exibido no topo da vitrine da gráfica parceira.',
+  },
+  research_page: {
+    id: 'research_page',
+    label: 'Página de Pesquisas (/pesquisas)',
+    group: 'Páginas',
+    standardPlacement: 'research_inline',
+    description: 'Banner no topo da página de Pesquisas.',
+  },
+  community_page: {
+    id: 'community_page',
+    label: 'Página de Comunidades (/comunidades)',
+    group: 'Páginas',
+    standardPlacement: 'community_inline',
+    description: 'Banner no topo da página de Comunidades.',
+  },
+  sidebar: {
+    id: 'sidebar',
+    label: 'Menu Lateral (Sidebar Desktop)',
+    group: 'Global',
+    standardPlacement: 'sidebar_card',
+    description: 'Card vertical compacto fixado na barra lateral esquerda.',
+  },
+  global_top: {
+    id: 'global_top',
+    label: 'Faixa Global (Todas as Páginas)',
+    group: 'Global',
+    standardPlacement: 'global_bar',
+    description: 'Faixa promocional fina no topo de todas as páginas.',
+  },
+};
+
+export function resolveSurfaceFromPlacement(placement: AdPlacement): {
+  surfaceId: AdSurfaceId;
+  isOverlay: boolean;
+} {
+  for (const def of Object.values(AD_SURFACES)) {
+    if (def.overlayPlacement === placement) {
+      return { surfaceId: def.id, isOverlay: true };
+    }
+    if (def.standardPlacement === placement) {
+      return { surfaceId: def.id, isOverlay: false };
+    }
+  }
+  return { surfaceId: 'home_top', isOverlay: false };
+}
+
+export function resolvePlacementFromSurface(
+  surfaceId: AdSurfaceId,
+  isOverlay: boolean
+): AdPlacement {
+  const def = AD_SURFACES[surfaceId];
+  if (!def) return 'home_banner';
+  if (isOverlay && def.overlayPlacement) return def.overlayPlacement;
+  if (!isOverlay && def.standardPlacement) return def.standardPlacement;
+  return def.standardPlacement || def.overlayPlacement || 'home_banner';
+}
+
 export function isValidPlacement(placement: string): placement is AdPlacement {
   return Object.prototype.hasOwnProperty.call(AD_PLACEMENTS_CONFIG, placement);
 }
@@ -446,12 +617,17 @@ export function validateAdUrl(url: string, allowRelative = true): boolean {
 
 export function validateCampaignPayload(input: {
   name: string;
-  headline: string;
+  headline?: string;
   description?: string;
   destinationUrl?: string;
   ctaLabel?: string;
   placement: AdPlacement;
   format: AdFormat;
+  status?: AdStatus;
+  showHeadline?: boolean;
+  showDescription?: boolean;
+  showImage?: boolean;
+  showCta?: boolean;
   videoUrl?: string;
   imageUrl?: string;
   startAt?: number | null;
@@ -459,7 +635,6 @@ export function validateCampaignPayload(input: {
 }): string[] {
   const errors: string[] = [];
   if (!input.name?.trim()) errors.push('Informe o nome interno da campanha.');
-  if (!input.headline?.trim()) errors.push('Informe o título principal do anúncio.');
 
   if (!isValidPlacement(input.placement)) {
     errors.push('Posicionamento (placement) inválido.');
@@ -469,10 +644,18 @@ export function validateCampaignPayload(input: {
 
   const fmt = AD_FORMATS_CONFIG[input.format];
   if (fmt) {
-    if (input.headline && input.headline.trim().length > fmt.maxHeadlineLength) {
+    if (
+      input.showHeadline !== false &&
+      input.headline &&
+      input.headline.trim().length > fmt.maxHeadlineLength
+    ) {
       errors.push(`Título excede o limite recomendado de ${fmt.maxHeadlineLength} caracteres.`);
     }
-    if (input.description && input.description.trim().length > fmt.maxDescriptionLength) {
+    if (
+      input.showDescription !== false &&
+      input.description &&
+      input.description.trim().length > fmt.maxDescriptionLength
+    ) {
       errors.push(`Descrição excede o limite recomendado de ${fmt.maxDescriptionLength} caracteres.`);
     }
     if (input.videoUrl?.trim() && !fmt.supportsVideo) {
@@ -494,6 +677,40 @@ export function validateCampaignPayload(input: {
   }
 
   return errors;
+}
+
+/**
+ * Avisos não bloqueantes de qualidade criativa (permite salvar rascunhos ou anúncios minimalistas
+ * como só-imagem, só-texto, sem botão CTA ou sem selo).
+ */
+export function getCampaignQualityWarnings(input: {
+  headline?: string;
+  description?: string;
+  imageUrl?: string;
+  videoUrl?: string;
+  ctaLabel?: string;
+  destinationUrl?: string;
+  showHeadline?: boolean;
+  showDescription?: boolean;
+  showImage?: boolean;
+  showCta?: boolean;
+  imageOnly?: boolean;
+}): string[] {
+  const warnings: string[] = [];
+  const hasVisibleHeadline = !input.imageOnly && input.showHeadline !== false && Boolean(input.headline?.trim());
+  const hasVisibleDesc = !input.imageOnly && input.showDescription !== false && Boolean(input.description?.trim());
+  const hasVisibleImage = input.showImage !== false && Boolean(input.imageUrl?.trim() || input.videoUrl?.trim());
+
+  if (!hasVisibleHeadline && !hasVisibleDesc && !hasVisibleImage) {
+    warnings.push('Nenhum elemento visual visível (título, descrição ou imagem) está preenchido ainda.');
+  }
+  if (input.imageOnly && !hasVisibleImage) {
+    warnings.push('O modo "Só imagem" está ativo, mas nenhuma imagem foi enviada ou vinculada.');
+  }
+  if (input.showCta !== false && !input.imageOnly && !input.destinationUrl?.trim()) {
+    warnings.push('Link de destino vazio: o botão de ação não redirecionará o usuário.');
+  }
+  return warnings;
 }
 
 /**
