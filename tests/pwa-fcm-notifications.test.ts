@@ -121,9 +121,16 @@ test('Idempotência e Templates Seguros: gera chaves determinísticas e sanitiza
   assert.equal(rendered, 'Nova mensagem de xAna');
 });
 
-test('Service Worker Único do PWA, Foreground sem permissão automática e Desvinculação no Logout', () => {
+test('Service Worker Único do PWA (injectManifest síncrono), Foreground sem permissão automática e Desvinculação no Logout', () => {
   const viteSrc = readSrc('vite.config.ts');
-  assert.ok(viteSrc.includes("importScripts: ['/thoth-push-sw.js']"));
+  assert.ok(viteSrc.includes("strategies: 'injectManifest'"));
+  assert.ok(viteSrc.includes("filename: 'sw.ts'"));
+
+  const swTsSrc = readSrc('sw.ts');
+  assert.ok(swTsSrc.includes("self.addEventListener('push'"));
+  assert.ok(swTsSrc.includes("self.addEventListener('notificationclick'"));
+  assert.ok(swTsSrc.includes('precacheAndRoute'));
+  assert.ok(swTsSrc.includes('THOTH_PUSH_FOREGROUND'));
 
   const swSrc = readSrc('public/thoth-push-sw.js');
   assert.ok(swSrc.includes('sanitizePushRoute'));
@@ -162,6 +169,8 @@ test('Backend confiável (Cloud Functions), CRM de Testes e Regras Firestore', (
   assert.ok(settingsSrc.includes('enablePushOnThisDevice'));
   assert.ok(settingsSrc.includes('showSensitivePreview'));
   assert.ok(settingsSrc.includes('Instalações Notificáveis'));
+  assert.ok(settingsSrc.includes('linkWithCredential'));
+  assert.ok(settingsSrc.includes('verifyBeforeUpdateEmail'));
 
   const rulesSrc = readSrc('firestore.rules');
   assert.ok(rulesSrc.includes('match /pushDevices/{deviceId}'));

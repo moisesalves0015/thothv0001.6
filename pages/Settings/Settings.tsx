@@ -18,8 +18,19 @@ import {
   Loader2,
   BellOff,
   EyeOff,
-  AlertTriangle
+  AlertTriangle,
+  KeyRound,
+  Mail
 } from 'lucide-react';
+import {
+  EmailAuthProvider,
+  GoogleAuthProvider,
+  linkWithCredential,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  updatePassword,
+  verifyBeforeUpdateEmail,
+} from 'firebase/auth';
 import { toast } from 'sonner';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -46,6 +57,130 @@ const Settings: React.FC = () => {
   const [devices, setDevices] = useState<PushDeviceRecord[]>([]);
   const [loadingPush, setLoadingPush] = useState(false);
   const [savingPrefs, setSavingPrefs] = useState(false);
+
+  // Acesso: E-mail & Senha (suporte a contas Google sem senha cadastrada + troca de senha/e-mail)
+  const hasPasswordProvider = Boolean(
+    user?.providerData?.some((p) => p.providerId === 'password')
+  );
+  const hasGoogleProvider = Boolean(
+    user?.providerData?.some((p) => p.providerId === 'google.com')
+  );
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [newEmailInput, setNewEmailInput] = useState('');
+  const [savingCredentials, setSavingCredentials] = useState(false);
+
+  const handleSavePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !user.email) {
+      toast.error('Conta sem e-mail vinculado.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      toast.error('A senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error('As senhas digitadas não conferem.');
+      return;
+    }
+
+    setSavingCredentials(true);
+    try {
+      if (!hasPasswordProvider) {
+        // Conta criada só com Google -> vincula credencial de E-mail + Senha
+        const cred = EmailAuthProvider.credential(user.email, newPassword);
+        try {
+          await linkWithCredential(user, cred);
+        } catch (err: any) {
+          if (err?.code === 'auth/requires-recent-login' && hasGoogleProvider) {
+            await reauthenticateWithPopup(user, new GoogleAuthProvider());
+            await linkWithCredential(user, cred);
+          } else {
+            throw err;
+          }
+        }
+        toast.success('Senha cadastrada com sucesso! Agora você pode entrar com Google ou E-mail e Senha.');
+      } else {
+        if (!currentPassword) {
+          toast.error('Informe sua senha atual para alterá-la.');
+          setSavingCredentials(false);
+          return;
+        }
+        const currentCred = EmailAuthProvider.credential(user.email, currentPassword);
+        await reauthenticateWithCredential(user, currentCred);
+        await updatePassword(user, newPassword);
+        toast.success('Senha atualizada com sucesso!');
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+        toast.error('Senha atual incorreta.');
+      } else if (code === 'auth/provider-already-linked') {
+        toast.info('Esta conta já possui senha vinculada.');
+      } else if (code === 'auth/requires-recent-login') {
+        toast.error('Por segurança, saia e entre novamente antes de cadastrar/alterar a senha.');
+      } else {
+        toast.error('Não foi possível salvar a senha. Tente novamente.');
+      }
+    } finally {
+      setSavingCredentials(false);
+    }
+  };
+
+  const handleUpdateEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    const cleanEmail = newEmailInput.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      toast.error('Informe um e-mail válido.');
+      return;
+    }
+    if (cleanEmail === user.email?.toLowerCase()) {
+      toast.info('Este já é o seu e-mail atual.');
+      return;
+    }
+
+    setSavingCredentials(true);
+    try {
+      try {
+        await verifyBeforeUpdateEmail(user, cleanEmail);
+      } catch (err: any) {
+        if (err?.code === 'auth/requires-recent-login') {
+          if (hasGoogleProvider) {
+            await reauthenticateWithPopup(user, new GoogleAuthProvider());
+            await verifyBeforeUpdateEmail(user, cleanEmail);
+          } else if (currentPassword && user.email) {
+            await reauthenticateWithCredential(
+              user,
+              EmailAuthProvider.credential(user.email, currentPassword)
+            );
+            await verifyBeforeUpdateEmail(user, cleanEmail);
+          } else {
+            throw err;
+          }
+        } else {
+          throw err;
+        }
+      }
+      toast.success(`Link de confirmação enviado para ${cleanEmail}. Confirme no seu e-mail para concluir a troca.`);
+      setNewEmailInput('');
+    } catch (err: any) {
+      if (err?.code === 'auth/email-already-in-use') {
+        toast.error('Este e-mail já está em uso por outra conta.');
+      } else if (err?.code === 'auth/requires-recent-login') {
+        toast.error('Informe sua senha atual ou faça login recente para alterar o e-mail.');
+      } else {
+        toast.error('Não foi possível solicitar a alteração de e-mail.');
+      }
+    } finally {
+      setSavingCredentials(false);
+    }
+  };
   const currentDeviceId = PushNotificationService.getCurrentDeviceId();
   const isCurrentDeviceRegistered = devices.some((d) => d.deviceId === currentDeviceId && d.active);
 
@@ -416,6 +551,94 @@ const Settings: React.FC = () => {
                     </div>
                   </div>
                 )}
+              </div>
+
+              {/* ACESSO: E-MAIL & SENHA (permite cadastrar senha em contas Google + editar e-mail/senha) */}
+              <div className="p-4 bg-white/60 dark:bg-slate-800/40 border border-white dark:border-white/5 rounded-2xl space-y-4 shadow-sm">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-10 h-10 rounded-xl bg-[#006c55]/12 text-[#006c55] dark:text-emerald-400 flex items-center justify-center shadow-sm">
+                      <KeyRound size={18} />
+                    </div>
+                    <div>
+                      <p className="text-[13px] font-black text-slate-800 dark:text-slate-100">
+                        {hasPasswordProvider ? 'E-mail e Senha de Acesso' : 'Cadastrar Senha de Acesso'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+                        E-mail atual: <strong className="text-slate-700 dark:text-slate-200">{user?.email || '—'}</strong>
+                        {' · '}
+                        {hasPasswordProvider
+                          ? 'Login por E-mail e Senha ativo'
+                          : hasGoogleProvider
+                          ? 'Conta vinculada apenas ao Google (sem senha ainda)'
+                          : 'Defina uma senha para entrar com e-mail e senha'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <form onSubmit={handleSavePassword} className="space-y-2.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                    {hasPasswordProvider ? 'Alterar senha atual' : 'Criar senha para entrar também com E-mail e Senha'}
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {hasPasswordProvider && (
+                      <input
+                        type="password"
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        placeholder="Senha atual"
+                        className="h-9 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                      />
+                    )}
+                    <input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Nova senha (mín. 6 caracteres)"
+                      className="h-9 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                    <input
+                      type="password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Confirmar nova senha"
+                      className="h-9 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={savingCredentials || !newPassword}
+                      className="h-9 px-4 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {savingCredentials && <Loader2 size={13} className="animate-spin" />}
+                      {hasPasswordProvider ? 'Atualizar Senha' : 'Cadastrar Senha'}
+                    </button>
+                  </div>
+                </form>
+
+                <form onSubmit={handleUpdateEmail} className="space-y-2.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                    <Mail size={11} /> Alterar E-mail da Conta
+                  </span>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="email"
+                      value={newEmailInput}
+                      onChange={(e) => setNewEmailInput(e.target.value)}
+                      placeholder="Digite o novo e-mail..."
+                      className="flex-1 h-9 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingCredentials || !newEmailInput.trim()}
+                      className="h-9 px-4 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 disabled:opacity-50 shrink-0"
+                    >
+                      Enviar confirmação de troca
+                    </button>
+                  </div>
+                </form>
               </div>
 
               {/* PRIVACIDADE */}

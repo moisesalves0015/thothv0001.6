@@ -290,6 +290,14 @@ async function dispatchPushToUser(params: {
     await pruneInvalidTokens(params.recipientUid, invalidTokens, deviceTokenMap);
 
     const status = response.successCount > 0 ? 'accepted_by_fcm' : 'failed';
+    console.log('[PushDispatch]', {
+      category: params.category,
+      status,
+      acceptedCount: response.successCount,
+      failedCount: response.failureCount,
+      prunedTokens: invalidTokens.length,
+      correlationId,
+    });
     await deliveryRef.set({
       recipientUid: params.recipientUid,
       category: params.category,
@@ -427,9 +435,9 @@ export const processDueReminders = functions.pubsub
   .timeZone('America/Sao_Paulo')
   .onRun(async () => {
     const nowMs = Date.now();
+    // Usa índice simples em dueAtMs (evita erro FAILED_PRECONDITION de índice composto) e filtra pushSent em memória
     const dueSnap = await db
       .collection('reminders')
-      .where('pushSent', '==', false)
       .where('dueAtMs', '<=', nowMs)
       .limit(100)
       .get();
@@ -439,6 +447,7 @@ export const processDueReminders = functions.pubsub
     let sent = 0;
     for (const rDoc of dueSnap.docs) {
       const r = rDoc.data();
+      if (r?.pushSent === true) continue;
       if (!r?.userId || r.completed === true || r.status === 'cancelled') {
         await rDoc.ref.update({ pushSent: true }).catch(() => {});
         continue;
