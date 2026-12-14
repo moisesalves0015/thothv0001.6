@@ -149,21 +149,30 @@ const PostCard: React.FC<PostCardProps> = ({
 
   // Sync internal state with Display Post changes (e.g. if original post likes change)
   useEffect(() => {
-    if (user) {
+    let active = true;
+    if (user?.uid) {
       setIsLiked(displayPost.likedBy?.includes(user.uid) || false);
       const checkBookmark = async () => {
         try {
           const bookmarked = await PostService.isPostBookmarked(user.uid, displayPost.id);
-          setIsBookmarked(bookmarked);
-        } catch (e) {
-          console.error("Error checking bookmark:", e);
+          if (active) setIsBookmarked(bookmarked);
+        } catch (e: any) {
+          if (e?.code !== 'permission-denied') {
+            console.error("Error checking bookmark:", e);
+          }
         }
       };
       checkBookmark();
+    } else {
+      setIsLiked(false);
+      setIsBookmarked(false);
     }
     setLikeCount(displayPost.likes || 0);
     setShareCount(displayPost.repostedBy?.length || 0);
-  }, [user, displayPost.id, displayPost.likedBy, displayPost.likes, displayPost.repostedBy]);
+    return () => {
+      active = false;
+    };
+  }, [user?.uid, displayPost.id, displayPost.likedBy, displayPost.likes, displayPost.repostedBy]);
 
   const openModal = (idx: number) => {
     if (onOpenImage) {
@@ -580,11 +589,6 @@ const PostCard: React.FC<PostCardProps> = ({
                 size="md"
                 shape="circle"
               />
-              {isAuthorVerified && (
-                <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-[#006c55] rounded-full flex items-center justify-center ring-2 ring-white dark:ring-slate-800">
-                  <CheckCircle size={8} className="text-white" fill="white" />
-                </div>
-              )}
             </div>
             <div className="flex flex-col min-w-0 flex-1">
               <div className="flex items-center gap-1.5 min-w-0">

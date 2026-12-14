@@ -39,6 +39,50 @@ export type AdObjective =
 
 export type AdStatus = 'active' | 'paused' | 'scheduled' | 'ended' | 'draft';
 
+export type AdDeliveryFrequency =
+  | 'always'
+  | 'cooldown_minutes'
+  | 'every_n_loads'
+  | 'once_per_session'
+  | 'once_per_day'
+  | 'max_per_day';
+
+export const AD_FREQUENCY_META: Record<
+  AdDeliveryFrequency,
+  { label: string; short: string; description: string }
+> = {
+  always: {
+    label: 'Sempre (todo carregamento)',
+    short: 'Todo carregamento',
+    description: 'Aparece em toda visita ou recarregamento da página, mesmo após o usuário fechar.',
+  },
+  cooldown_minutes: {
+    label: 'A cada X minutos (intervalo)',
+    short: 'A cada X min',
+    description: 'Após ser fechado, volta a aparecer automaticamente depois do intervalo configurado.',
+  },
+  every_n_loads: {
+    label: 'A cada N carregamentos',
+    short: 'A cada N visitas',
+    description: 'Aparece no 1º carregamento e repete a cada N acessos à página.',
+  },
+  once_per_session: {
+    label: '1 vez por sessão',
+    short: '1x por sessão',
+    description: 'Se fechado, não volta até o usuário abrir uma nova sessão do navegador.',
+  },
+  once_per_day: {
+    label: '1 vez por dia',
+    short: '1x ao dia',
+    description: 'Exibido uma vez por dia para cada usuário e renovado no dia seguinte.',
+  },
+  max_per_day: {
+    label: 'Até X vezes por dia',
+    short: 'Até Xx ao dia',
+    description: 'Reaparece normalmente até atingir o limite diário definido para o usuário.',
+  },
+};
+
 export interface PlacementDefinition {
   id: AdPlacement;
   label: string;
@@ -360,10 +404,16 @@ export interface AdCampaign {
   priority: number; // 1..10
   displayOrder?: number; // ordem explícita (menor aparece primeiro)
   frequencyCapPerSession?: number;
+  deliveryFrequency?: AdDeliveryFrequency;
+  cooldownMinutes?: number; // usado em cooldown_minutes (ex: 5, 15, 30, 60)
+  everyNLoads?: number; // usado em every_n_loads (ex: 2, 3)
+  maxViewsPerDay?: number; // usado em max_per_day (ex: 3)
   targeting: {
-    roles: Array<'all' | 'Estudante' | 'Professor'>;
+    roles: Array<'all' | 'Estudante' | 'Professor' | 'Admin'>;
     universities: string[]; // vazio = todas
     courses: string[]; // vazio = todos
+    specificUsers?: string[]; // @username ou UID (vazio = todos)
+    excludedUsers?: string[]; // @username ou UID excluídos
   };
   schedule: {
     startAt?: number | null;
@@ -383,9 +433,20 @@ export interface AdCampaign {
 }
 
 export interface AdViewerContext {
+  uid?: string;
+  username?: string;
   role?: string;
   university?: string;
   course?: string;
+}
+
+export interface AdFrequencyRecord {
+  lastShownAt?: number;
+  lastDismissedAt?: number;
+  todayDateKey?: string;
+  viewsToday?: number;
+  loadCount?: number;
+  sessionDismissed?: boolean;
 }
 
 export interface MarketingSummary {
@@ -746,12 +807,34 @@ export function isCampaignEligible(
     return false;
   }
 
-  // Segmentação por papel
-  const targetRoles = campaign.targeting?.roles || ['all'];
+  // Segmentação por papel (aceita múltiplos papéis ou 'all')
+  const targetRoles = campaign.targeting?.roles?.length ? campaign.targeting.roles : ['all'];
   if (!targetRoles.includes('all')) {
     const viewerRole = (viewer.role || 'Estudante').trim().toLowerCase();
     const roleMatch = targetRoles.some((r) => r.toLowerCase() === viewerRole);
     if (!roleMatch) return false;
+  }
+
+  // Segmentação por usuários específicos (@username ou UID)
+  const normalizeUserRef = (v: string) => v.trim().replace(/^@/, '').toLowerCase();
+  const viewerRefs = [viewer.uid, viewer.username]
+    .filter((v): v is string => Boolean(v && v.trim()))
+    .map(normalizeUserRef);
+
+  const specificUsers = (campaign.targeting?.specificUsers || [])
+    .map(normalizeUserRef)
+    .filter(Boolean);
+  if (specificUsers.length > 0) {
+    if (viewerRefs.length === 0 || !viewerRefs.some((r) => specificUsers.includes(r))) {
+      return false;
+    }
+  }
+
+  const excludedUsers = (campaign.targeting?.excludedUsers || [])
+    .map(normalizeUserRef)
+    .filter(Boolean);
+  if (excludedUsers.length > 0 && viewerRefs.some((r) => excludedUsers.includes(r))) {
+    return false;
   }
 
   // Segmentação por universidade
@@ -798,6 +881,82 @@ export function selectEligibleCampaigns(
       if (prioDiff !== 0) return prioDiff;
       return (b.createdAt || 0) - (a.createdAt || 0);
     });
+}
+
+/**
+ * Algoritmo determinístico de frequência de exibição de anúncios:
+ * Decide se a campanha deve ser exibida agora com base no modo configurado pelo admin.
+ */
+export function shouldDisplayCampaignNow(
+  campaign: Pick<
+    AdCampaign,
+    'deliveryFrequency' | 'cooldownMinutes' | 'everyNLoads' | 'maxViewsPerDay'
+  >,
+  record: AdFrequencyRecord = {},
+  nowMs = Date.now()
+): boolean {
+  const mode: AdDeliveryFrequency = campaign.deliveryFrequency || 'always';
+  const todayKey = new Date(nowMs).toISOString().slice(0, 10);
+  const viewsToday = record.todayDateKey === todayKey ? Number(record.viewsToday) || 0 : 0;
+
+  switch (mode) {
+    case 'always':
+      return true;
+
+    case 'once_per_session':
+      return !record.sessionDismissed;
+
+    case 'cooldown_minutes': {
+      const cooldownMs = Math.max(1, Number(campaign.cooldownMinutes) || 15) * 60 * 1000;
+      if (!record.lastDismissedAt) return true;
+      return nowMs - record.lastDismissedAt >= cooldownMs;
+    }
+
+    case 'every_n_loads': {
+      const n = Math.max(1, Number(campaign.everyNLoads) || 2);
+      const loadCount = Math.max(0, Number(record.loadCount) || 0);
+      return loadCount % n === 0;
+    }
+
+    case 'once_per_day':
+      return viewsToday < 1;
+
+    case 'max_per_day': {
+      const cap = Math.max(1, Number(campaign.maxViewsPerDay) || 3);
+      return viewsToday < cap;
+    }
+
+    default:
+      return true;
+  }
+}
+
+/**
+ * Gera resumo legível em português da regra do algoritmo de entrega configurada.
+ */
+export function describeDeliveryAlgorithm(
+  campaign: Pick<
+    AdCampaign,
+    'deliveryFrequency' | 'cooldownMinutes' | 'everyNLoads' | 'maxViewsPerDay' | 'priority' | 'displayOrder'
+  >
+): string {
+  const mode: AdDeliveryFrequency = campaign.deliveryFrequency || 'always';
+  const order = typeof campaign.displayOrder === 'number' ? campaign.displayOrder : 1;
+  const prio = campaign.priority || 5;
+
+  let freqText = AD_FREQUENCY_META[mode].description;
+  if (mode === 'cooldown_minutes') {
+    const mins = Math.max(1, Number(campaign.cooldownMinutes) || 15);
+    freqText = `Reaparece automaticamente ${mins} minuto(s) após o usuário fechar o anúncio.`;
+  } else if (mode === 'every_n_loads') {
+    const n = Math.max(1, Number(campaign.everyNLoads) || 2);
+    freqText = `Exibido a cada ${n} carregamento(s) da página para cada usuário.`;
+  } else if (mode === 'max_per_day') {
+    const cap = Math.max(1, Number(campaign.maxViewsPerDay) || 3);
+    freqText = `Exibido até ${cap} vez(es) por dia para cada usuário (renovado às 00h).`;
+  }
+
+  return `${freqText} Ordem #${order} · Prioridade ${prio}/10.`;
 }
 
 /**

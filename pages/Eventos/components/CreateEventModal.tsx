@@ -14,6 +14,7 @@ import {
   Mic,
   Search,
   AlertTriangle,
+  History,
 } from 'lucide-react';
 import { addDoc, collection, doc, getDocs, limit, query, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db, auth, storage } from '../../../firebase';
@@ -28,6 +29,14 @@ import {
   validateEventForm,
 } from '../../../modules/events/event-certificate.utils';
 import ThothModalShell from '../../../components/shared/ThothModalShell';
+import ChangeHistoryPanel from '../../../components/shared/ChangeHistoryPanel';
+import { useAuth } from '../../../contexts/AuthContext';
+import {
+  ChangeHistoryEntry,
+  appendChangeHistory,
+  computeFieldDiffs,
+  createChangeHistoryEntry,
+} from '../../../modules/audit/change-history.utils';
 
 interface CreateEventModalProps {
   isOpen: boolean;
@@ -43,9 +52,13 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
   initialEvent = null,
 }) => {
   const isEditMode = Boolean(initialEvent?.id);
-  const [activeTab, setActiveTab] = useState<'cover' | 'modality' | 'team' | 'certificate'>('cover');
+  const { user: authUser, userProfile } = useAuth();
+  const [activeTab, setActiveTab] = useState<'cover' | 'modality' | 'team' | 'certificate' | 'history'>('cover');
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const eventHistory: ChangeHistoryEntry[] = Array.isArray((initialEvent as any)?.changeHistory)
+    ? (initialEvent as any).changeHistory
+    : [];
 
   const [formData, setFormData] = useState({
     title: '',
@@ -319,7 +332,71 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
       };
 
       if (isEditMode && initialEvent?.id) {
-        await updateDoc(doc(db, 'events', initialEvent.id), payload);
+        const prevEv = initialEvent as any;
+        const prevDateObj = initialEvent.date?.toDate
+          ? initialEvent.date.toDate()
+          : initialEvent.date
+          ? new Date(initialEvent.date as any)
+          : null;
+        const beforeSnapshot = {
+          title: initialEvent.title || '',
+          description: initialEvent.description || '',
+          type: initialEvent.type || '',
+          modality: prevEv.modality || 'presencial',
+          date: prevDateObj && !isNaN(prevDateObj.getTime()) ? prevDateObj.toISOString().slice(0, 10) : '',
+          time: prevDateObj && !isNaN(prevDateObj.getTime()) ? prevDateObj.toTimeString().slice(0, 5) : '',
+          location: initialEvent.location || '',
+          accessLink: prevEv.accessLink || '',
+          maxParticipants: initialEvent.maxParticipants ? String(initialEvent.maxParticipants) : '',
+          organizerName: prevEv.organizerName || '',
+          hasCertificate: prevEv.hasCertificate !== false,
+          workloadHours: typeof prevEv.workloadHours === 'number' ? prevEv.workloadHours : 4,
+          status: prevEv.status || 'published',
+        };
+        const afterSnapshot = {
+          title: payload.title,
+          description: payload.description,
+          type: payload.type,
+          modality: payload.modality,
+          date: formData.date,
+          time: formData.time,
+          location: payload.location,
+          accessLink: payload.accessLink,
+          maxParticipants: formData.maxParticipants || '',
+          organizerName: payload.organizerName,
+          hasCertificate: payload.hasCertificate,
+          workloadHours: payload.workloadHours,
+          status: payload.status,
+        };
+        const diffs = computeFieldDiffs(beforeSnapshot, afterSnapshot, {
+          title: 'Título',
+          description: 'Descrição',
+          type: 'Tipo',
+          modality: 'Modalidade',
+          date: 'Data',
+          time: 'Horário',
+          location: 'Local',
+          accessLink: 'Link de acesso',
+          maxParticipants: 'Capacidade',
+          organizerName: 'Organizador',
+          hasCertificate: 'Emite certificado',
+          workloadHours: 'Carga horária (h)',
+          status: 'Status',
+        });
+        const historyEntry = createChangeHistoryEntry({
+          authUser: authUser || auth.currentUser,
+          userProfile,
+          action: 'Editou evento',
+          summary:
+            diffs.length > 0
+              ? `Atualizou ${diffs.length} campo(s) do evento "${payload.title}".`
+              : `Salvou alterações no evento "${payload.title}".`,
+          changes: diffs,
+        });
+        await updateDoc(doc(db, 'events', initialEvent.id), {
+          ...payload,
+          changeHistory: appendChangeHistory(prevEv.changeHistory, historyEntry),
+        });
         toast.success(
           effectiveStatus === 'draft'
             ? 'Evento salvo como rascunho!'
@@ -327,6 +404,12 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
         );
         onCreated(initialEvent.id);
       } else {
+        const historyEntry = createChangeHistoryEntry({
+          authUser: authUser || auth.currentUser,
+          userProfile,
+          action: effectiveStatus === 'draft' ? 'Criou rascunho de evento' : 'Criou evento',
+          summary: `Evento "${payload.title}" criado (${payload.modality}, status: ${effectiveStatus}).`,
+        });
         const docRef = await addDoc(collection(db, 'events'), {
           ...payload,
           creatorId: auth.currentUser.uid,
@@ -336,6 +419,7 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
           participants: [auth.currentUser.uid],
           interested: [],
           invited: [],
+          changeHistory: [historyEntry],
           createdAt: serverTimestamp(),
         });
         toast.success(
@@ -405,6 +489,17 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
           icon: <Award size={13} />,
           hasWarning: Boolean(errors.workloadHours),
         },
+        ...(isEditMode
+          ? [
+              {
+                id: 'history',
+                label: '5. Histórico',
+                shortLabel: 'Histórico',
+                icon: <History size={13} />,
+                badgeCount: eventHistory.length || undefined,
+              },
+            ]
+          : []),
       ]}
       footer={
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -940,6 +1035,14 @@ const CreateEventModal: React.FC<CreateEventModalProps> = ({
               </div>
             )}
           </div>
+          )}
+
+          {/* ABA 5: HISTÓRICO DE ALTERAÇÕES */}
+          {activeTab === 'history' && (
+            <ChangeHistoryPanel
+              entries={eventHistory}
+              emptyMessage="Nenhuma alteração registrada para este evento ainda."
+            />
           )}
       </form>
     </ThothModalShell>

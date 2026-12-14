@@ -10,8 +10,14 @@ import {
   AdPlacement,
   resolveAdFormat,
   selectEligibleCampaigns,
+  shouldDisplayCampaignNow,
   validateAdUrl,
 } from '../../modules/admin/marketing.utils';
+import {
+  consumeAdLoadCheck,
+  markAdDismissed,
+  markAdShown,
+} from '../../modules/admin/ad-frequency.storage';
 import FeedNativeAdCard from './FeedNativeAdCard';
 
 interface PlatformAdSlotProps {
@@ -26,7 +32,7 @@ interface PlatformAdSlotProps {
  */
 const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = '' }) => {
   const navigate = useNavigate();
-  const { userProfile } = useAuth();
+  const { user, userProfile } = useAuth();
   const [campaign, setCampaign] = useState<AdCampaign | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
@@ -51,14 +57,17 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
         const all = await getActiveAdCampaignsCached();
         if (!mounted) return;
         const eligible = selectEligibleCampaigns(all, placement, {
+          uid: user?.uid,
+          username: userProfile?.username,
           role: userProfile?.role,
           university: userProfile?.university,
           course: userProfile?.course,
         });
-        // Ignora campanhas dispensadas nesta sessão
-        const visible = eligible.find(
-          (c) => !sessionStorage.getItem(`thoth_ad_dismiss_${c.id}`)
-        );
+        // Aplica algoritmo configurável de frequência/recorrência
+        const visible = eligible.find((c) => {
+          const rec = consumeAdLoadCheck(c.id);
+          return shouldDisplayCampaignNow(c, rec);
+        });
         setCampaign(visible || null);
       } catch {
         // Silencioso caso não haja campanhas ou índice
@@ -69,18 +78,13 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
       mounted = false;
       window.clearTimeout(scheduleId);
     };
-  }, [placement, userProfile?.role, userProfile?.university, userProfile?.course]);
+  }, [placement, user?.uid, userProfile?.username, userProfile?.role, userProfile?.university, userProfile?.course]);
 
-  // Registra 1 impressão por sessão por campanha
+  // Registra exibição real e impressão no Firestore
   useEffect(() => {
     if (!campaign || dismissed || trackedRef.current === campaign.id) return;
-    const sessionKey = `thoth_ad_imp_${campaign.id}`;
-    if (sessionStorage.getItem(sessionKey)) {
-      trackedRef.current = campaign.id;
-      return;
-    }
     trackedRef.current = campaign.id;
-    sessionStorage.setItem(sessionKey, '1');
+    markAdShown(campaign.id);
     updateDoc(doc(db, 'adCampaigns', campaign.id), {
       impressions: increment(1),
     }).catch(() => {});
@@ -89,7 +93,7 @@ const PlatformAdSlot: React.FC<PlatformAdSlotProps> = ({ placement, className = 
   if (!campaign || dismissed) return null;
 
   const handleDismiss = () => {
-    sessionStorage.setItem(`thoth_ad_dismiss_${campaign.id}`, '1');
+    markAdDismissed(campaign.id);
     setDismissed(true);
     updateDoc(doc(db, 'adCampaigns', campaign.id), {
       dismissals: increment(1),

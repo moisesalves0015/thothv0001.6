@@ -1,0 +1,166 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  DEFAULT_GLOBAL_PUSH_CONFIG,
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  buildChatPushBody,
+  buildPushIdempotencyKey,
+  detectPushEnvironment,
+  maskFcmToken,
+  normalizeNotificationPreferences,
+  renderSafePushTemplate,
+  sanitizeInternalRoute,
+  shouldSendPushToUser,
+} from '../modules/notification/push.utils.ts';
+
+const ROOT = process.cwd();
+const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+test('FCM & PWA: detecção de suporte, iOS fora do PWA, contexto inseguro e estados de permissão', () => {
+  const ok = detectPushEnvironment({
+    hasWindow: true,
+    hasNotification: true,
+    hasServiceWorker: true,
+    hasPushManager: true,
+    isSecureContext: true,
+    userAgent: 'Mozilla/5.0 Chrome/126.0',
+    isStandalone: false,
+    permission: 'default',
+    vapidKey: 'BPubKey123',
+  });
+  assert.equal(ok.supported, true);
+  assert.equal(ok.permission, 'default');
+  assert.equal(ok.vapidConfigured, true);
+
+  const iosBrowser = detectPushEnvironment({
+    hasWindow: true,
+    isSecureContext: true,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',
+    isStandalone: false,
+  });
+  assert.equal(iosBrowser.supported, false);
+  assert.equal(iosBrowser.reason, 'ios_needs_pwa_install');
+
+  const insecure = detectPushEnvironment({
+    hasWindow: true,
+    isSecureContext: false,
+  });
+  assert.equal(insecure.supported, false);
+  assert.equal(insecure.reason, 'insecure_context');
+});
+
+test('Segurança Deep-Link: sanitizeInternalRoute aceita rotas internas e bloqueia URLs externas / XSS', () => {
+  assert.equal(sanitizeInternalRoute('/mensagens'), '/mensagens');
+  assert.equal(sanitizeInternalRoute('/eventos/evt123'), '/eventos/evt123');
+  assert.equal(sanitizeInternalRoute('/#/notificacoes'), '/notificacoes');
+  assert.equal(sanitizeInternalRoute('https://evil.com/phish'), '/notificacoes');
+  assert.equal(sanitizeInternalRoute('javascript:alert(1)'), '/notificacoes');
+  assert.equal(sanitizeInternalRoute('//evil.com/x'), '/notificacoes');
+  assert.equal(sanitizeInternalRoute('/rota-desconhecida'), '/notificacoes');
+});
+
+test('Privacidade e Preferências: mascara token, protege prévia sensível por padrão e respeita silenciamento', () => {
+  const masked = maskFcmToken('fcm_abcdef1234567890xyz');
+  assert.equal(masked.includes('1234567890'), false);
+  assert.ok(masked.startsWith('fcm_') && masked.endsWith('0xyz'));
+
+  // Padrão privado (showSensitivePreview: false)
+  assert.equal(
+    buildChatPushBody('Nota da prova: 9,5', false),
+    DEFAULT_GLOBAL_PUSH_CONFIG.templates.chatPrivateBody
+  );
+  assert.equal(buildChatPushBody('<b>Oi turma</b>', true), 'Oi turma');
+
+  const prefs = normalizeNotificationPreferences({
+    pushEnabled: true,
+    categories: { ...DEFAULT_NOTIFICATION_PREFERENCES.categories, reminder: false },
+    mutedChats: ['chat_silenciado'],
+  });
+
+  assert.equal(
+    shouldSendPushToUser({
+      globalConfig: DEFAULT_GLOBAL_PUSH_CONFIG,
+      userPrefs: prefs,
+      category: 'chat',
+      chatId: 'chat_silenciado',
+    }).allowed,
+    false
+  );
+  assert.equal(
+    shouldSendPushToUser({
+      globalConfig: DEFAULT_GLOBAL_PUSH_CONFIG,
+      userPrefs: prefs,
+      category: 'reminder',
+    }).allowed,
+    false
+  );
+  assert.equal(
+    shouldSendPushToUser({
+      globalConfig: DEFAULT_GLOBAL_PUSH_CONFIG,
+      userPrefs: prefs,
+      category: 'event',
+    }).allowed,
+    true
+  );
+});
+
+test('Idempotência e Templates Seguros: gera chaves determinísticas e sanitiza HTML sem executar código', () => {
+  const k1 = buildPushIdempotencyKey('chat', 'msg_123', 'user_abc');
+  const k2 = buildPushIdempotencyKey('chat', 'msg_123', 'user_abc');
+  assert.equal(k1, k2);
+  assert.equal(k1, 'chat_msg_123_user_abc');
+
+  const rendered = renderSafePushTemplate('Nova mensagem de {sender}', {
+    sender: '<script>x</script>Ana',
+  });
+  assert.equal(rendered, 'Nova mensagem de xAna');
+});
+
+test('Service Worker Único do PWA, Foreground sem permissão automática e Desvinculação no Logout', () => {
+  const viteSrc = readSrc('vite.config.ts');
+  assert.ok(viteSrc.includes("importScripts: ['/thoth-push-sw.js']"));
+
+  const swSrc = readSrc('public/thoth-push-sw.js');
+  assert.ok(swSrc.includes('sanitizePushRoute'));
+  assert.ok(swSrc.includes('hasFocusedClient'));
+  assert.equal(swSrc.includes('AIzaSy'), false);
+
+  const legacySwSrc = readSrc('public/firebase-messaging-sw.js');
+  assert.equal(legacySwSrc.includes('AIzaSy'), false);
+
+  const appSrc = readSrc('App.tsx');
+  assert.ok(appSrc.includes('syncTokenSilently'));
+  assert.equal(appSrc.includes('requestPermissionAndGetToken'), false);
+
+  assert.ok(readSrc('components/layout/UtilityHeader.tsx').includes('unlinkCurrentDevice'));
+  assert.ok(readSrc('components/layout/Topbar.tsx').includes('unlinkCurrentDevice'));
+});
+
+test('Backend confiável (Cloud Functions), CRM de Testes e Regras Firestore', () => {
+  const fnSrc = readSrc('functions/src/index.ts');
+  assert.ok(fnSrc.includes('onNotificationCreated'));
+  assert.ok(fnSrc.includes('onChatMessageCreated'));
+  assert.ok(fnSrc.includes('processDueReminders'));
+  assert.ok(fnSrc.includes('sendAdminTestPush'));
+  assert.ok(fnSrc.includes('getPushSystemDiagnostics'));
+  assert.ok(fnSrc.includes('sendEachForMulticast'));
+  assert.ok(fnSrc.includes('isCallerAdmin'));
+
+  const crmSrc = readSrc('pages/Admin/NotificationsAdmin.tsx');
+  assert.ok(crmSrc.includes('Configuração & Diagnóstico FCM'));
+  assert.ok(crmSrc.includes('Central de Testes (Push)'));
+  assert.ok(crmSrc.includes('sendAdminTestPush'));
+  assert.ok(crmSrc.includes('Simular / Diagnosticar'));
+
+  const settingsSrc = readSrc('pages/Settings/Settings.tsx');
+  assert.ok(settingsSrc.includes('enablePushOnThisDevice'));
+  assert.ok(settingsSrc.includes('showSensitivePreview'));
+  assert.ok(settingsSrc.includes('Instalações Notificáveis'));
+
+  const rulesSrc = readSrc('firestore.rules');
+  assert.ok(rulesSrc.includes('match /pushDevices/{deviceId}'));
+  assert.ok(rulesSrc.includes('match /pushDeliveries/{deliveryId}'));
+  assert.ok(rulesSrc.includes('match /pushTestLogs/{logId}'));
+});

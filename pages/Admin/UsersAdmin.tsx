@@ -171,6 +171,7 @@ const UsersAdmin: React.FC = () => {
         setDeletingUser(true);
         try {
             await deleteDoc(doc(db, 'users', userToDelete.id));
+            await UserService.releaseUserIdentifiers(userToDelete);
             await AdminService.logAction({
                 action: 'DELETE_USER_ACCOUNT',
                 targetCollection: 'users',

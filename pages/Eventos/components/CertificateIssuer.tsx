@@ -25,6 +25,7 @@ import {
   ZoomOut,
   Eye,
   EyeOff,
+  History,
 } from 'lucide-react';
 import { ThothEvent } from '../../../types';
 import {
@@ -54,6 +55,13 @@ import {
 } from '../../../modules/events/certificate.pdf';
 import { processSignatureImageFile } from '../../../modules/events/signature-processor';
 import ThothModalShell from '../../../components/shared/ThothModalShell';
+import ChangeHistoryPanel from '../../../components/shared/ChangeHistoryPanel';
+import { useAuth } from '../../../contexts/AuthContext';
+import {
+  ChangeHistoryEntry,
+  appendChangeHistory,
+  createChangeHistoryEntry,
+} from '../../../modules/audit/change-history.utils';
 
 interface CertificateIssuerProps {
   event: ThothEvent;
@@ -74,10 +82,14 @@ interface HydratedParticipant extends ParticipantProfileForCert {
 }
 
 const CertificateIssuer: React.FC<CertificateIssuerProps> = ({ event, isOpen, onClose }) => {
-  const [activeTab, setActiveTab] = useState<'participants' | 'editor' | 'issued'>('participants');
+  const { user: authUser, userProfile } = useAuth();
+  const [activeTab, setActiveTab] = useState<'participants' | 'editor' | 'issued' | 'history'>('participants');
   const [loadingProfiles, setLoadingProfiles] = useState(false);
   const [issuing, setIssuing] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
+  const [eventHistory, setEventHistory] = useState<ChangeHistoryEntry[]>(
+    Array.isArray((event as any).changeHistory) ? (event as any).changeHistory : []
+  );
 
   const [participants, setParticipants] = useState<HydratedParticipant[]>([]);
   const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
@@ -334,15 +346,48 @@ const CertificateIssuer: React.FC<CertificateIssuerProps> = ({ event, isOpen, on
     );
   };
 
+  const recordEventHistory = async (action: string, summary: string, changes: Array<{ field: string; label: string; before: string; after: string }> = []) => {
+    const entry = createChangeHistoryEntry({
+      authUser: authUser || auth.currentUser,
+      userProfile,
+      action,
+      summary,
+      changes,
+    });
+    const nextHistory = appendChangeHistory(eventHistory, entry);
+    setEventHistory(nextHistory);
+    try {
+      await updateDoc(doc(db, 'events', event.id), {
+        changeHistory: nextHistory,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // silencioso para não bloquear operação principal
+    }
+  };
+
   const handleSaveTemplate = async () => {
     setSavingTemplate(true);
     try {
+      const entry = createChangeHistoryEntry({
+        authUser: authUser || auth.currentUser,
+        userProfile,
+        action: 'Atualizou modelo de certificado',
+        summary: `Modelo visual salvo (${template.orientation === 'landscape' ? 'Paisagem' : 'Retrato'}, ${template.workloadHours}h, ${(template.logos || []).length} logo(s)).`,
+        changes: [
+          { field: 'orientation', label: 'Orientação', before: (evAny.certificateTemplate?.orientation || 'landscape'), after: template.orientation },
+          { field: 'workloadHours', label: 'Carga Horária', before: `${evAny.workloadHours ?? 4}h`, after: `${template.workloadHours}h` },
+        ].filter((c) => c.before !== c.after),
+      });
+      const nextHistory = appendChangeHistory(eventHistory, entry);
       await updateDoc(doc(db, 'events', event.id), {
         certificateTemplate: template,
         workloadHours: template.workloadHours,
         organizerName: template.organizerName,
+        changeHistory: nextHistory,
         updatedAt: serverTimestamp(),
       });
+      setEventHistory(nextHistory);
       setInitialTemplateSnapshot(JSON.stringify(template));
       toast.success('Modelo visual do certificado salvo no evento!');
     } catch {
@@ -448,6 +493,10 @@ const CertificateIssuer: React.FC<CertificateIssuerProps> = ({ event, isOpen, on
       }
 
       if (successCount > 0) {
+        await recordEventHistory(
+          'Emitiu certificados',
+          `Emitidos ${successCount} certificado(s) em PDF para participantes do evento.`
+        );
         toast.success(`${successCount} certificado(s) em PDF emitido(s) com sucesso!`);
         setSelectedUsers([]);
       }
@@ -462,14 +511,30 @@ const CertificateIssuer: React.FC<CertificateIssuerProps> = ({ event, isOpen, on
   const handleRevokeCertificate = async (p: HydratedParticipant) => {
     if (!p.existingCert) return;
     try {
-      await updateDoc(doc(db, 'users', p.uid, 'certificates', event.id), {
-        status: 'revoked',
-        revokedAt: serverTimestamp(),
-      });
-      await updateDoc(doc(db, 'certificateVerifications', p.existingCert.verificationCode), {
-        status: 'revoked',
-        revokedAt: serverTimestamp(),
-      });
+      await setDoc(
+        doc(db, 'users', p.uid, 'certificates', event.id),
+        {
+          status: 'revoked',
+          revokedAt: serverTimestamp(),
+          revokedBy: (authUser || auth.currentUser)?.uid || '',
+        },
+        { merge: true }
+      );
+      // Usa setDoc(..., { merge: true }) para suportar certificados legados sem doc prévio em certificateVerifications
+      if (p.existingCert.verificationCode) {
+        await setDoc(
+          doc(db, 'certificateVerifications', p.existingCert.verificationCode),
+          {
+            verificationCode: p.existingCert.verificationCode,
+            eventId: event.id,
+            eventTitle: event.title,
+            participantName: p.existingCert.participantName || p.printedName,
+            status: 'revoked',
+            revokedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
       setParticipants((prev) =>
         prev.map((item) =>
           item.uid === p.uid && item.existingCert
@@ -477,9 +542,22 @@ const CertificateIssuer: React.FC<CertificateIssuerProps> = ({ event, isOpen, on
             : item
         )
       );
-      toast.info(`Certificado de ${p.printedName} revogado (histórico mantido).`);
-    } catch {
-      toast.error('Erro ao revogar certificado.');
+      await recordEventHistory(
+        'Revogou certificado',
+        `Certificado de ${p.printedName} (${p.existingCert.verificationCode}) foi revogado e liberado para nova emissão.`,
+        [
+          {
+            field: 'certificateStatus',
+            label: `Certificado (${p.printedName})`,
+            before: 'Válido',
+            after: 'Revogado',
+          },
+        ]
+      );
+      toast.success(`Certificado de ${p.printedName} revogado! Agora você já pode emitir novamente na aba Participantes.`);
+    } catch (err) {
+      console.error('[CertificateIssuer] Erro ao revogar certificado:', err);
+      toast.error('Erro ao revogar certificado. Verifique sua conexão e permissões.');
     }
   };
 
@@ -533,6 +611,13 @@ const CertificateIssuer: React.FC<CertificateIssuerProps> = ({ event, isOpen, on
           shortLabel: 'Emitidos',
           icon: <FileCheck2 size={13} />,
           badgeCount: issuedList.length,
+        },
+        {
+          id: 'history',
+          label: 'Histórico',
+          shortLabel: 'Histórico',
+          icon: <History size={13} />,
+          badgeCount: eventHistory.length || undefined,
         },
       ]}
       footer={
@@ -1487,6 +1572,13 @@ const CertificateIssuer: React.FC<CertificateIssuerProps> = ({ event, isOpen, on
                 ))
               )}
             </div>
+          )}
+
+          {activeTab === 'history' && (
+            <ChangeHistoryPanel
+              entries={eventHistory}
+              emptyMessage="Nenhuma alteração registrada para este evento/certificado ainda."
+            />
           )}
         </div>
     </ThothModalShell>

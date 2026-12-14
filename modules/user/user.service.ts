@@ -1,9 +1,15 @@
 import { db } from "../../firebase";
 import {
+    collection,
+    deleteDoc,
     doc,
-    setDoc,
     getDoc,
+    getDocs,
+    limit,
+    query,
     serverTimestamp,
+    setDoc,
+    where,
     writeBatch
 } from "firebase/firestore";
 
@@ -23,19 +29,49 @@ interface CreateProfileData {
 
 export class UserService {
     /**
-     * Verifica se o nome de usuário já está em uso.
-     * Retorna true se disponível, false se indisponível.
-     * Checa a coleção 'usernames' para garantia de unicidade rápida.
+     * Normaliza um @username removendo '@' inicial, espaços e convertendo para minúsculas.
      */
-    static async checkUsernameAvailability(username: string): Promise<boolean> {
-        const usernameLower = username.trim().toLowerCase();
-        // Verifica constraints básicos
+    static normalizeUsername(username: string): string {
+        return String(username || '').trim().replace(/^@+/, '').toLowerCase();
+    }
+
+    /**
+     * Verifica se o nome de usuário já está em uso por alguma conta ATIVA.
+     * Checa tanto a coleção de índice 'usernames' (ignorando ponteiros órfãos de contas já excluídas)
+     * quanto a coleção 'users' para impedir qualquer duplicação de @username.
+     */
+    static async checkUsernameAvailability(username: string, excludeUid?: string): Promise<boolean> {
+        const usernameLower = this.normalizeUsername(username);
         if (usernameLower.length < 3) return false;
         if (!/^[a-z0-9_.]+$/.test(usernameLower)) return false;
 
+        // 1. Checa índice rápido 'usernames'
         const usernameRef = doc(db, "usernames", usernameLower);
         const snap = await getDoc(usernameRef);
-        return !snap.exists();
+        if (snap.exists()) {
+            const indexedUid = snap.data()?.uid as string | undefined;
+            if (indexedUid && indexedUid !== excludeUid) {
+                // Verifica se o perfil referenciado ainda existe (evita bloqueio por conta já excluída)
+                const ownerSnap = await getDoc(doc(db, "users", indexedUid));
+                if (ownerSnap.exists()) {
+                    return false;
+                }
+            }
+        }
+
+        // 2. Checa coleção 'users' para garantir unicidade mesmo para contas legadas sem índice
+        const candidates = [
+            query(collection(db, "users"), where("username_lower", "==", usernameLower), limit(2)),
+            query(collection(db, "users"), where("username", "==", usernameLower), limit(2)),
+            query(collection(db, "users"), where("username", "==", `@${usernameLower}`), limit(2)),
+        ];
+        for (const q of candidates) {
+            const res = await getDocs(q);
+            const conflict = res.docs.find((d) => d.id !== excludeUid);
+            if (conflict) return false;
+        }
+
+        return true;
     }
 
     /**
@@ -88,9 +124,14 @@ export class UserService {
      */
     static async createCompleteProfile(data: CreateProfileData): Promise<void> {
         const batch = writeBatch(db);
-        const usernameLower = data.username.trim().toLowerCase();
+        const usernameLower = this.normalizeUsername(data.username);
         const emailLower = data.email.trim().toLowerCase();
         const phoneClean = data.phoneNumber.replace(/\D/g, '');
+
+        const isAvailable = await this.checkUsernameAvailability(usernameLower, data.uid);
+        if (!isAvailable) {
+            throw new Error(`O nome de usuário @${usernameLower} já está em uso por outra conta.`);
+        }
 
         // 1. Criar documento do usuário
         const userRef = doc(db, "users", data.uid);
@@ -140,6 +181,7 @@ export class UserService {
 
     /**
      * Atualiza dados parciais do perfil do usuário.
+     * Se o username for alterado, garante unicidade e sincroniza a coleção de índice 'usernames'.
      */
     static async updateProfile(uid: string, data: Partial<CreateProfileData & {
         photoURL: string;
@@ -152,10 +194,62 @@ export class UserService {
         period?: string;
     }>): Promise<void> {
         const userRef = doc(db, "users", uid);
-        await setDoc(userRef, {
+        const payload: Record<string, any> = {
             ...data,
             updatedAt: serverTimestamp()
-        }, { merge: true });
+        };
+
+        if (typeof data.username === 'string' && data.username.trim()) {
+            const nextLower = this.normalizeUsername(data.username);
+            const available = await this.checkUsernameAvailability(nextLower, uid);
+            if (!available) {
+                throw new Error(`O nome de usuário @${nextLower} já está em uso por outra conta.`);
+            }
+            const currentSnap = await getDoc(userRef);
+            const prevLower = currentSnap.exists()
+                ? this.normalizeUsername(currentSnap.data()?.username_lower || currentSnap.data()?.username || '')
+                : '';
+
+            payload.username = nextLower;
+            payload.username_lower = nextLower;
+
+            await setDoc(userRef, payload, { merge: true });
+            await setDoc(doc(db, "usernames", nextLower), {
+                uid,
+                reservedAt: serverTimestamp(),
+            }, { merge: true });
+
+            if (prevLower && prevLower !== nextLower) {
+                await deleteDoc(doc(db, "usernames", prevLower)).catch(() => {});
+            }
+            return;
+        }
+
+        await setDoc(userRef, payload, { merge: true });
+    }
+
+    /**
+     * Remove os índices de unicidade (usernames/emails/phones) quando uma conta é excluída,
+     * impedindo ponteiros órfãos que quebram o redirecionamento de @username.
+     */
+    static async releaseUserIdentifiers(userData: {
+        username?: string;
+        username_lower?: string;
+        email?: string;
+        phoneNumber?: string;
+    }): Promise<void> {
+        const uLower = this.normalizeUsername(userData.username_lower || userData.username || '');
+        if (uLower) {
+            await deleteDoc(doc(db, "usernames", uLower)).catch(() => {});
+        }
+        const eLower = (userData.email || '').trim().toLowerCase();
+        if (eLower) {
+            await deleteDoc(doc(db, "emails", eLower)).catch(() => {});
+        }
+        const pClean = (userData.phoneNumber || '').replace(/\D/g, '');
+        if (pClean.length >= 10) {
+            await deleteDoc(doc(db, "phones", pClean)).catch(() => {});
+        }
     }
 
     /**
@@ -164,22 +258,55 @@ export class UserService {
     static async getUserProfile(uid: string) {
         const userRef = doc(db, "users", uid);
         const snap = await getDoc(userRef);
-        return snap.exists() ? snap.data() : null;
+        return snap.exists() ? { ...snap.data(), uid: snap.id } : null;
     }
 
     /**
-     * Busca o perfil completo de um usuário pelo Username.
-     * Primeiro resolve o username para UID usando a coleção de índice 'usernames',
-     * depois busca o perfil completo.
+     * Busca o perfil completo de um usuário pelo Username (@username ou username).
+     * 1) Tenta resolver rapidamente via coleção 'usernames/{usernameLower}'
+     * 2) Se o índice não existir OU apontar para uma conta já excluída (órfão),
+     *    faz fallback na coleção 'users' e auto-repara o índice 'usernames/{usernameLower}'.
      */
     static async getUserByUsername(username: string) {
-        const usernameLower = username.trim().toLowerCase();
+        const usernameLower = this.normalizeUsername(username);
+        if (!usernameLower) return null;
+
         const usernameRef = doc(db, "usernames", usernameLower);
         const usernameSnap = await getDoc(usernameRef);
 
-        if (!usernameSnap.exists()) return null;
+        if (usernameSnap.exists()) {
+            const uid = usernameSnap.data()?.uid as string | undefined;
+            if (uid) {
+                const profile = await this.getUserProfile(uid);
+                if (profile) return profile;
+            }
+        }
 
-        const uid = usernameSnap.data().uid;
-        return this.getUserProfile(uid);
+        // Fallback resiliente na coleção 'users' (corrige índices órfãos ou contas legadas sem índice)
+        const fallbackQueries = [
+            query(collection(db, "users"), where("username_lower", "==", usernameLower), limit(1)),
+            query(collection(db, "users"), where("username", "==", usernameLower), limit(1)),
+            query(collection(db, "users"), where("username", "==", `@${usernameLower}`), limit(1)),
+        ];
+
+        for (const q of fallbackQueries) {
+            const snap = await getDocs(q);
+            if (!snap.empty) {
+                const foundDoc = snap.docs[0];
+                const foundData = { ...foundDoc.data(), uid: foundDoc.id };
+                // Auto-repara o índice 'usernames/{usernameLower}' para a conta real ativa
+                setDoc(
+                    usernameRef,
+                    {
+                        uid: foundDoc.id,
+                        repairedAt: serverTimestamp(),
+                    },
+                    { merge: true }
+                ).catch(() => {});
+                return foundData;
+            }
+        }
+
+        return null;
     }
 }

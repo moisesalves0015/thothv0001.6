@@ -15,13 +15,20 @@ import {
   Plus,
   Eye,
   Layout,
-  GraduationCap
+  GraduationCap,
+  Sun,
+  Moon,
+  Printer,
+  ShieldCheck
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { signOut } from 'firebase/auth';
 import { auth } from '../../firebase/index';
 import { ChatService } from '../../modules/chat/chat.service';
 import { NotificationService } from '../../modules/notification/notification.service';
+import { PushNotificationService } from '../../modules/notification/push.service';
+import { PrinterService } from '../../modules/print/printer.service';
 
 const UtilityHeader: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -30,7 +37,29 @@ const UtilityHeader: React.FC = () => {
   const [notificationsCount, setNotificationsCount] = useState(0);
   const [messagesCount, setMessagesCount] = useState(0);
 
-  const { user } = useAuth();
+  const { user, userProfile } = useAuth();
+  const { isDarkMode, toggleTheme } = useTheme();
+  const [hasPrinterAccess, setHasPrinterAccess] = useState(false);
+  const roleLower = userProfile?.role?.toLowerCase() || '';
+  const isAdmin = roleLower === 'admin';
+  const hasCrmAccess = isAdmin || roleLower === 'moderador' || roleLower === 'moderator';
+
+  useEffect(() => {
+    const checkAccess = async () => {
+      const role = userProfile?.role ? String(userProfile.role).toLowerCase() : '';
+      if (role === 'admin' || role === 'administrator' || userProfile?.isAdmin === true) {
+        setHasPrinterAccess(true);
+        return;
+      }
+      if (user?.email) {
+        const access = await PrinterService.checkUserPrinterAccess(user.email);
+        setHasPrinterAccess(access);
+      } else {
+        setHasPrinterAccess(false);
+      }
+    };
+    checkAccess();
+  }, [user, userProfile]);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const viewDropdownRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -93,6 +122,9 @@ const UtilityHeader: React.FC = () => {
   const handleLogout = async (e: React.MouseEvent) => {
     e.preventDefault();
     try {
+      if (user?.uid) {
+        await PushNotificationService.unlinkCurrentDevice(user.uid);
+      }
       await signOut(auth);
       setProfileDropdownOpen(false);
       navigate('/login');
@@ -295,7 +327,7 @@ const UtilityHeader: React.FC = () => {
           </button>
 
           {profileDropdownOpen && (
-            <div className="absolute right-0 top-full mt-2 w-52 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-white/40 dark:border-white/10 rounded-2xl shadow-2xl py-2 z-[1001] animate-in fade-in slide-in-from-top-2 duration-300">
+            <div className="absolute right-0 top-full mt-2 w-60 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-white/40 dark:border-white/10 rounded-2xl shadow-2xl py-2 z-[1001] animate-in fade-in slide-in-from-top-2 duration-300">
               <button onClick={() => navigateTo('/perfil')} className="w-full flex items-center gap-3 px-4 py-2 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-[#006c55]/5 hover:text-[#006c55]">
                 <UserIcon size={16} /> Perfil
               </button>
@@ -305,7 +337,44 @@ const UtilityHeader: React.FC = () => {
               <button onClick={() => navigateTo('/suporte')} className="w-full flex items-center gap-3 px-4 py-2 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-[#006c55]/5 hover:text-[#006c55]">
                 <LifeBuoy size={16} /> Suporte
               </button>
-              <div className="h-px bg-slate-100 dark:bg-slate-700 my-2 mx-4"></div>
+
+              <div className="h-px bg-slate-100 dark:bg-slate-800 my-1.5 mx-3" />
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="w-full flex items-center justify-between gap-3 px-4 py-2 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-[#006c55]/5 hover:text-[#006c55]"
+              >
+                <span className="flex items-center gap-3">
+                  {isDarkMode ? <Sun size={16} className="text-amber-400" /> : <Moon size={16} />}
+                  {isDarkMode ? 'Modo Claro' : 'Modo Escuro'}
+                </span>
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                  {isDarkMode ? 'Dark' : 'Light'}
+                </span>
+              </button>
+
+              {(isAdmin || hasPrinterAccess) && (
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/printers/login')}
+                  className="w-full flex items-center gap-3 px-4 py-2 text-sm font-bold text-[#006c55] dark:text-emerald-400 hover:bg-[#006c55]/10"
+                >
+                  <Printer size={16} /> Área Gráfica
+                </button>
+              )}
+
+              {hasCrmAccess && (
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/portal-ultra-secreto-thoth-crm/monitoramento')}
+                  className="w-full flex items-center gap-3 px-4 py-2 text-sm font-bold text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10"
+                >
+                  <ShieldCheck size={16} /> Painel Admin
+                </button>
+              )}
+
+              <div className="h-px bg-slate-100 dark:bg-slate-800 my-1.5 mx-3"></div>
               <a href="#" onClick={handleLogout} className="flex items-center gap-3 px-4 py-2 text-sm font-black text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20">
                 <LogOut size={16} /> Sair
               </a>

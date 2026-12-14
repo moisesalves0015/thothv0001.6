@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Settings as SettingsIcon,
   Bell,
@@ -15,19 +15,112 @@ import {
   Image as ImageIcon,
   Upload,
   Trash2,
-  Loader2
+  Loader2,
+  BellOff,
+  EyeOff,
+  AlertTriangle
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { StorageService } from '../../modules/storage/storage.service';
+import { PushNotificationService } from '../../modules/notification/push.service';
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  NOTIFICATION_CATEGORY_META,
+  NotificationCategory,
+  NotificationPreferences,
+  PushDeviceRecord,
+} from '../../modules/notification/push.utils';
 
 const Settings: React.FC = () => {
   const { isDarkMode, toggleTheme, backgroundImage, setAppBackground } = useTheme();
   const { user } = useAuth();
-  const [notifications, setNotifications] = useState(true);
   const [privacy, setPrivacy] = useState(false);
   const [lang, setLang] = useState('Português (BR)');
   const [isUploadingBg, setIsUploadingBg] = useState(false);
+
+  // Estado real de Push PWA + Preferências + Dispositivos registrados
+  const [pushEnv, setPushEnv] = useState(() => PushNotificationService.getEnvironmentStatus());
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
+  const [devices, setDevices] = useState<PushDeviceRecord[]>([]);
+  const [loadingPush, setLoadingPush] = useState(false);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const currentDeviceId = PushNotificationService.getCurrentDeviceId();
+  const isCurrentDeviceRegistered = devices.some((d) => d.deviceId === currentDeviceId && d.active);
+
+  const loadPushState = async () => {
+    if (!user?.uid) return;
+    setPushEnv(PushNotificationService.getEnvironmentStatus());
+    try {
+      const [prefs, devs] = await Promise.all([
+        PushNotificationService.getUserPreferences(user.uid),
+        PushNotificationService.listUserDevices(user.uid),
+      ]);
+      setNotifPrefs(prefs);
+      setDevices(devs);
+    } catch {
+      // silencioso
+    }
+  };
+
+  useEffect(() => {
+    loadPushState();
+  }, [user?.uid]);
+
+  const handleEnablePush = async () => {
+    if (!user?.uid) return;
+    setLoadingPush(true);
+    try {
+      const res = await PushNotificationService.enablePushOnThisDevice(user.uid);
+      setPushEnv(PushNotificationService.getEnvironmentStatus());
+      if (res.ok) {
+        toast.success(res.message);
+        await loadPushState();
+      } else {
+        toast.error(res.message);
+      }
+    } finally {
+      setLoadingPush(false);
+    }
+  };
+
+  const handleDisablePushThisDevice = async () => {
+    if (!user?.uid) return;
+    setLoadingPush(true);
+    try {
+      await PushNotificationService.unlinkCurrentDevice(user.uid);
+      toast.info('Notificações push desativadas neste dispositivo.');
+      await loadPushState();
+    } finally {
+      setLoadingPush(false);
+    }
+  };
+
+  const handleUpdatePrefs = async (next: NotificationPreferences) => {
+    if (!user?.uid) return;
+    setNotifPrefs(next);
+    setSavingPrefs(true);
+    try {
+      await PushNotificationService.saveUserPreferences(user.uid, next);
+      toast.success('Preferências de notificação salvas.');
+    } catch {
+      toast.error('Não foi possível salvar preferências.');
+    } finally {
+      setSavingPrefs(false);
+    }
+  };
+
+  const handleRemoveDevice = async (deviceId: string) => {
+    if (!user?.uid) return;
+    try {
+      await PushNotificationService.removeUserDevice(user.uid, deviceId);
+      setDevices((prev) => prev.filter((d) => d.deviceId !== deviceId));
+      toast.success('Dispositivo desvinculado.');
+    } catch {
+      toast.error('Erro ao remover dispositivo.');
+    }
+  };
 
   const handleBgUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -165,18 +258,164 @@ const Settings: React.FC = () => {
             </h3>
 
             <div className="space-y-3">
-              {/* NOTIFICAÇÕES */}
-              <div className="flex items-center justify-between p-4 bg-white/50 dark:bg-slate-800/40 border border-white dark:border-white/5 rounded-2xl transition-all shadow-sm">
-                <div className="flex items-center gap-4">
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-sm ${notifications ? 'bg-blue-50 text-blue-500' : 'bg-slate-100 text-slate-400'}`}>
-                    <Bell size={18} fill={notifications ? "currentColor" : "none"} />
+              {/* CENTRAL REAL DE NOTIFICAÇÕES PUSH PWA & PREFERÊNCIAS */}
+              <div className="p-4 bg-white/60 dark:bg-slate-800/40 border border-white dark:border-white/5 rounded-2xl space-y-4 shadow-sm">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3.5">
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-sm ${isCurrentDeviceRegistered ? 'bg-[#006c55]/15 text-[#006c55] dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
+                      {isCurrentDeviceRegistered ? <Bell size={18} /> : <BellOff size={18} />}
+                    </div>
+                    <div>
+                      <p className="text-[13px] font-black text-slate-800 dark:text-slate-100">Notificações Push (PWA / FCM)</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+                        {isCurrentDeviceRegistered
+                          ? 'Este dispositivo está registrado para receber alertas de chat, avisos e lembretes.'
+                          : pushEnv.reason === 'ios_needs_pwa_install'
+                          ? 'No iOS, instale o THOTH na Tela de Início para habilitar push.'
+                          : !pushEnv.supported
+                          ? 'Navegador sem suporte a Web Push (a central in-app continua ativa).'
+                          : pushEnv.permission === 'denied'
+                          ? 'Permissão bloqueada no navegador. Reative nas configurações do site.'
+                          : 'Ative para receber mensagens do chat, avisos e lembretes fora do app.'}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-[13px] font-black text-slate-800 dark:text-slate-100">Notificações em Tempo Real</p>
-                    <p className="text-[11px] text-slate-400 font-bold uppercase tracking-tighter">Alertas Thoth via Browser</p>
+
+                  {pushEnv.supported && pushEnv.permission !== 'denied' && (
+                    isCurrentDeviceRegistered ? (
+                      <button
+                        type="button"
+                        disabled={loadingPush}
+                        onClick={handleDisablePushThisDevice}
+                        className="h-9 px-3.5 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 shrink-0 inline-flex items-center gap-1.5"
+                      >
+                        {loadingPush && <Loader2 size={13} className="animate-spin" />}
+                        Desativar neste dispositivo
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={loadingPush}
+                        onClick={handleEnablePush}
+                        className="h-9 px-4 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-xs font-bold shrink-0 inline-flex items-center gap-1.5 shadow-sm"
+                      >
+                        {loadingPush ? <Loader2 size={13} className="animate-spin" /> : <Bell size={13} />}
+                        Ativar neste dispositivo
+                      </button>
+                    )
+                  )}
+                </div>
+
+                {pushEnv.permission === 'denied' && (
+                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 text-[11px] text-amber-800 dark:text-amber-200 flex items-start gap-2">
+                    <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                    <span>
+                      A permissão de notificações foi negada neste navegador. Clique no ícone de cadeado/ajustes ao lado do endereço do site, altere <strong>Notificações</strong> para <strong>Permitir</strong> e recarregue a página.
+                    </span>
+                  </div>
+                )}
+
+                {/* Preferência de privacidade na tela bloqueada */}
+                <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200/70 dark:border-white/10">
+                  <div className="flex items-center gap-3">
+                    <EyeOff size={16} className="text-slate-400 shrink-0" />
+                    <div>
+                      <p className="text-xs font-bold text-slate-800 dark:text-slate-100">Prévia de conteúdo sensível no push</p>
+                      <p className="text-[10.5px] text-slate-500">
+                        Desativado por padrão para não exibir o texto de mensagens privadas na tela bloqueada.
+                      </p>
+                    </div>
+                  </div>
+                  <Toggle
+                    active={notifPrefs.showSensitivePreview}
+                    onToggle={() =>
+                      handleUpdatePrefs({
+                        ...notifPrefs,
+                        showSensitivePreview: !notifPrefs.showSensitivePreview,
+                      })
+                    }
+                  />
+                </div>
+
+                {/* Categorias reais implementadas */}
+                <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                      Categorias de Push
+                    </span>
+                    {savingPrefs && <Loader2 size={12} className="animate-spin text-[#006c55]" />}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(Object.keys(NOTIFICATION_CATEGORY_META) as NotificationCategory[]).map((cat) => (
+                      <label
+                        key={cat}
+                        className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/70 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <span className="text-xs font-bold text-slate-800 dark:text-slate-100 block truncate">
+                            {NOTIFICATION_CATEGORY_META[cat].label}
+                          </span>
+                          <span className="text-[10px] text-slate-500 block truncate">
+                            {NOTIFICATION_CATEGORY_META[cat].description}
+                          </span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={notifPrefs.categories[cat] !== false}
+                          onChange={(e) =>
+                            handleUpdatePrefs({
+                              ...notifPrefs,
+                              categories: {
+                                ...notifPrefs.categories,
+                                [cat]: e.target.checked,
+                              },
+                            })
+                          }
+                          className="rounded accent-[#006c55] shrink-0"
+                        />
+                      </label>
+                    ))}
                   </div>
                 </div>
-                <Toggle active={notifications} onToggle={() => setNotifications(!notifications)} />
+
+                {/* Dispositivos registrados (sem expor token bruto) */}
+                {devices.length > 0 && (
+                  <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 space-y-2">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                      <Smartphone size={11} /> Instalações Notificáveis ({devices.length})
+                    </span>
+                    <div className="space-y-1.5">
+                      {devices.map((dev) => (
+                        <div
+                          key={dev.deviceId}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/70 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                              {dev.label}
+                              {dev.deviceId === currentDeviceId && (
+                                <span className="ml-1.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-[#006c55]/10 text-[#006c55] dark:text-emerald-400">
+                                  Este dispositivo
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-[10px] text-slate-400 font-mono">
+                              ID mascarado: {dev.tokenFingerprint}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDevice(dev.deviceId)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20"
+                            title="Revogar notificações neste dispositivo"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* PRIVACIDADE */}

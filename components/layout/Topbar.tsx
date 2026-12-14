@@ -27,6 +27,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { ChatService } from '../../modules/chat/chat.service';
 import { PrinterService } from '../../modules/print/printer.service';
+import { PushNotificationService } from '../../modules/notification/push.service';
 
 const avatarUrls = [
   "https://api.dicebear.com/7.x/avataaars/svg?seed=Moisés",
@@ -38,6 +39,12 @@ interface ProfileDropdownProps {
   onProfileClick?: () => void;
   onSettingsClick?: () => void;
   onSupportClick?: () => void;
+  onToggleTheme?: () => void;
+  isDarkMode?: boolean;
+  showPrinterAccess?: boolean;
+  onPrinterClick?: () => void;
+  showAdminAccess?: boolean;
+  onAdminClick?: () => void;
   onLogoutClick?: () => void;
   isOpen?: boolean;
 }
@@ -46,6 +53,12 @@ const ProfileDropdown: React.FC<ProfileDropdownProps> = ({
   onProfileClick,
   onSettingsClick,
   onSupportClick,
+  onToggleTheme,
+  isDarkMode = false,
+  showPrinterAccess = false,
+  onPrinterClick,
+  showAdminAccess = false,
+  onAdminClick,
   onLogoutClick,
   isOpen = true,
 }) => {
@@ -57,14 +70,14 @@ const ProfileDropdown: React.FC<ProfileDropdownProps> = ({
   };
 
   return (
-    <div className="absolute right-0 top-[50px] bg-white rounded-[16px] shadow-[0_20px_50px_rgba(0,0,0,0.2)] border border-black/5 min-w-[200px] p-[8px] z-[1002] flex flex-col animate-in fade-in slide-in-from-top-2 duration-200">
-      <div className="px-3 py-2 mb-1 border-bottom border-slate-50">
+    <div className="absolute right-0 top-[50px] bg-white dark:bg-slate-900 rounded-[16px] shadow-[0_20px_50px_rgba(0,0,0,0.2)] border border-black/5 dark:border-white/10 min-w-[225px] p-[8px] z-[1002] flex flex-col animate-in fade-in slide-in-from-top-2 duration-200">
+      <div className="px-3 py-2 mb-1 border-b border-slate-100 dark:border-slate-800">
         <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Minha Conta</span>
       </div>
       <a
         href="#"
         onClick={(e) => handleClick(e, onProfileClick)}
-        className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-700 no-underline hover:bg-[#006c55]/5 hover:text-[#006c55] transition-all font-medium"
+        className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-700 dark:text-slate-200 no-underline hover:bg-[#006c55]/5 hover:text-[#006c55] transition-all font-medium"
       >
         <User size={18} />
         Meu Perfil
@@ -72,7 +85,7 @@ const ProfileDropdown: React.FC<ProfileDropdownProps> = ({
       <a
         href="#"
         onClick={(e) => handleClick(e, onSettingsClick)}
-        className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-700 no-underline hover:bg-[#006c55]/5 hover:text-[#006c55] transition-all font-medium"
+        className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-700 dark:text-slate-200 no-underline hover:bg-[#006c55]/5 hover:text-[#006c55] transition-all font-medium"
       >
         <Settings size={18} />
         Configuração
@@ -80,16 +93,55 @@ const ProfileDropdown: React.FC<ProfileDropdownProps> = ({
       <a
         href="#"
         onClick={(e) => handleClick(e, onSupportClick)}
-        className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-700 no-underline hover:bg-[#006c55]/5 hover:text-[#006c55] transition-all font-medium"
+        className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-700 dark:text-slate-200 no-underline hover:bg-[#006c55]/5 hover:text-[#006c55] transition-all font-medium"
       >
         <LifeBuoy size={18} />
         Suporte
       </a>
-      <div className="h-px bg-slate-100 my-1 mx-2"></div>
+
+      <div className="h-px bg-slate-100 dark:bg-slate-800 my-1 mx-2"></div>
+
+      <button
+        type="button"
+        onClick={onToggleTheme}
+        className="flex items-center justify-between gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-700 dark:text-slate-200 hover:bg-[#006c55]/5 hover:text-[#006c55] transition-all font-medium text-left"
+      >
+        <span className="flex items-center gap-[12px]">
+          {isDarkMode ? <Sun size={18} className="text-amber-400" /> : <Moon size={18} />}
+          {isDarkMode ? 'Modo Claro' : 'Modo Escuro'}
+        </span>
+        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+          {isDarkMode ? 'Dark' : 'Light'}
+        </span>
+      </button>
+
+      {showPrinterAccess && (
+        <a
+          href="#"
+          onClick={(e) => handleClick(e, onPrinterClick)}
+          className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-[#006c55] dark:text-emerald-400 no-underline hover:bg-[#006c55]/10 transition-all font-semibold"
+        >
+          <Printer size={18} />
+          Área Gráfica
+        </a>
+      )}
+
+      {showAdminAccess && (
+        <a
+          href="#"
+          onClick={(e) => handleClick(e, onAdminClick)}
+          className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-900 dark:text-white no-underline hover:bg-slate-100 dark:hover:bg-white/10 transition-all font-semibold"
+        >
+          <ShieldCheck size={18} />
+          Painel Admin
+        </a>
+      )}
+
+      <div className="h-px bg-slate-100 dark:bg-slate-800 my-1 mx-2"></div>
       <a
         href="#"
         onClick={(e) => handleClick(e, onLogoutClick)}
-        className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-red-500 no-underline hover:bg-red-50 transition-all font-bold"
+        className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-red-500 no-underline hover:bg-red-50 dark:hover:bg-red-900/20 transition-all font-bold"
       >
         <LogOut size={18} />
         Sair da conta
@@ -177,6 +229,9 @@ const Topbar = () => {
 
   const handleLogout = async () => {
     try {
+      if (user?.uid) {
+        await PushNotificationService.unlinkCurrentDevice(user.uid);
+      }
       await signOut(auth);
       closeAll();
       navigate('/');
@@ -256,6 +311,12 @@ const Topbar = () => {
               onProfileClick={() => navigateTo('/perfil')}
               onSettingsClick={() => navigateTo('/configuracoes')}
               onSupportClick={() => navigateTo('/suporte')}
+              onToggleTheme={toggleTheme}
+              isDarkMode={isDarkMode}
+              showPrinterAccess={isAdmin || hasPrinterAccess}
+              onPrinterClick={() => navigateTo('/printers/login')}
+              showAdminAccess={hasCrmAccess}
+              onAdminClick={() => navigateTo('/portal-ultra-secreto-thoth-crm/monitoramento')}
               onLogoutClick={handleLogout}
             />
           </div>

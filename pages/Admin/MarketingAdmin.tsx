@@ -27,6 +27,7 @@ import {
   AlertTriangle,
   Layers,
   Clock,
+  History,
 } from 'lucide-react';
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
@@ -53,12 +54,15 @@ import {
   AdObjective,
   AdStatus,
   AdSurfaceId,
+  AdDeliveryFrequency,
   DeviceAdStyle,
   AD_PLACEMENTS_CONFIG,
   AD_FORMATS_CONFIG,
   AD_SURFACES,
+  AD_FREQUENCY_META,
   calculateCtr,
   computeMarketingSummary,
+  describeDeliveryAlgorithm,
   getCampaignQualityWarnings,
   getDefaultFormatForPlacement,
   resolveAdFormat,
@@ -69,6 +73,13 @@ import {
 import FeedNativeAdCard from '../../components/shared/FeedNativeAdCard';
 import BoxOverlayAd from '../../components/shared/BoxOverlayAd';
 import ThothModalShell from '../../components/shared/ThothModalShell';
+import ChangeHistoryPanel from '../../components/shared/ChangeHistoryPanel';
+import {
+  ChangeHistoryEntry,
+  appendChangeHistory,
+  computeFieldDiffs,
+  createChangeHistoryEntry,
+} from '../../modules/audit/change-history.utils';
 
 const PLACEMENT_META = AD_PLACEMENTS_CONFIG;
 
@@ -126,9 +137,15 @@ interface CampaignFormState {
   status: AdStatus;
   priority: number;
   displayOrder: number;
-  targetRole: 'all' | 'Estudante' | 'Professor';
+  deliveryFrequency: AdDeliveryFrequency;
+  cooldownMinutes: number;
+  everyNLoads: number;
+  maxViewsPerDay: number;
+  targetRoles: Array<'all' | 'Estudante' | 'Professor' | 'Admin'>;
   universitiesText: string;
   coursesText: string;
+  specificUsersText: string;
+  excludedUsersText: string;
   startDate: string;
   endDate: string;
   totalBRL: number;
@@ -178,9 +195,15 @@ const EMPTY_FORM: CampaignFormState = {
   status: 'active',
   priority: 5,
   displayOrder: 1,
-  targetRole: 'all',
+  deliveryFrequency: 'always',
+  cooldownMinutes: 15,
+  everyNLoads: 2,
+  maxViewsPerDay: 3,
+  targetRoles: ['all'],
   universitiesText: '',
   coursesText: '',
+  specificUsersText: '',
+  excludedUsersText: '',
   startDate: '',
   endDate: '',
   totalBRL: 0,
@@ -188,7 +211,7 @@ const EMPTY_FORM: CampaignFormState = {
 };
 
 const MarketingAdmin: React.FC = () => {
-  const { user } = useAuth();
+  const { user, userProfile } = useAuth();
   const [campaigns, setCampaigns] = useState<AdCampaign[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -199,9 +222,10 @@ const MarketingAdmin: React.FC = () => {
   // Create / Edit Studio Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingCampaign, setEditingCampaign] = useState<AdCampaign | null>(null);
   const [form, setForm] = useState<CampaignFormState>(EMPTY_FORM);
   const [initialFormSnapshot, setInitialFormSnapshot] = useState<string>('');
-  const [modalTab, setModalTab] = useState<'campaign' | 'creative' | 'style' | 'audience'>('campaign');
+  const [modalTab, setModalTab] = useState<'campaign' | 'creative' | 'style' | 'audience' | 'history'>('campaign');
   const [styleDevice, setStyleDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [previewDevice, setPreviewDevice] = useState<'mobile' | 'tablet' | 'desktop'>('desktop');
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -293,6 +317,7 @@ const MarketingAdmin: React.FC = () => {
 
   const openCreateModal = () => {
     setEditingId(null);
+    setEditingCampaign(null);
     setForm(EMPTY_FORM);
     setInitialFormSnapshot(JSON.stringify(EMPTY_FORM));
     setModalTab('campaign');
@@ -301,6 +326,7 @@ const MarketingAdmin: React.FC = () => {
 
   const openEditModal = (c: AdCampaign) => {
     setEditingId(c.id);
+    setEditingCampaign(c);
     const loadedForm: CampaignFormState = {
       name: c.name || '',
       advertiser: c.advertiser || '',
@@ -344,9 +370,15 @@ const MarketingAdmin: React.FC = () => {
       status: c.status || 'active',
       priority: c.priority || 5,
       displayOrder: typeof c.displayOrder === 'number' ? c.displayOrder : 1,
-      targetRole: c.targeting?.roles?.[0] || 'all',
+      deliveryFrequency: c.deliveryFrequency || 'always',
+      cooldownMinutes: typeof c.cooldownMinutes === 'number' ? c.cooldownMinutes : 15,
+      everyNLoads: typeof c.everyNLoads === 'number' ? c.everyNLoads : 2,
+      maxViewsPerDay: typeof c.maxViewsPerDay === 'number' ? c.maxViewsPerDay : 3,
+      targetRoles: c.targeting?.roles?.length ? (c.targeting.roles as any) : ['all'],
       universitiesText: (c.targeting?.universities || []).join(', '),
       coursesText: (c.targeting?.courses || []).join(', '),
+      specificUsersText: (c.targeting?.specificUsers || []).join(', '),
+      excludedUsersText: (c.targeting?.excludedUsers || []).join(', '),
       startDate: c.schedule?.startAt ? new Date(c.schedule.startAt).toISOString().slice(0, 10) : '',
       endDate: c.schedule?.endAt ? new Date(c.schedule.endAt).toISOString().slice(0, 10) : '',
       totalBRL: c.budget?.totalBRL || 0,
@@ -427,8 +459,12 @@ const MarketingAdmin: React.FC = () => {
         status: effectiveStatus,
         priority: Math.min(10, Math.max(1, Number(form.priority) || 5)),
         displayOrder: Math.max(1, Number(form.displayOrder) || 1),
+        deliveryFrequency: form.deliveryFrequency,
+        cooldownMinutes: Math.max(1, Number(form.cooldownMinutes) || 15),
+        everyNLoads: Math.max(1, Number(form.everyNLoads) || 2),
+        maxViewsPerDay: Math.max(1, Number(form.maxViewsPerDay) || 3),
         targeting: {
-          roles: [form.targetRole],
+          roles: form.targetRoles.length > 0 ? form.targetRoles : ['all'],
           universities: form.universitiesText
             .split(',')
             .map((s) => s.trim())
@@ -436,6 +472,14 @@ const MarketingAdmin: React.FC = () => {
           courses: form.coursesText
             .split(',')
             .map((s) => s.trim())
+            .filter(Boolean),
+          specificUsers: form.specificUsersText
+            .split(',')
+            .map((s) => s.trim().replace(/^@/, ''))
+            .filter(Boolean),
+          excludedUsers: form.excludedUsersText
+            .split(',')
+            .map((s) => s.trim().replace(/^@/, ''))
             .filter(Boolean),
         },
         schedule: {
@@ -452,7 +496,77 @@ const MarketingAdmin: React.FC = () => {
       };
 
       if (editingId) {
-        await updateDoc(doc(db, 'adCampaigns', editingId), payload);
+        const beforeObj = {
+          name: editingCampaign?.name || '',
+          advertiser: editingCampaign?.advertiser || '',
+          placement: editingCampaign?.placement || '',
+          format: editingCampaign?.format || '',
+          status: editingCampaign?.status || '',
+          headline: editingCampaign?.headline || '',
+          description: editingCampaign?.description || '',
+          ctaLabel: editingCampaign?.ctaLabel || '',
+          destinationUrl: editingCampaign?.destinationUrl || '',
+          imageUrl: editingCampaign?.imageUrl || '',
+          priority: editingCampaign?.priority ?? 5,
+          countdownSeconds: editingCampaign?.countdownSeconds ?? 5,
+          showHeadline: editingCampaign?.showHeadline !== false,
+          showDescription: editingCampaign?.showDescription !== false,
+          showImage: editingCampaign?.showImage !== false,
+          showCta: editingCampaign?.showCta !== false,
+          showBadge: editingCampaign?.showBadge !== false,
+        };
+        const afterObj = {
+          name: payload.name,
+          advertiser: payload.advertiser,
+          placement: payload.placement,
+          format: payload.format,
+          status: payload.status,
+          headline: payload.headline,
+          description: payload.description,
+          ctaLabel: payload.ctaLabel,
+          destinationUrl: payload.destinationUrl,
+          imageUrl: payload.imageUrl,
+          priority: payload.priority,
+          countdownSeconds: payload.countdownSeconds,
+          showHeadline: payload.showHeadline,
+          showDescription: payload.showDescription,
+          showImage: payload.showImage,
+          showCta: payload.showCta,
+          showBadge: payload.showBadge,
+        };
+        const diffs = computeFieldDiffs(beforeObj, afterObj, {
+          name: 'Nome',
+          advertiser: 'Anunciante',
+          placement: 'Local (Placement)',
+          format: 'Formato',
+          status: 'Status',
+          headline: 'Título',
+          description: 'Descrição',
+          ctaLabel: 'Botão CTA',
+          destinationUrl: 'Link de destino',
+          imageUrl: 'Imagem',
+          priority: 'Prioridade',
+          countdownSeconds: 'Contagem Overlay (s)',
+          showHeadline: 'Exibir Título',
+          showDescription: 'Exibir Descrição',
+          showImage: 'Exibir Imagem',
+          showCta: 'Exibir Botão CTA',
+          showBadge: 'Exibir Selo',
+        });
+        const historyEntry = createChangeHistoryEntry({
+          authUser: user,
+          userProfile,
+          action: 'Editou campanha',
+          summary:
+            diffs.length > 0
+              ? `Atualizou ${diffs.length} campo(s) na campanha "${payload.name}".`
+              : `Salvou alterações na campanha "${payload.name}".`,
+          changes: diffs,
+        });
+        await updateDoc(doc(db, 'adCampaigns', editingId), {
+          ...payload,
+          changeHistory: appendChangeHistory((editingCampaign as any)?.changeHistory, historyEntry),
+        });
         await AdminService.logAction({
           action: 'UPDATE_AD_CAMPAIGN',
           targetCollection: 'adCampaigns',
@@ -467,10 +581,17 @@ const MarketingAdmin: React.FC = () => {
             : 'Campanha atualizada com sucesso!'
         );
       } else {
+        const historyEntry = createChangeHistoryEntry({
+          authUser: user,
+          userProfile,
+          action: effectiveStatus === 'draft' ? 'Criou rascunho de campanha' : 'Criou campanha',
+          summary: `Campanha "${payload.name}" criada em ${PLACEMENT_META[payload.placement]?.short || payload.placement} (${effectiveStatus}).`,
+        });
         const ref = await addDoc(collection(db, 'adCampaigns'), {
           ...payload,
           impressions: 0,
           clicks: 0,
+          changeHistory: [historyEntry],
           createdAt: Date.now(),
           createdBy: user?.email || user?.uid || 'admin',
         });
@@ -502,8 +623,18 @@ const MarketingAdmin: React.FC = () => {
   const handleTogglePlayPause = async (c: AdCampaign) => {
     const nextStatus: AdStatus = c.status === 'active' ? 'paused' : 'active';
     try {
+      const historyEntry = createChangeHistoryEntry({
+        authUser: user,
+        userProfile,
+        action: nextStatus === 'active' ? 'Ativou campanha' : 'Pausou campanha',
+        summary: `Status alterado de "${c.status}" para "${nextStatus}".`,
+        changes: [
+          { field: 'status', label: 'Status', before: c.status, after: nextStatus },
+        ],
+      });
       await updateDoc(doc(db, 'adCampaigns', c.id), {
         status: nextStatus,
+        changeHistory: appendChangeHistory((c as any).changeHistory, historyEntry),
         updatedAt: Date.now(),
       });
       await AdminService.logAction({
@@ -891,6 +1022,19 @@ const MarketingAdmin: React.FC = () => {
           },
           { id: 'style', label: '3. Estilo (PC / Celular)', shortLabel: 'Estilo', icon: <Sliders size={13} /> },
           { id: 'audience', label: '4. Público & Agenda', shortLabel: 'Agenda', icon: <Target size={13} /> },
+          ...(editingId
+            ? [
+                {
+                  id: 'history',
+                  label: '5. Histórico',
+                  shortLabel: 'Histórico',
+                  icon: <History size={13} />,
+                  badgeCount: Array.isArray((editingCampaign as any)?.changeHistory)
+                    ? (editingCampaign as any).changeHistory.length || undefined
+                    : undefined,
+                },
+              ]
+            : []),
         ]}
         footer={
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -1552,62 +1696,209 @@ const MarketingAdmin: React.FC = () => {
               );
             })()}
 
-            {/* ABA 4: PÚBLICO & PERÍODO DE PUBLICAÇÃO */}
+            {/* ABA 4: ALGORITMO DE ENTREGA, FREQUÊNCIA, PÚBLICO & AGENDA */}
             {modalTab === 'audience' && (
               <div className="space-y-4">
+                {/* 1. Algoritmo de Frequência / Recorrência */}
+                <div className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-950/70 border border-slate-200/90 dark:border-slate-800 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                      <Clock size={12} className="text-[#006c55]" /> Algoritmo de Frequência &amp; Recorrência
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#006c55]/10 text-[#006c55] dark:text-emerald-300">
+                      {AD_FREQUENCY_META[form.deliveryFrequency].short}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(Object.keys(AD_FREQUENCY_META) as AdDeliveryFrequency[]).map((modeKey) => {
+                      const meta = AD_FREQUENCY_META[modeKey];
+                      const active = form.deliveryFrequency === modeKey;
+                      return (
+                        <button
+                          key={modeKey}
+                          type="button"
+                          onClick={() => setForm({ ...form, deliveryFrequency: modeKey })}
+                          className={`text-left p-2.5 rounded-xl border transition-all ${
+                            active
+                              ? 'bg-[#006c55]/10 border-[#006c55] text-slate-900 dark:text-white shadow-xs'
+                              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-[#006c55]/40'
+                          }`}
+                        >
+                          <div className="text-[11px] font-bold flex items-center justify-between gap-1">
+                            <span>{meta.label}</span>
+                            {active && <span className="w-2 h-2 rounded-full bg-[#006c55]" />}
+                          </div>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                            {meta.description}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {form.deliveryFrequency === 'cooldown_minutes' && (
+                    <div className="flex items-center gap-3 pt-1">
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Intervalo para reaparecer após fechar (minutos):
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={1440}
+                        value={form.cooldownMinutes}
+                        onChange={(e) => setForm({ ...form, cooldownMinutes: Number(e.target.value) })}
+                        className="w-24 h-8 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  )}
+
+                  {form.deliveryFrequency === 'every_n_loads' && (
+                    <div className="flex items-center gap-3 pt-1">
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Exibir a cada quantos carregamentos da página:
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={form.everyNLoads}
+                        onChange={(e) => setForm({ ...form, everyNLoads: Number(e.target.value) })}
+                        className="w-24 h-8 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  )}
+
+                  {form.deliveryFrequency === 'max_per_day' && (
+                    <div className="flex items-center gap-3 pt-1">
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Máximo de exibições por dia por usuário:
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={form.maxViewsPerDay}
+                        onChange={(e) => setForm({ ...form, maxViewsPerDay: Number(e.target.value) })}
+                        className="w-24 h-8 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  )}
+
+                  <div className="px-3 py-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 text-[11px] text-emerald-900 dark:text-emerald-200">
+                    <strong>Regra ativa do algoritmo:</strong>{' '}
+                    {describeDeliveryAlgorithm(form)}
+                  </div>
+                </div>
+
+                {/* 2. Segmentação de Público (Multi-Papel + Universidades + Cursos + Usuários específicos) */}
                 <div className="space-y-3">
                   <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                     <Target size={12} /> Segmentação de Público
                   </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
-                        Público-alvo
-                      </label>
-                      <select
-                        value={form.targetRole}
-                        onChange={(e) => setForm({ ...form, targetRole: e.target.value as any })}
-                        className="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
-                      >
-                        <option value="all">Todos os usuários</option>
-                        <option value="Estudante">Apenas Estudantes</option>
-                        <option value="Professor">Apenas Professores</option>
-                      </select>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block">
+                      Tipos de usuário que verão este anúncio
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: 'all', label: 'Todos os usuários' },
+                          { id: 'Estudante', label: 'Estudantes' },
+                          { id: 'Professor', label: 'Professores' },
+                          { id: 'Admin', label: 'Administradores' },
+                        ] as const
+                      ).map((r) => {
+                        const selected = form.targetRoles.includes(r.id);
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => {
+                              if (r.id === 'all') {
+                                setForm({ ...form, targetRoles: ['all'] });
+                                return;
+                              }
+                              const withoutAll = form.targetRoles.filter((x) => x !== 'all');
+                              const next = withoutAll.includes(r.id)
+                                ? withoutAll.filter((x) => x !== r.id)
+                                : [...withoutAll, r.id];
+                              setForm({
+                                ...form,
+                                targetRoles: next.length > 0 ? next : ['all'],
+                              });
+                            }}
+                            className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all ${
+                              selected
+                                ? 'bg-[#006c55] text-white border-[#006c55]'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {r.label}
+                          </button>
+                        );
+                      })}
                     </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
-                        Universidades (vírgula)
+                        Universidades (separadas por vírgula)
                       </label>
                       <input
                         type="text"
                         value={form.universitiesText}
                         onChange={(e) => setForm({ ...form, universitiesText: e.target.value })}
-                        placeholder="Vazio = todas"
+                        placeholder="Vazio = todas as universidades"
                         className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
                       />
                     </div>
                     <div>
                       <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
-                        Cursos (vírgula)
+                        Cursos (separados por vírgula)
                       </label>
                       <input
                         type="text"
                         value={form.coursesText}
                         onChange={(e) => setForm({ ...form, coursesText: e.target.value })}
-                        placeholder="Vazio = todos"
+                        placeholder="Vazio = todos os cursos"
+                        className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        Apenas usuários específicos (@username ou UID)
+                      </label>
+                      <input
+                        type="text"
+                        value={form.specificUsersText}
+                        onChange={(e) => setForm({ ...form, specificUsersText: e.target.value })}
+                        placeholder="Vazio = todos · Ex: @moises, @teste"
+                        className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                        Ocultar para usuários (@username ou UID)
+                      </label>
+                      <input
+                        type="text"
+                        value={form.excludedUsersText}
+                        onChange={(e) => setForm({ ...form, excludedUsersText: e.target.value })}
+                        placeholder="Opcional · Ex: @conta_teste"
                         className="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
                       />
                     </div>
                   </div>
                 </div>
 
+                {/* 3. Período de Publicação & Limites */}
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
                   <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                     <Calendar size={12} /> Período de Publicação &amp; Limites
                   </span>
-                  <p className="text-[11px] text-slate-500">
-                    Define entre quais datas a campanha pode ser entregue (diferente do tempo em segundos de exposição do Overlay).
-                  </p>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div>
                       <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
@@ -1660,6 +1951,18 @@ const MarketingAdmin: React.FC = () => {
                   </div>
                 </div>
               </div>
+            )}
+
+            {/* ABA 5: HISTÓRICO DE ALTERAÇÕES */}
+            {modalTab === 'history' && (
+              <ChangeHistoryPanel
+                entries={
+                  Array.isArray((editingCampaign as any)?.changeHistory)
+                    ? ((editingCampaign as any).changeHistory as ChangeHistoryEntry[])
+                    : []
+                }
+                emptyMessage="Nenhuma alteração registrada para esta campanha ainda."
+              />
             )}
           </div>
 
@@ -1868,7 +2171,14 @@ const MarketingAdmin: React.FC = () => {
                   Superfície: <strong>{AD_SURFACES[currentSurfaceInfo.surfaceId]?.label}</strong>
                 </p>
                 <p>
-                  Público: <strong>{form.targetRole === 'all' ? 'Todos' : form.targetRole}</strong>
+                  Público:{' '}
+                  <strong>
+                    {form.targetRoles.includes('all') ? 'Todos os usuários' : form.targetRoles.join(', ')}
+                  </strong>
+                </p>
+                <p>
+                  Frequência:{' '}
+                  <strong>{AD_FREQUENCY_META[form.deliveryFrequency].label}</strong>
                 </p>
                 <p>
                   Publicação:{' '}

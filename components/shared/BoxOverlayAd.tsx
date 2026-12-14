@@ -10,8 +10,14 @@ import {
   AdCampaign,
   AdPlacement,
   selectEligibleCampaigns,
+  shouldDisplayCampaignNow,
   validateAdUrl,
 } from '../../modules/admin/marketing.utils';
+import {
+  consumeAdLoadCheck,
+  markAdDismissed,
+  markAdShown,
+} from '../../modules/admin/ad-frequency.storage';
 
 interface BoxOverlayAdProps {
   placement: AdPlacement;
@@ -33,13 +39,43 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
   className = '',
 }) => {
   const navigate = useNavigate();
-  const { userProfile } = useAuth();
+  const { user, userProfile } = useAuth();
   const [campaign, setCampaign] = useState<AdCampaign | null>(previewCampaign);
   const [dismissed, setDismissed] = useState(false);
+  const [hasEnteredViewport, setHasEnteredViewport] = useState(previewMode);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const trackedRef = useRef<string | null>(null);
 
   const totalSeconds = Math.max(1, Math.min(30, Number(campaign?.countdownSeconds) || 5));
   const [remainingMs, setRemainingMs] = useState(totalSeconds * 1000);
+
+  // Só inicia o play da contagem regressiva (e contabiliza visualização real) quando a caixa surge na tela via scroll
+  useEffect(() => {
+    if (previewMode) {
+      setHasEnteredViewport(true);
+      return;
+    }
+    if (!campaign || dismissed) {
+      setHasEnteredViewport(false);
+      return;
+    }
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setHasEnteredViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setHasEnteredViewport(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.3 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [campaign?.id, dismissed, previewMode]);
 
   useEffect(() => {
     if (previewMode) {
@@ -56,13 +92,16 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
         const all = await getActiveAdCampaignsCached();
         if (!mounted) return;
         const eligible = selectEligibleCampaigns(all, placement, {
+          uid: user?.uid,
+          username: userProfile?.username,
           role: userProfile?.role,
           university: userProfile?.university,
           course: userProfile?.course,
         });
-        const visible = eligible.find(
-          (c) => !sessionStorage.getItem(`thoth_ad_dismiss_${c.id}`)
-        );
+        const visible = eligible.find((c) => {
+          const rec = consumeAdLoadCheck(c.id);
+          return shouldDisplayCampaignNow(c, rec);
+        });
         setCampaign(visible || null);
       } catch {
         // silencioso
@@ -73,13 +112,15 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
       mounted = false;
       window.clearTimeout(scheduleId);
     };
-  }, [placement, previewMode, previewCampaign, userProfile?.role, userProfile?.university, userProfile?.course]);
+  }, [placement, previewMode, previewCampaign, user?.uid, userProfile?.username, userProfile?.role, userProfile?.university, userProfile?.course]);
 
-  // Reinicia contagem quando a campanha ou duração mudar
+  // Reinicia contagem quando a campanha entra na tela (scroll) ou duração mudar
   useEffect(() => {
     if (!campaign || dismissed) return;
     const durMs = Math.max(1, Math.min(30, Number(campaign.countdownSeconds) || 5)) * 1000;
     setRemainingMs(durMs);
+
+    if (!hasEnteredViewport) return;
 
     const startedAt = Date.now();
     const timer = window.setInterval(() => {
@@ -92,22 +133,17 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
     }, 100);
 
     return () => window.clearInterval(timer);
-  }, [campaign?.id, campaign?.countdownSeconds, dismissed]);
+  }, [campaign?.id, campaign?.countdownSeconds, dismissed, hasEnteredViewport]);
 
-  // Impressão única por sessão
+  // Registra exibição real e impressão no Firestore apenas quando o anúncio entra na tela
   useEffect(() => {
-    if (previewMode || !campaign || dismissed || trackedRef.current === campaign.id) return;
-    const sessionKey = `thoth_ad_imp_${campaign.id}`;
-    if (sessionStorage.getItem(sessionKey)) {
-      trackedRef.current = campaign.id;
-      return;
-    }
+    if (previewMode || !campaign || dismissed || !hasEnteredViewport || trackedRef.current === campaign.id) return;
     trackedRef.current = campaign.id;
-    sessionStorage.setItem(sessionKey, '1');
+    markAdShown(campaign.id);
     updateDoc(doc(db, 'adCampaigns', campaign.id), {
       impressions: increment(1),
     }).catch(() => {});
-  }, [campaign, dismissed, previewMode]);
+  }, [campaign, dismissed, previewMode, hasEnteredViewport]);
 
   const canCloseNow = remainingMs <= 0;
   const remainingSec = Math.ceil(remainingMs / 1000);
@@ -119,7 +155,7 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
     e.stopPropagation();
     if (!canCloseNow) return;
     if (!previewMode && campaign) {
-      sessionStorage.setItem(`thoth_ad_dismiss_${campaign.id}`, '1');
+      markAdDismissed(campaign.id);
       updateDoc(doc(db, 'adCampaigns', campaign.id), {
         dismissals: increment(1),
       }).catch(() => {});
@@ -157,6 +193,7 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
     <AnimatePresence>
       {campaign && !dismissed && (
         <motion.div
+          ref={containerRef}
           key={campaign.id}
           initial={{ opacity: 0, scale: 1.02 }}
           animate={{ opacity: 1, scale: 1 }}

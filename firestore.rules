@@ -11,9 +11,12 @@ service cloud.firestore {
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
     }
-    // Helper function to check if user is admin
+    // Helper function to check if user is admin (null-safe para nunca derrubar regras com || quando users/{uid} não existir ou não tiver role)
     function isAdmin() {
-      return isAuthenticated() && 
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        'role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role is string &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role.lower() == 'admin';
     }
     // Helper para verificar se o usuário é gerente de uma gráfica
@@ -49,12 +52,23 @@ service cloud.firestore {
           isAuthenticated() && resource.data.issuerId == request.auth.uid
         ) || (
           isAuthenticated() &&
-          exists(/databases/$(database)/documents/events/$(certId)) &&
-          get(/databases/$(database)/documents/events/$(certId)).data.creatorId == request.auth.uid
+          exists(/databases/$(database)/documents/events/$(certId)) && (
+            get(/databases/$(database)/documents/events/$(certId)).data.creatorId == request.auth.uid ||
+            ('collaborators' in get(/databases/$(database)/documents/events/$(certId)).data &&
+              request.auth.uid in get(/databases/$(database)/documents/events/$(certId)).data.collaborators)
+          )
         );
-        allow create, update: if isAdmin() || (
+        allow create: if isAdmin() || (
           isAuthenticated() &&
           request.resource.data.issuerId == request.auth.uid &&
+          exists(/databases/$(database)/documents/events/$(certId)) && (
+            get(/databases/$(database)/documents/events/$(certId)).data.creatorId == request.auth.uid ||
+            ('collaborators' in get(/databases/$(database)/documents/events/$(certId)).data &&
+              request.auth.uid in get(/databases/$(database)/documents/events/$(certId)).data.collaborators)
+          )
+        );
+        allow update: if isAdmin() || (
+          isAuthenticated() &&
           exists(/databases/$(database)/documents/events/$(certId)) && (
             get(/databases/$(database)/documents/events/$(certId)).data.creatorId == request.auth.uid ||
             ('collaborators' in get(/databases/$(database)/documents/events/$(certId)).data &&
@@ -74,6 +88,11 @@ service cloud.firestore {
         allow read, write: if isOwner(userId);
       }
 
+      // Sub-coleção: Dispositivos Push FCM (estritamente dono ou admin — impede spoofing/vazamento de tokens)
+      match /pushDevices/{deviceId} {
+        allow read, create, update, delete: if isOwner(userId) || isAdmin();
+      }
+
       // Sub-coleção: Connections (Conexões do Usuário)
       match /connections/{connectionId} {
         allow read, write: if isOwner(userId);
@@ -87,30 +106,44 @@ service cloud.firestore {
       allow update, delete: if isAuthenticated() && (request.auth.uid in resource.data.users);
     }
 
-    // Coleção de Notificações (Raiz)
+    // Coleção de Notificações (Raiz — dono lê/gerencia as próprias; Admin tem acesso operacional no CRM)
     match /notifications/{notifId} {
-      allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid);
+      allow read: if isAdmin() || (isAuthenticated() && (resource.data.userId == request.auth.uid));
       allow create: if isAuthenticated(); // Outro user pode notificar
-      allow update, delete: if isAuthenticated() && (resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin() || (isAuthenticated() && (resource.data.userId == request.auth.uid));
     }
 
-    // Coleção de Usernames (Para garantir unicidade)
+    // Coleção de Usernames (Para garantir unicidade + auto-reparo de índices órfãos de contas excluídas)
     match /usernames/{username} {
       allow get: if true; // Permitir verificar disponibilidade (get específico)
       allow list: if isAuthenticated();
-      allow create: if isAuthenticated(); 
+      allow create: if isAuthenticated();
+      allow update: if isAdmin() || (
+        isAuthenticated() && (
+          resource.data.uid == request.auth.uid ||
+          !exists(/databases/$(database)/documents/users/$(resource.data.uid))
+        )
+      );
+      allow delete: if isAdmin() || (
+        isAuthenticated() && (
+          resource.data.uid == request.auth.uid ||
+          !exists(/databases/$(database)/documents/users/$(resource.data.uid))
+        )
+      );
     }
 
     // Coleção de Emails (Para verificação de disponibilidade pública sem expor dados)
     match /emails/{email} {
       allow get: if true; // Permitir verificar se o email já está cadastrado
       allow create: if isAuthenticated(); // Reservado no cadastro
+      allow delete: if isAdmin();
     }
 
     // Coleção de Telefones (Para verificação de disponibilidade pública)
     match /phones/{phone} {
       allow get: if true;
       allow create: if isAuthenticated();
+      allow delete: if isAdmin();
     }
     
     // Coleção de Posts
@@ -296,6 +329,17 @@ service cloud.firestore {
     match /adminAuditLogs/{logId} {
       allow read, create: if isAdmin();
       allow update, delete: if false;
+    }
+
+    // Registros técnicos de entrega Push FCM e histórico de testes (somente backend Admin SDK escreve)
+    match /pushDeliveries/{deliveryId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /pushTestLogs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
     }
 
     // Campanhas de Marketing & Anúncios Internos (Meta Ads Style)

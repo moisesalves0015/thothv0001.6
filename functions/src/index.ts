@@ -1,156 +1,577 @@
 import * as functions from 'firebase-functions';
 import * as admin from 'firebase-admin';
 
-// Inicializa o Firebase Admin SDK
 admin.initializeApp();
+const db = admin.firestore();
+
+type NotificationCategory =
+  | 'chat'
+  | 'notice'
+  | 'reminder'
+  | 'event'
+  | 'connection'
+  | 'academic';
+
+const ALLOWED_ROUTE_PREFIXES = [
+  '/home',
+  '/mensagens',
+  '/notificacoes',
+  '/eventos',
+  '/disciplinas',
+  '/conexoes',
+  '/calendario',
+  '/perfil',
+  '/pesquisas',
+  '/comunidades',
+  '/configuracoes',
+  '/badges',
+];
+
+function sanitizeRoute(raw?: string, fallback = '/notificacoes'): string {
+  const val = String(raw || '').trim();
+  if (!val || /^(javascript|data|vbscript|http|https):/i.test(val) || val.startsWith('//')) {
+    return fallback;
+  }
+  const normalized = val.startsWith('/#/') ? val.slice(2) : val.startsWith('#/') ? val.slice(1) : val;
+  if (!normalized.startsWith('/')) return fallback;
+  const ok = ALLOWED_ROUTE_PREFIXES.some(
+    (p) => normalized === p || normalized.startsWith(`${p}/`) || normalized.startsWith(`${p}?`)
+  );
+  return ok ? normalized : fallback;
+}
+
+function mapTypeToCategory(type?: string): NotificationCategory {
+  switch (String(type || '').toLowerCase()) {
+    case 'chat':
+    case 'message':
+      return 'chat';
+    case 'reminder':
+      return 'reminder';
+    case 'event':
+    case 'certificate':
+      return 'event';
+    case 'connection':
+      return 'connection';
+    case 'academic':
+    case 'badge':
+      return 'academic';
+    default:
+      return 'notice';
+  }
+}
+
+async function isCallerAdmin(uid?: string): Promise<boolean> {
+  if (!uid) return false;
+  const snap = await db.doc(`users/${uid}`).get();
+  if (!snap.exists) return false;
+  const role = String(snap.data()?.role || '').toLowerCase();
+  return role === 'admin' || snap.data()?.isAdmin === true;
+}
+
+async function loadGlobalPushConfig() {
+  const snap = await db.doc('systemConfig/notifications').get();
+  const data = snap.exists ? snap.data() : {};
+  return {
+    enabled: data?.enabled !== false,
+    maxTestPushesPerHour: Number(data?.maxTestPushesPerHour) || 15,
+    categories: {
+      chat: data?.categories?.chat !== false,
+      notice: data?.categories?.notice !== false,
+      reminder: data?.categories?.reminder !== false,
+      event: data?.categories?.event !== false,
+      connection: data?.categories?.connection !== false,
+      academic: data?.categories?.academic !== false,
+    } as Record<NotificationCategory, boolean>,
+    templates: {
+      chatTitle: String(data?.templates?.chatTitle || 'Nova mensagem de {sender}'),
+      chatPrivateBody: String(
+        data?.templates?.chatPrivateBody || 'Você recebeu uma nova mensagem no THOTH.'
+      ),
+    },
+  };
+}
+
+async function collectActiveTokensForUser(uid: string): Promise<{
+  tokens: string[];
+  deviceTokenMap: Map<string, string>;
+}> {
+  const deviceTokenMap = new Map<string, string>();
+  const tokenSet = new Set<string>();
+
+  const devicesSnap = await db.collection(`users/${uid}/pushDevices`).get();
+  devicesSnap.docs.forEach((d) => {
+    const data = d.data();
+    if (data?.active !== false && typeof data?.token === 'string' && data.token.trim()) {
+      tokenSet.add(data.token.trim());
+      deviceTokenMap.set(data.token.trim(), d.id);
+    }
+  });
+
+  const userSnap = await db.doc(`users/${uid}`).get();
+  const legacyTokens = userSnap.data()?.fcmTokens;
+  if (Array.isArray(legacyTokens)) {
+    legacyTokens.forEach((t: unknown) => {
+      if (typeof t === 'string' && t.trim()) {
+        tokenSet.add(t.trim());
+      }
+    });
+  }
+
+  return { tokens: Array.from(tokenSet), deviceTokenMap };
+}
+
+async function pruneInvalidTokens(
+  uid: string,
+  invalidTokens: string[],
+  deviceTokenMap: Map<string, string>
+) {
+  if (invalidTokens.length === 0) return;
+  const batch = db.batch();
+  for (const tok of invalidTokens) {
+    const devId = deviceTokenMap.get(tok);
+    if (devId) {
+      batch.delete(db.doc(`users/${uid}/pushDevices/${devId}`));
+    }
+  }
+  batch.set(
+    db.doc(`users/${uid}`),
+    { fcmTokens: admin.firestore.FieldValue.arrayRemove(...invalidTokens) },
+    { merge: true }
+  );
+  await batch.commit().catch(() => {});
+}
 
 /**
- * Cloud Function que envia push notifications quando uma notificação é criada no Firestore
- * Trigger: onCreate em /notifications/{notificationId}
+ * Envia payload FCM data-only (evita duplicação no navegador) com deduplicação,
+ * limpeza automática de tokens inválidos e trilha de auditoria sem expor tokens ou conteúdo privado.
  */
-export const sendConnectionNotification = functions.firestore
-    .document('notifications/{notificationId}')
-    .onCreate(async (snap, context) => {
-        try {
-            const notification = snap.data();
-            const notificationId = context.params.notificationId;
+async function dispatchPushToUser(params: {
+  recipientUid: string;
+  category: NotificationCategory;
+  title: string;
+  body: string;
+  route: string;
+  idempotencyKey: string;
+  notificationId?: string;
+  tag?: string;
+  chatId?: string;
+  bypassPreferences?: boolean;
+}): Promise<{
+  status: 'accepted_by_fcm' | 'skipped_by_preference' | 'no_active_devices' | 'failed';
+  acceptedCount: number;
+  failedCount: number;
+  prunedTokens: number;
+  correlationId: string;
+  reason?: string;
+}> {
+  const correlationId = `corr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-            // Log para debug
-            console.log('Nova notificação criada:', notificationId, notification);
+  // Idempotência: evita duplicar push para o mesmo evento e destinatário
+  const deliveryRef = db.doc(`pushDeliveries/${params.idempotencyKey}`);
+  const existingDelivery = await deliveryRef.get();
+  if (existingDelivery.exists) {
+    return {
+      status: 'skipped_by_preference',
+      acceptedCount: 0,
+      failedCount: 0,
+      prunedTokens: 0,
+      correlationId,
+      reason: 'duplicate_idempotency_key',
+    };
+  }
 
-            // Apenas processa notificações de conexão
-            if (notification.type !== 'connection') {
-                console.log('Notificação não é do tipo connection, ignorando');
-                return null;
-            }
+  const globalCfg = await loadGlobalPushConfig();
+  const userSnap = await db.doc(`users/${params.recipientUid}`).get();
+  const userPrefs = userSnap.data()?.notificationPreferences || {};
 
-            const userId = notification.userId;
+  if (!params.bypassPreferences) {
+    if (!globalCfg.enabled || globalCfg.categories[params.category] === false) {
+      await deliveryRef.set({
+        recipientUid: params.recipientUid,
+        category: params.category,
+        status: 'skipped_by_preference',
+        reason: 'global_disabled',
+        correlationId,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      return {
+        status: 'skipped_by_preference',
+        acceptedCount: 0,
+        failedCount: 0,
+        prunedTokens: 0,
+        correlationId,
+        reason: 'global_disabled',
+      };
+    }
 
-            // Busca os tokens FCM do usuário
-            const userDoc = await admin.firestore().doc(`users/${userId}`).get();
+    const userPushEnabled = userPrefs.pushEnabled !== false;
+    const catEnabled = userPrefs.categories?.[params.category] !== false;
+    const mutedChats: string[] = Array.isArray(userPrefs.mutedChats) ? userPrefs.mutedChats : [];
+    const isMuted = params.category === 'chat' && Boolean(params.chatId && mutedChats.includes(params.chatId));
 
-            if (!userDoc.exists) {
-                console.log('Usuário não encontrado:', userId);
-                return null;
-            }
+    if (!userPushEnabled || !catEnabled || isMuted) {
+      await deliveryRef.set({
+        recipientUid: params.recipientUid,
+        category: params.category,
+        status: 'skipped_by_preference',
+        reason: isMuted ? 'chat_muted' : 'user_preference',
+        correlationId,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      return {
+        status: 'skipped_by_preference',
+        acceptedCount: 0,
+        failedCount: 0,
+        prunedTokens: 0,
+        correlationId,
+        reason: isMuted ? 'chat_muted' : 'user_preference',
+      };
+    }
+  }
 
-            const userData = userDoc.data();
-            const fcmTokens = userData?.fcmTokens || [];
+  const { tokens, deviceTokenMap } = await collectActiveTokensForUser(params.recipientUid);
+  if (tokens.length === 0) {
+    await deliveryRef.set({
+      recipientUid: params.recipientUid,
+      category: params.category,
+      status: 'no_active_devices',
+      correlationId,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    return {
+      status: 'no_active_devices',
+      acceptedCount: 0,
+      failedCount: 0,
+      prunedTokens: 0,
+      correlationId,
+      reason: 'no_active_devices',
+    };
+  }
 
-            if (fcmTokens.length === 0) {
-                console.log('Usuário não tem tokens FCM registrados');
-                return null;
-            }
+  // Payload data-only (o Service Worker único exibe 1 notificação em background; foreground usa onMessage)
+  const safeRoute = sanitizeRoute(params.route);
+  const multicastMessage: admin.messaging.MulticastMessage = {
+    tokens,
+    data: {
+      title: String(params.title || 'THOTH').slice(0, 100),
+      body: String(params.body || '').slice(0, 180),
+      route: safeRoute,
+      category: params.category,
+      notificationId: params.notificationId || '',
+      tag: params.tag || params.category,
+      idempotencyKey: params.idempotencyKey,
+      correlationId,
+    },
+    webpush: {
+      headers: {
+        Urgency: params.category === 'chat' || params.category === 'reminder' ? 'high' : 'normal',
+      },
+    },
+  };
 
-            console.log(`Enviando notificação para ${fcmTokens.length} dispositivo(s)`);
+  try {
+    const response = await admin.messaging().sendEachForMulticast(multicastMessage);
+    const invalidTokens: string[] = [];
 
-            // Monta a mensagem de notificação
-            const message = {
-                notification: {
-                    title: notification.title || 'Nova Notificação',
-                    body: notification.desc || '',
-                    icon: notification.avatar || '/logo.png',
-                },
-                data: {
-                    type: 'connection',
-                    fromUserId: notification.metadata?.fromUserId || '',
-                    notificationId: notificationId,
-                    url: '/notificacoes',
-                    clickAction: 'FLUTTER_NOTIFICATION_CLICK'
-                },
-                tokens: fcmTokens
-            };
-
-            // Envia a notificação para todos os dispositivos
-            const response = await admin.messaging().sendMulticast(message);
-
-            console.log('Notificações enviadas com sucesso:', response.successCount);
-            console.log('Falhas:', response.failureCount);
-
-            // Remove tokens inválidos
-            if (response.failureCount > 0) {
-                const tokensToRemove: string[] = [];
-
-                response.responses.forEach((resp, idx) => {
-                    if (!resp.success) {
-                        console.error('Erro ao enviar para token:', fcmTokens[idx], resp.error);
-                        // Remove tokens inválidos ou expirados
-                        if (resp.error?.code === 'messaging/invalid-registration-token' ||
-                            resp.error?.code === 'messaging/registration-token-not-registered') {
-                            tokensToRemove.push(fcmTokens[idx]);
-                        }
-                    }
-                });
-
-                // Remove tokens inválidos do Firestore
-                if (tokensToRemove.length > 0) {
-                    console.log('Removendo tokens inválidos:', tokensToRemove.length);
-                    await admin.firestore().doc(`users/${userId}`).update({
-                        fcmTokens: admin.firestore.FieldValue.arrayRemove(...tokensToRemove)
-                    });
-                }
-            }
-
-            return {
-                success: true,
-                sent: response.successCount,
-                failed: response.failureCount
-            };
-
-        } catch (error) {
-            console.error('Erro ao enviar notificação push:', error);
-            return {
-                success: false,
-                error: error
-            };
+    response.responses.forEach((resp, idx) => {
+      if (!resp.success) {
+        const code = resp.error?.code || '';
+        if (
+          code === 'messaging/invalid-registration-token' ||
+          code === 'messaging/registration-token-not-registered'
+        ) {
+          invalidTokens.push(tokens[idx]);
         }
+      }
     });
 
+    await pruneInvalidTokens(params.recipientUid, invalidTokens, deviceTokenMap);
+
+    const status = response.successCount > 0 ? 'accepted_by_fcm' : 'failed';
+    await deliveryRef.set({
+      recipientUid: params.recipientUid,
+      category: params.category,
+      status,
+      acceptedCount: response.successCount,
+      failedCount: response.failureCount,
+      prunedTokens: invalidTokens.length,
+      correlationId,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    return {
+      status,
+      acceptedCount: response.successCount,
+      failedCount: response.failureCount,
+      prunedTokens: invalidTokens.length,
+      correlationId,
+    };
+  } catch (err: any) {
+    await deliveryRef.set({
+      recipientUid: params.recipientUid,
+      category: params.category,
+      status: 'failed',
+      errorCode: String(err?.code || 'fcm_send_error'),
+      correlationId,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    return {
+      status: 'failed',
+      acceptedCount: 0,
+      failedCount: tokens.length,
+      prunedTokens: 0,
+      correlationId,
+      reason: String(err?.code || 'fcm_send_error'),
+    };
+  }
+}
+
 /**
- * Cloud Function de teste para verificar se as functions estão funcionando
- * Pode ser chamada via HTTP para testar
+ * 1. Trigger unificado para qualquer notificação in-app criada em /notifications/{notificationId}
+ * (avisos, eventos, conexões, lembretes, atividades acadêmicas).
  */
-export const testPushNotification = functions.https.onRequest(async (req, res) => {
-    try {
-        const userId = req.query.userId as string;
+export const onNotificationCreated = functions.firestore
+  .document('notifications/{notificationId}')
+  .onCreate(async (snap, context) => {
+    const notif = snap.data();
+    const notificationId = context.params.notificationId;
+    if (!notif?.userId || notif?.skipPush === true) return null;
 
-        if (!userId) {
-            res.status(400).send('userId é obrigatório');
-            return;
-        }
+    const category = mapTypeToCategory(notif.type);
+    const route = sanitizeRoute(
+      notif.metadata?.route || notif.metadata?.url || (category === 'event' ? '/eventos' : '/notificacoes')
+    );
 
-        const userDoc = await admin.firestore().doc(`users/${userId}`).get();
-        const fcmTokens = userDoc.data()?.fcmTokens || [];
+    return dispatchPushToUser({
+      recipientUid: String(notif.userId),
+      category,
+      title: String(notif.title || 'Nova notificação no THOTH'),
+      body: String(notif.desc || ''),
+      route,
+      idempotencyKey: `notif_${notificationId}_${notif.userId}`,
+      notificationId,
+      tag: `${category}_${notif.metadata?.entityId || notificationId}`,
+    });
+  });
 
-        if (fcmTokens.length === 0) {
-            res.status(404).send('Usuário não tem tokens FCM');
-            return;
-        }
+/**
+ * 2. Trigger para novas mensagens de chat em /chats/{chatId}/messages/{messageId}.
+ * Valida membros da conversa, respeita silenciamento e privacidade na tela bloqueada.
+ */
+export const onChatMessageCreated = functions.firestore
+  .document('chats/{chatId}/messages/{messageId}')
+  .onCreate(async (snap, context) => {
+    const msg = snap.data();
+    const { chatId, messageId } = context.params;
+    const senderId = String(msg?.senderId || '');
+    if (!senderId) return null;
 
-        const message = {
-            notification: {
-                title: '🔔 Teste de Notificação',
-                body: 'Se você está vendo isso, as push notifications estão funcionando!',
-                icon: '/logo.png'
-            },
-            data: {
-                type: 'test',
-                url: '/notificacoes'
-            },
-            tokens: fcmTokens
-        };
+    const chatSnap = await db.doc(`chats/${chatId}`).get();
+    if (!chatSnap.exists) return null;
+    const chatData = chatSnap.data() || {};
+    const members: string[] = Array.isArray(chatData.members) ? chatData.members : [];
+    const recipients = members.filter((uid) => uid && uid !== senderId);
+    if (recipients.length === 0) return null;
 
-        const response = await admin.messaging().sendMulticast(message);
+    const senderSnap = await db.doc(`users/${senderId}`).get();
+    const senderName =
+      senderSnap.data()?.fullName || senderSnap.data()?.name || msg?.senderName || 'Alguém';
+    const globalCfg = await loadGlobalPushConfig();
+    const title = globalCfg.templates.chatTitle.replace('{sender}', String(senderName).slice(0, 60));
 
-        res.json({
-            success: true,
-            sent: response.successCount,
-            failed: response.failureCount,
-            tokens: fcmTokens.length
+    await Promise.all(
+      recipients.map(async (recipientUid) => {
+        const recSnap = await db.doc(`users/${recipientUid}`).get();
+        const showPreview = Boolean(recSnap.data()?.notificationPreferences?.showSensitivePreview);
+        const body =
+          showPreview && typeof msg?.text === 'string' && msg.text.trim()
+            ? msg.text.trim().slice(0, 120)
+            : globalCfg.templates.chatPrivateBody;
+
+        // Cria registro in-app sem disparar push duplicado (skipPush: true)
+        const notifRef = await db.collection('notifications').add({
+          userId: recipientUid,
+          type: 'academic',
+          title,
+          desc: body,
+          isRead: false,
+          skipPush: true,
+          metadata: { category: 'chat', chatId, route: '/mensagens' },
+          timestamp: admin.firestore.FieldValue.serverTimestamp(),
         });
 
-    } catch (error) {
-        console.error('Erro no teste:', error);
-        res.status(500).json({ error: String(error) });
+        await dispatchPushToUser({
+          recipientUid,
+          category: 'chat',
+          title,
+          body,
+          route: '/mensagens',
+          idempotencyKey: `chat_${messageId}_${recipientUid}`,
+          notificationId: notifRef.id,
+          tag: `chat_${chatId}`,
+          chatId,
+        });
+      })
+    );
+    return { processedRecipients: recipients.length };
+  });
+
+/**
+ * 3. Executor agendado de lembretes (executa a cada 5 minutos via Cloud Scheduler).
+ * Processa lembretes pendentes cujo horário chegou, evitando duplicatas e ignorando concluídos/cancelados.
+ */
+export const processDueReminders = functions.pubsub
+  .schedule('every 5 minutes')
+  .timeZone('America/Sao_Paulo')
+  .onRun(async () => {
+    const nowMs = Date.now();
+    const dueSnap = await db
+      .collection('reminders')
+      .where('pushSent', '==', false)
+      .where('dueAtMs', '<=', nowMs)
+      .limit(100)
+      .get();
+
+    if (dueSnap.empty) return null;
+
+    let sent = 0;
+    for (const rDoc of dueSnap.docs) {
+      const r = rDoc.data();
+      if (!r?.userId || r.completed === true || r.status === 'cancelled') {
+        await rDoc.ref.update({ pushSent: true }).catch(() => {});
+        continue;
+      }
+
+      // Marca como processado antes de enviar para garantir deduplicação
+      await rDoc.ref.update({
+        pushSent: true,
+        pushSentAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
+      const title = `Lembrete: ${String(r.title || 'Atividade agendada').slice(0, 80)}`;
+      const desc = String(r.text || 'Seu lembrete programado no THOTH chegou.').slice(0, 160);
+
+      const notifRef = await db.collection('notifications').add({
+        userId: String(r.userId),
+        type: 'reminder',
+        title,
+        desc,
+        isRead: false,
+        skipPush: true,
+        metadata: { reminderId: rDoc.id, route: '/home' },
+        timestamp: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
+      await dispatchPushToUser({
+        recipientUid: String(r.userId),
+        category: 'reminder',
+        title,
+        body: desc,
+        route: '/home',
+        idempotencyKey: `reminder_${rDoc.id}_${r.userId}`,
+        notificationId: notifRef.id,
+        tag: `reminder_${rDoc.id}`,
+      });
+      sent++;
     }
+
+    return { processed: sent };
+  });
+
+/**
+ * 4. Callable administrativo para Push de Teste Real Individual (CRM Geral).
+ * - Exige autenticação + papel Admin validado no servidor
+ * - Restrito a 1 destinatário individual autorizado (nunca disparo em massa)
+ * - Aplica limite de taxa por hora e grava trilha em pushTestLogs + adminAuditLogs
+ */
+export const sendAdminTestPush = functions.https.onCall(async (data, context) => {
+  const callerUid = context.auth?.uid;
+  if (!callerUid || !(await isCallerAdmin(callerUid))) {
+    throw new functions.https.HttpsError('permission-denied', 'Acesso restrito a administradores.');
+  }
+
+  const targetUid = String(data?.targetUid || callerUid).trim();
+  const category = mapTypeToCategory(data?.category || 'notice');
+  const rawTitle = String(data?.title || 'Teste de Push THOTH').trim().slice(0, 80);
+  const rawBody = String(data?.body || 'Verificação controlada do canal FCM no THOTH.').trim().slice(0, 160);
+  const safeRoute = sanitizeRoute(data?.route || '/notificacoes');
+
+  // Rate limit por hora para evitar abuso na central de testes
+  const globalCfg = await loadGlobalPushConfig();
+  const oneHourAgo = Date.now() - 60 * 60 * 1000;
+  const recentTestsSnap = await db
+    .collection('pushTestLogs')
+    .where('createdAtMs', '>=', oneHourAgo)
+    .limit(globalCfg.maxTestPushesPerHour + 1)
+    .get();
+
+  if (recentTestsSnap.size >= globalCfg.maxTestPushesPerHour) {
+    throw new functions.https.HttpsError(
+      'resource-exhausted',
+      `Limite de ${globalCfg.maxTestPushesPerHour} testes por hora atingido.`
+    );
+  }
+
+  const testTitle = `[TESTE] ${rawTitle}`;
+  const idempotencyKey = `test_${Date.now()}_${callerUid.slice(0, 8)}_${targetUid.slice(0, 8)}`;
+
+  const result = await dispatchPushToUser({
+    recipientUid: targetUid,
+    category,
+    title: testTitle,
+    body: rawBody,
+    route: safeRoute,
+    idempotencyKey,
+    tag: 'thoth-admin-test',
+    bypassPreferences: Boolean(data?.bypassPreferences),
+  });
+
+  await db.collection('pushTestLogs').add({
+    adminUid: callerUid,
+    targetUid,
+    category,
+    route: safeRoute,
+    mode: 'real_test',
+    status: result.status,
+    acceptedCount: result.acceptedCount,
+    failedCount: result.failedCount,
+    prunedTokens: result.prunedTokens,
+    correlationId: result.correlationId,
+    environment: process.env.GCLOUD_PROJECT || 'firebase',
+    createdAtMs: Date.now(),
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+
+  await db.collection('adminAuditLogs').add({
+    action: 'SEND_ADMIN_TEST_PUSH',
+    targetCollection: 'pushTestLogs',
+    targetId: result.correlationId,
+    summary: `Push de teste [${category}] enviado para UID ${targetUid} (status: ${result.status}, aceitos pelo FCM: ${result.acceptedCount})`,
+    adminUid: callerUid,
+    createdAt: Date.now(),
+  });
+
+  return result;
+});
+
+/**
+ * 5. Callable administrativo de Diagnóstico do Servidor FCM (sem expor segredos).
+ */
+export const getPushSystemDiagnostics = functions.https.onCall(async (_data, context) => {
+  const callerUid = context.auth?.uid;
+  if (!callerUid || !(await isCallerAdmin(callerUid))) {
+    throw new functions.https.HttpsError('permission-denied', 'Acesso restrito a administradores.');
+  }
+
+  const globalCfg = await loadGlobalPushConfig();
+  const adminDevices = await collectActiveTokensForUser(callerUid);
+
+  return {
+    fcmAdminSdkReady: true,
+    projectId: process.env.GCLOUD_PROJECT || admin.app().options.projectId || 'configured',
+    globalConfig: globalCfg,
+    schedulerConfigured: 'processDueReminders (every 5 minutes)',
+    callerActiveDevicesCount: adminDevices.tokens.length,
+    checkedAt: Date.now(),
+  };
 });

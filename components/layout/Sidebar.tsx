@@ -11,15 +11,8 @@ import {
     Briefcase,
     ChevronLeft,
     ChevronRight,
-    Printer,
-    Globe,
-    Sun,
-    Moon,
-    ShieldCheck
+    Globe
 } from 'lucide-react';
-import { useAuth } from '../../contexts/AuthContext';
-import { useTheme } from '../../contexts/ThemeContext';
-import { PrinterService } from '../../modules/print/printer.service';
 import PlatformAdSlot from '../shared/PlatformAdSlot';
 
 interface SidebarProps {
@@ -29,12 +22,6 @@ interface SidebarProps {
 
 const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, setIsCollapsed }) => {
     const navigate = useNavigate();
-    const { user, userProfile } = useAuth();
-    const { isDarkMode, toggleTheme } = useTheme();
-    const [hasPrinterAccess, setHasPrinterAccess] = React.useState(false);
-    const roleLower = userProfile?.role?.toLowerCase() || '';
-    const isAdmin = roleLower === 'admin';
-    const hasCrmAccess = isAdmin || roleLower === 'moderador' || roleLower === 'moderator';
 
     // Sincroniza o deslocamento da sidebar no :root para centralizar todos os pop-ups no espaço útil
     React.useEffect(() => {
@@ -46,22 +33,6 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, setIsCollapsed }) => {
             document.documentElement.style.setProperty('--active-sidebar-offset', '0px');
         };
     }, [isCollapsed]);
-
-    React.useEffect(() => {
-        const checkAccess = async () => {
-            const role = userProfile?.role ? String(userProfile.role).toLowerCase() : '';
-
-            if (role === 'admin' || role === 'administrator' || userProfile?.isAdmin === true) {
-                setHasPrinterAccess(true);
-                return;
-            }
-            if (user?.email) {
-                const access = await PrinterService.checkUserPrinterAccess(user.email);
-                setHasPrinterAccess(access);
-            }
-        };
-        checkAccess();
-    }, [user, userProfile]);
 
     const menuItems = [
         { icon: LayoutDashboard, label: 'Página Inicial', path: '/home' },
@@ -141,74 +112,12 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, setIsCollapsed }) => {
                 })}
             </nav>
 
-            {/* Anúncio Lateral (Sidebar Card) quando expandida */}
+            {/* Rodapé do Sidebar: exclusivamente o anúncio lateral quando expandida */}
             {!isCollapsed && (
-                <div className="px-2.5 pb-2">
+                <div className="sidebar-profile pt-2">
                     <PlatformAdSlot placement="sidebar_card" />
                 </div>
             )}
-
-            {/* Rodapé do Sidebar */}
-            <div className="sidebar-profile flex flex-col gap-2">
-                {/* Alternador Rápido de Tema */}
-                <button
-                    onClick={toggleTheme}
-                    title={isDarkMode ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
-                    className={`w-full flex items-center ${isCollapsed ? 'justify-center px-0' : 'justify-between px-3'} py-2.5 rounded-2xl bg-slate-100/80 dark:bg-white/[0.05] hover:bg-slate-200/75 dark:hover:bg-white/[0.1] border border-slate-200/70 dark:border-white/[0.08] transition-all group`}
-                >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-7 h-7 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-slate-700 dark:text-amber-300 shadow-sm shrink-0">
-                            {isDarkMode ? <Sun size={14} /> : <Moon size={14} />}
-                        </div>
-                        {!isCollapsed && (
-                            <span className="text-[12px] font-semibold text-slate-700 dark:text-slate-200 truncate">
-                                {isDarkMode ? 'Modo Claro' : 'Modo Escuro'}
-                            </span>
-                        )}
-                    </div>
-                    {!isCollapsed && (
-                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white/90 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/70 dark:border-white/10">
-                            {isDarkMode ? 'Dark' : 'Light'}
-                        </span>
-                    )}
-                </button>
-
-                {(isAdmin || hasPrinterAccess) && (
-                    <button
-                        onClick={() => navigate('/printers/login')}
-                        title={isCollapsed ? 'Área Gráfica' : undefined}
-                        className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2' : 'gap-2.5 p-2.5'} rounded-2xl bg-white/75 dark:bg-white/[0.04] hover:bg-[#006c55]/10 dark:hover:bg-emerald-500/10 border border-slate-200/70 dark:border-white/[0.08] transition-all group`}
-                    >
-                        <div className="w-9 h-9 rounded-xl bg-[#006c55]/10 dark:bg-emerald-400/15 flex items-center justify-center text-[#006c55] dark:text-emerald-400 group-hover:bg-[#006c55] group-hover:text-white transition-all shrink-0">
-                            <Printer size={17} />
-                        </div>
-                        {!isCollapsed && (
-                            <div className="flex flex-col text-left overflow-hidden">
-                                <span className="text-[12px] font-semibold text-slate-900 dark:text-white leading-tight truncate">Área Gráfica</span>
-                                <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">Portal Parceiro</span>
-                            </div>
-                        )}
-                    </button>
-                )}
-
-                {hasCrmAccess && (
-                    <button
-                        onClick={() => navigate('/portal-ultra-secreto-thoth-crm/monitoramento')}
-                        title={isCollapsed ? 'Painel Admin' : undefined}
-                        className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2' : 'gap-2.5 p-2.5'} rounded-2xl bg-white/75 dark:bg-white/[0.04] hover:bg-slate-900/5 dark:hover:bg-white/[0.09] border border-slate-200/70 dark:border-white/[0.08] transition-all group`}
-                    >
-                        <div className="w-9 h-9 rounded-xl bg-slate-900/10 dark:bg-white/10 flex items-center justify-center text-slate-800 dark:text-white group-hover:bg-slate-900 dark:group-hover:bg-white group-hover:text-white dark:group-hover:text-slate-900 transition-all shrink-0">
-                            <ShieldCheck size={17} />
-                        </div>
-                        {!isCollapsed && (
-                            <div className="flex flex-col text-left overflow-hidden">
-                                <span className="text-[12px] font-semibold text-slate-900 dark:text-white leading-tight truncate">Painel Admin</span>
-                                <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">Gestão Thoth</span>
-                            </div>
-                        )}
-                    </button>
-                )}
-            </div>
         </aside>
     );
 };

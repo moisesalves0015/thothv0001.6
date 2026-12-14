@@ -1,5 +1,5 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
-import { HashRouter as Router, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { HashRouter as Router, Routes, Route, Navigate, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ShareToChatProvider } from './contexts/ShareToChatContext';
@@ -16,6 +16,7 @@ import { WifiOff, Wifi, RefreshCcw } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { usePullToRefresh } from './hooks/usePullToRefresh';
 import { PushNotificationService } from './modules/notification/push.service';
+import { sanitizeInternalRoute } from './modules/notification/push.utils';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 // Pages - Lazy loading para otimização mobile
@@ -101,40 +102,62 @@ const MainLayout: React.FC = () => {
 
 const AppRoutes: React.FC = () => {
   const { user, loading } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const locationPathRef = React.useRef(location.pathname);
 
-  // Inicializa Push Notifications quando usuário faz login
   useEffect(() => {
-    if (user && PushNotificationService.isSupported()) {
-      // Solicita permissão e registra token
-      PushNotificationService.requestPermissionAndGetToken(user.uid)
-        .then(token => {
-          if (token) {
-            console.log('Push notifications enabled');
-          }
-        })
-        .catch(error => {
-          console.error('Error enabling push notifications:', error);
-        });
+    locationPathRef.current = location.pathname;
+  }, [location.pathname]);
 
-      // Escuta mensagens em foreground
-      const unsubscribe = PushNotificationService.onForegroundMessage((payload) => {
-        // Mostra toast quando recebe notificação com app aberto
-        toast.info(payload.notification?.title || 'Nova Notificação', {
-          description: payload.notification?.body,
-          action: payload.data?.type === 'connection' ? {
-            label: 'Ver',
-            onClick: () => window.location.href = '/notificacoes'
-          } : undefined
-        });
-      });
+  // Sincroniza token silenciosamente APENAS se o usuário já concedeu permissão antes
+  // (nunca solicita permissão no primeiro carregamento da página)
+  useEffect(() => {
+    if (!user?.uid) return;
 
-      return () => {
-        if (typeof unsubscribe === 'function') {
-          unsubscribe();
-        }
-      };
+    if (
+      PushNotificationService.isSupported() &&
+      PushNotificationService.getPermissionStatus() === 'granted'
+    ) {
+      PushNotificationService.syncTokenSilently(user.uid).catch(() => {});
     }
-  }, [user]);
+
+    // Escuta mensagens em foreground (sem duplicar com SW nem spammar se já está na conversa)
+    const unsubscribe = PushNotificationService.onForegroundMessage((payload) => {
+      const data = payload?.data || {};
+      const category = data.category || data.type || 'notice';
+      const safeRoute = sanitizeInternalRoute(data.route || data.url || '/notificacoes');
+
+      // Evita toast redundante se o usuário já estiver com o chat aberto e visível
+      if (category === 'chat' && locationPathRef.current === '/mensagens') {
+        return;
+      }
+
+      const title = data.title || payload?.notification?.title || 'Nova notificação';
+      const body = data.body || payload?.notification?.body || '';
+
+      toast.info(title, {
+        description: body,
+        action: {
+          label: 'Abrir',
+          onClick: () => navigate(safeRoute),
+        },
+      });
+    });
+
+    // Escuta cliques vindos do Service Worker para navegar dentro do SPA sem recarregar
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'THOTH_PUSH_NAVIGATE' && event.data?.route) {
+        navigate(sanitizeInternalRoute(event.data.route));
+      }
+    };
+    navigator.serviceWorker?.addEventListener?.('message', handleSwMessage);
+
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+      navigator.serviceWorker?.removeEventListener?.('message', handleSwMessage);
+    };
+  }, [user?.uid, navigate]);
 
   if (loading) return <AppLoadingPage />;
 
@@ -225,7 +248,7 @@ const App: React.FC = () => {
     <AuthProvider>
       <SystemConfigProvider>
         <ThemeProvider>
-          <Router>
+          <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <ShareToChatProvider>
               <OfflineNotification />
               <InstallPWA />

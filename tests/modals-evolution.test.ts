@@ -8,7 +8,17 @@ import {
   resolveSurfaceFromPlacement,
   validateCampaignPayload,
   getCampaignQualityWarnings,
+  shouldDisplayCampaignNow,
+  describeDeliveryAlgorithm,
+  isCampaignEligible,
 } from '../modules/admin/marketing.utils.ts';
+import {
+  resolveAuthProviderLabel,
+  buildActorMetadata,
+  computeFieldDiffs,
+  createChangeHistoryEntry,
+  appendChangeHistory,
+} from '../modules/audit/change-history.utils.ts';
 
 const ROOT = process.cwd();
 const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -141,4 +151,160 @@ test('Performance: cache compartilhado de anúncios impede bloqueio/concorrênci
 
   const connHookSrc = readSrc('hooks/useConnectionSuggestions.ts');
   assert.ok(connHookSrc.includes('Promise.all'));
+});
+
+test('PostCard: selo de verificado aparece apenas no nome e não sobre a foto de perfil', () => {
+  const postSrc = readSrc('components/shared/PostCard.tsx');
+  assert.ok(postSrc.includes('BadgeCheck'));
+  assert.equal(postSrc.includes('<CheckCircle size={8}'), false);
+});
+
+test('Revogação de certificado: suporta certificados legados (setDoc merge) e regras Firestore permitem criador/colaborador', () => {
+  const issuerSrc = readSrc('pages/Eventos/components/CertificateIssuer.tsx');
+  assert.ok(issuerSrc.includes("doc(db, 'certificateVerifications', p.existingCert.verificationCode)"));
+  assert.ok(issuerSrc.includes('{ merge: true }'));
+  assert.ok(issuerSrc.includes('ChangeHistoryPanel'));
+
+  const rulesSrc = readSrc('firestore.rules');
+  assert.ok(rulesSrc.includes('allow update: if isAdmin() || ('));
+});
+
+test('Histórico de alterações: registra autor, cargo/papel, tipo de login, ação e diffs em Eventos e Marketing', () => {
+  assert.equal(resolveAuthProviderLabel([{ providerId: 'google.com' }]), 'Google');
+  assert.equal(resolveAuthProviderLabel([{ providerId: 'password' }]), 'E-mail e Senha');
+
+  const actor = buildActorMetadata(
+    { uid: 'u1', email: 'admin@thoth.edu', providerData: [{ providerId: 'google.com' }] },
+    { fullName: 'Moisés Alves', role: 'admin' }
+  );
+  assert.equal(actor.actorName, 'Moisés Alves');
+  assert.equal(actor.actorRole, 'Administrador');
+  assert.equal(actor.authProvider, 'Google');
+
+  const diffs = computeFieldDiffs(
+    { title: 'Evento A', status: 'draft' },
+    { title: 'Evento B', status: 'published' },
+    { title: 'Título', status: 'Status' }
+  );
+  assert.equal(diffs.length, 2);
+  assert.equal(diffs[0].before, 'Evento A');
+  assert.equal(diffs[0].after, 'Evento B');
+
+  const entry = createChangeHistoryEntry({
+    authUser: { uid: 'u1', displayName: 'Moisés', providerData: [{ providerId: 'password' }] },
+    userProfile: { role: 'Professor' },
+    action: 'Editou evento',
+    summary: 'Atualizou título',
+    changes: diffs,
+  });
+  const list = appendChangeHistory([], entry);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].authProvider, 'E-mail e Senha');
+
+  assert.ok(readSrc('pages/Eventos/components/CreateEventModal.tsx').includes('ChangeHistoryPanel'));
+  assert.ok(readSrc('pages/Admin/MarketingAdmin.tsx').includes('ChangeHistoryPanel'));
+});
+
+test('Algoritmo de frequência de anúncios: sempre, cooldown, a cada N carregamentos, 1x/sessão, 1x/dia, até Xx/dia', () => {
+  const now = new Date('2026-12-13T15:00:00Z').getTime();
+  const todayKey = '2026-12-13';
+
+  // always: sempre exibe mesmo após fechar
+  assert.equal(
+    shouldDisplayCampaignNow({ deliveryFrequency: 'always' }, { sessionDismissed: true, viewsToday: 10 }, now),
+    true
+  );
+
+  // cooldown_minutes: bloqueia antes do intervalo e libera depois
+  assert.equal(
+    shouldDisplayCampaignNow(
+      { deliveryFrequency: 'cooldown_minutes', cooldownMinutes: 15 },
+      { lastDismissedAt: now - 5 * 60 * 1000 },
+      now
+    ),
+    false
+  );
+  assert.equal(
+    shouldDisplayCampaignNow(
+      { deliveryFrequency: 'cooldown_minutes', cooldownMinutes: 15 },
+      { lastDismissedAt: now - 16 * 60 * 1000 },
+      now
+    ),
+    true
+  );
+
+  // every_n_loads: exibe no 1º (0) e 3º (2), pula 2º (1)
+  assert.equal(shouldDisplayCampaignNow({ deliveryFrequency: 'every_n_loads', everyNLoads: 2 }, { loadCount: 0 }, now), true);
+  assert.equal(shouldDisplayCampaignNow({ deliveryFrequency: 'every_n_loads', everyNLoads: 2 }, { loadCount: 1 }, now), false);
+  assert.equal(shouldDisplayCampaignNow({ deliveryFrequency: 'every_n_loads', everyNLoads: 2 }, { loadCount: 2 }, now), true);
+
+  // once_per_day e max_per_day
+  assert.equal(
+    shouldDisplayCampaignNow({ deliveryFrequency: 'once_per_day' }, { todayDateKey: todayKey, viewsToday: 1 }, now),
+    false
+  );
+  assert.equal(
+    shouldDisplayCampaignNow({ deliveryFrequency: 'once_per_day' }, { todayDateKey: '2026-12-12', viewsToday: 1 }, now),
+    true
+  );
+  assert.equal(
+    shouldDisplayCampaignNow({ deliveryFrequency: 'max_per_day', maxViewsPerDay: 3 }, { todayDateKey: todayKey, viewsToday: 2 }, now),
+    true
+  );
+  assert.equal(
+    shouldDisplayCampaignNow({ deliveryFrequency: 'max_per_day', maxViewsPerDay: 3 }, { todayDateKey: todayKey, viewsToday: 3 }, now),
+    false
+  );
+
+  // Segmentação por usuário específico e exclusão
+  const camp: any = {
+    id: 'c1',
+    status: 'active',
+    placement: 'home_banner',
+    priority: 8,
+    targeting: { roles: ['all'], universities: [], courses: [], specificUsers: ['moises'], excludedUsers: ['bloqueado'] },
+    schedule: {},
+    budget: { totalBRL: 0 },
+    impressions: 0,
+    clicks: 0,
+    createdAt: now,
+  };
+  assert.equal(isCampaignEligible(camp, 'home_banner', { username: '@moises' }, now), true);
+  assert.equal(isCampaignEligible(camp, 'home_banner', { username: 'outro' }, now), false);
+  assert.ok(describeDeliveryAlgorithm({ deliveryFrequency: 'cooldown_minutes', cooldownMinutes: 20, priority: 7, displayOrder: 1 }).includes('20 minuto'));
+});
+
+test('Unicidade e auto-reparo de @username: fallback em users, bloqueio de duplicatas e limpeza ao excluir conta', () => {
+  const userSvcSrc = readSrc('modules/user/user.service.ts');
+  assert.ok(userSvcSrc.includes('normalizeUsername'));
+  assert.ok(userSvcSrc.includes('releaseUserIdentifiers'));
+  assert.ok(userSvcSrc.includes('repairedAt'));
+  assert.ok(userSvcSrc.includes('fallbackQueries'));
+
+  const usersAdminSrc = readSrc('pages/Admin/UsersAdmin.tsx');
+  assert.ok(usersAdminSrc.includes('UserService.releaseUserIdentifiers'));
+
+  const rulesSrc = readSrc('firestore.rules');
+  assert.ok(rulesSrc.includes('!exists(/databases/$(database)/documents/users/$(resource.data.uid))'));
+});
+
+test('Sidebar limpa (logo + nav + anúncio) e Modo Escuro/Área Gráfica/Painel Admin no menu do avatar + countdown por viewport', () => {
+  const sidebarSrc = readSrc('components/layout/Sidebar.tsx');
+  assert.ok(sidebarSrc.includes('placement="sidebar_card"'));
+  assert.equal(sidebarSrc.includes('Painel Admin'), false);
+  assert.equal(sidebarSrc.includes('Área Gráfica'), false);
+  assert.equal(sidebarSrc.includes('Modo Escuro'), false);
+
+  const headerSrc = readSrc('components/layout/UtilityHeader.tsx');
+  assert.ok(headerSrc.includes('Modo Escuro'));
+  assert.ok(headerSrc.includes('Área Gráfica'));
+  assert.ok(headerSrc.includes('Painel Admin'));
+
+  const topbarSrc = readSrc('components/layout/Topbar.tsx');
+  assert.ok(topbarSrc.includes('showPrinterAccess'));
+  assert.ok(topbarSrc.includes('showAdminAccess'));
+
+  const overlaySrc = readSrc('components/shared/BoxOverlayAd.tsx');
+  assert.ok(overlaySrc.includes('IntersectionObserver'));
+  assert.ok(overlaySrc.includes('hasEnteredViewport'));
 });
