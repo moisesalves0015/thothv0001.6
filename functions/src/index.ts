@@ -156,6 +156,7 @@ async function dispatchPushToUser(params: {
   tag?: string;
   chatId?: string;
   bypassPreferences?: boolean;
+  forceSystemNotification?: boolean;
 }): Promise<{
   status: 'accepted_by_fcm' | 'skipped_by_preference' | 'no_active_devices' | 'failed';
   acceptedCount: number;
@@ -261,6 +262,7 @@ async function dispatchPushToUser(params: {
       tag: params.tag || params.category,
       idempotencyKey: params.idempotencyKey,
       correlationId,
+      forceSystemNotification: params.forceSystemNotification ? 'true' : 'false',
     },
     webpush: {
       headers: {
@@ -522,8 +524,9 @@ export const sendAdminTestPush = functions.https.onCall(async (data, context) =>
     body: rawBody,
     route: safeRoute,
     idempotencyKey,
-    tag: 'thoth-admin-test',
+    tag: `thoth-test-${category}-${Date.now()}`,
     bypassPreferences: Boolean(data?.bypassPreferences),
+    forceSystemNotification: true,
   });
 
   await db.collection('pushTestLogs').add({

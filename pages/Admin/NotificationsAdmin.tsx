@@ -78,6 +78,7 @@ const NotificationsAdmin: React.FC = () => {
   const [testConfirmed, setTestConfirmed] = useState(false);
   const [runningSim, setRunningSim] = useState(false);
   const [sendingRealTest, setSendingRealTest] = useState(false);
+  const [sendingAllCategories, setSendingAllCategories] = useState(false);
   const [lastTestReport, setLastTestReport] = useState<{
     mode: 'simulation' | 'real_test';
     correlationId: string;
@@ -309,6 +310,68 @@ const NotificationsAdmin: React.FC = () => {
       toast.error(msg);
     } finally {
       setSendingRealTest(false);
+    }
+  };
+
+  const handleSendAllCategoriesTest = async () => {
+    const target = testTargetUid.trim();
+    if (!target) {
+      toast.error('Informe o UID individual autorizado para o teste.');
+      return;
+    }
+    if (!testConfirmed) {
+      toast.error('Marque a confirmação de envio individual antes de testar todas as categorias.');
+      return;
+    }
+
+    setSendingAllCategories(true);
+    const categories = Object.keys(NOTIFICATION_CATEGORY_META) as NotificationCategory[];
+    const steps: Array<{ label: string; ok: boolean; detail: string }> = [];
+    const batchId = `batch_${Date.now()}`;
+
+    try {
+      const fn = httpsCallable(getFunctions(), 'sendAdminTestPush');
+      for (const cat of categories) {
+        const meta = NOTIFICATION_CATEGORY_META[cat];
+        try {
+          const res: any = await fn({
+            targetUid: target,
+            category: cat,
+            title: `Teste ${meta.label}`,
+            body: `Verificação real da categoria "${meta.label}" no THOTH.`,
+            route: meta.defaultRoute,
+            bypassPreferences: true,
+          });
+          const d = res.data || {};
+          steps.push({
+            label: `${meta.label} (${cat})`,
+            ok: d.status === 'accepted_by_fcm',
+            detail:
+              d.status === 'accepted_by_fcm'
+                ? `Aceito pelo FCM (${d.acceptedCount} disp.) · rota ${meta.defaultRoute} · ${d.correlationId}`
+                : `Status: ${d.status} (${d.reason || 'sem dispositivos ativos'})`,
+          });
+        } catch (err: any) {
+          steps.push({
+            label: `${meta.label} (${cat})`,
+            ok: false,
+            detail: err?.message || 'Erro na chamada',
+          });
+        }
+      }
+
+      const okCount = steps.filter((s) => s.ok).length;
+      setLastTestReport({
+        mode: 'real_test',
+        correlationId: batchId,
+        status: okCount === categories.length ? 'accepted_by_fcm' : 'partial',
+        steps,
+      });
+      setTestConfirmed(false);
+      toast.success(`Bateria concluída: ${okCount}/${categories.length} categorias aceitas pelo FCM.`);
+      loadData();
+    } finally {
+      setSendingAllCategories(false);
     }
   };
 
@@ -718,12 +781,21 @@ const NotificationsAdmin: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={sendingRealTest || !testConfirmed}
+                disabled={sendingRealTest || sendingAllCategories || !testConfirmed}
                 onClick={handleSendRealTestPush}
                 className="h-9 px-4 rounded-lg bg-[#006c55] hover:bg-[#005845] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45"
               >
                 {sendingRealTest ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
                 Enviar Push de Teste Real
+              </button>
+              <button
+                type="button"
+                disabled={sendingRealTest || sendingAllCategories || !testConfirmed}
+                onClick={handleSendAllCategoriesTest}
+                className="h-9 px-4 rounded-lg bg-slate-900 dark:bg-emerald-600 hover:opacity-90 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45"
+              >
+                {sendingAllCategories ? <Loader2 size={13} className="animate-spin" /> : <FlaskConical size={13} />}
+                Testar Todas (6 Categorias)
               </button>
             </div>
 

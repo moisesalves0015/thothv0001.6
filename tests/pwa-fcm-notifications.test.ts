@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { NotificationCategory } from '../modules/notification/push.utils.ts';
 import {
   DEFAULT_GLOBAL_PUSH_CONFIG,
   DEFAULT_NOTIFICATION_PREFERENCES,
+  NOTIFICATION_CATEGORY_META,
   buildChatPushBody,
   buildPushIdempotencyKey,
   detectPushEnvironment,
@@ -14,6 +16,7 @@ import {
   sanitizeInternalRoute,
   shouldSendPushToUser,
 } from '../modules/notification/push.utils.ts';
+import vm from 'node:vm';
 
 const ROOT = process.cwd();
 const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -124,7 +127,8 @@ test('Service Worker Único do PWA, Foreground sem permissão automática e Desv
 
   const swSrc = readSrc('public/thoth-push-sw.js');
   assert.ok(swSrc.includes('sanitizePushRoute'));
-  assert.ok(swSrc.includes('hasFocusedClient'));
+  assert.ok(swSrc.includes('focusedClients'));
+  assert.ok(swSrc.includes('THOTH_PUSH_FOREGROUND'));
   assert.equal(swSrc.includes('AIzaSy'), false);
 
   const legacySwSrc = readSrc('public/firebase-messaging-sw.js');
@@ -163,4 +167,146 @@ test('Backend confiável (Cloud Functions), CRM de Testes e Regras Firestore', (
   assert.ok(rulesSrc.includes('match /pushDevices/{deviceId}'));
   assert.ok(rulesSrc.includes('match /pushDeliveries/{deliveryId}'));
   assert.ok(rulesSrc.includes('match /pushTestLogs/{logId}'));
+});
+
+test('Teste completo das 6 categorias (chat, notice, reminder, event, connection, academic) + execução real do Service Worker em sandbox', async () => {
+  const categories = Object.keys(NOTIFICATION_CATEGORY_META) as NotificationCategory[];
+  assert.deepEqual(categories.sort(), ['academic', 'chat', 'connection', 'event', 'notice', 'reminder']);
+
+  // 1. Valida roteamento, idempotência e decisão de envio para todas as 6 categorias
+  for (const cat of categories) {
+    const meta = NOTIFICATION_CATEGORY_META[cat];
+    assert.equal(sanitizeInternalRoute(meta.defaultRoute), meta.defaultRoute);
+    const key = buildPushIdempotencyKey(cat, `evt_${cat}_1`, 'uid_teste');
+    assert.ok(key.startsWith(`${cat}_`));
+
+    const allowed = shouldSendPushToUser({
+      globalConfig: DEFAULT_GLOBAL_PUSH_CONFIG,
+      userPrefs: { ...DEFAULT_NOTIFICATION_PREFERENCES, pushEnabled: true },
+      category: cat,
+    });
+    assert.equal(allowed.allowed, true, `Categoria ${cat} deveria ser permitida`);
+
+    const blocked = shouldSendPushToUser({
+      globalConfig: {
+        ...DEFAULT_GLOBAL_PUSH_CONFIG,
+        categories: { ...DEFAULT_GLOBAL_PUSH_CONFIG.categories, [cat]: false },
+      },
+      userPrefs: { ...DEFAULT_NOTIFICATION_PREFERENCES, pushEnabled: true },
+      category: cat,
+    });
+    assert.equal(blocked.allowed, false, `Categoria ${cat} deveria ser bloqueada quando desativada no CRM`);
+  }
+
+  // 2. Executa o script real public/thoth-push-sw.js em sandbox isolado para testar background, foreground (sem duplicar) e clique
+  const swCode = readSrc('public/thoth-push-sw.js');
+  const listeners: Record<string, (e: any) => void> = {};
+  const shownNotifications: Array<{ title: string; options: any }> = [];
+  const navigatedUrls: string[] = [];
+  let mockFocused = false;
+
+  const sandbox: any = {
+    self: {
+      location: { origin: 'https://thothv0001-6.vercel.app' },
+      addEventListener: (name: string, fn: (e: any) => void) => {
+        listeners[name] = fn;
+      },
+      registration: {
+        showNotification: async (title: string, options: any) => {
+          shownNotifications.push({ title, options });
+        },
+      },
+      clients: {
+        matchAll: async () => [
+          {
+            url: 'https://thothv0001-6.vercel.app/#/home',
+            visibilityState: mockFocused ? 'visible' : 'hidden',
+            focused: mockFocused,
+            focus: async () => {},
+            postMessage: () => {},
+            navigate: async (u: string) => {
+              navigatedUrls.push(u);
+            },
+          },
+        ],
+        openWindow: async (u: string) => {
+          navigatedUrls.push(u);
+        },
+      },
+    },
+  };
+  vm.runInNewContext(swCode, sandbox);
+  assert.ok(typeof listeners.push === 'function');
+  assert.ok(typeof listeners.notificationclick === 'function');
+
+  // Dispara push em background para todas as 6 categorias
+  for (const cat of categories) {
+    const meta = NOTIFICATION_CATEGORY_META[cat];
+    let pending: Promise<any> = Promise.resolve();
+    listeners.push({
+      data: {
+        json: () => ({
+          data: {
+            title: `[TESTE] ${meta.label}`,
+            body: `Corpo da categoria ${cat}`,
+            route: meta.defaultRoute,
+            category: cat,
+            tag: `test_${cat}`,
+          },
+        }),
+      },
+      waitUntil: (p: Promise<any>) => {
+        pending = p;
+      },
+    });
+    await pending;
+  }
+  assert.equal(shownNotifications.length, 6, 'Todas as 6 categorias devem exibir notificação em background');
+
+  // Em foreground (janela focada), SW NÃO deve exibir notificação duplicada
+  mockFocused = true;
+  let fgPending: Promise<any> = Promise.resolve();
+  listeners.push({
+    data: {
+      json: () => ({
+        data: { title: 'Chat em foreground', body: 'Oi', route: '/mensagens', category: 'chat' },
+      }),
+    },
+    waitUntil: (p: Promise<any>) => {
+      fgPending = p;
+    },
+  });
+  await fgPending;
+  assert.equal(shownNotifications.length, 6, 'Não deve duplicar notificação quando a aba já está focada');
+
+  // Testa clique com rota segura e com tentativa de URL maliciosa externa
+  let clickPending: Promise<any> = Promise.resolve();
+  listeners.notificationclick({
+    notification: { close: () => {}, data: { route: '/eventos/ev1' } },
+    waitUntil: (p: Promise<any>) => {
+      clickPending = p;
+    },
+  });
+  await clickPending;
+  assert.equal(navigatedUrls[0], 'https://thothv0001-6.vercel.app/#/eventos/ev1');
+
+  let evilClickPending: Promise<any> = Promise.resolve();
+  listeners.notificationclick({
+    notification: { close: () => {}, data: { route: 'https://malicioso.com/phish' } },
+    waitUntil: (p: Promise<any>) => {
+      evilClickPending = p;
+    },
+  });
+  await evilClickPending;
+  assert.equal(navigatedUrls[1], 'https://thothv0001-6.vercel.app/#/notificacoes');
+
+  // 3. Confirma que o artefato compilado das Cloud Functions (functions/lib/index.js) existe
+  const compiledFnPath = path.join(ROOT, 'functions/lib/index.js');
+  assert.equal(fs.existsSync(compiledFnPath), true);
+  const compiledSrc = fs.readFileSync(compiledFnPath, 'utf8');
+  assert.ok(compiledSrc.includes('exports.onNotificationCreated'));
+  assert.ok(compiledSrc.includes('exports.onChatMessageCreated'));
+  assert.ok(compiledSrc.includes('exports.processDueReminders'));
+  assert.ok(compiledSrc.includes('exports.sendAdminTestPush'));
+  assert.ok(compiledSrc.includes('exports.getPushSystemDiagnostics'));
 });

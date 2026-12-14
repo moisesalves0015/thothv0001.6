@@ -122,33 +122,57 @@ const AppRoutes: React.FC = () => {
       PushNotificationService.syncTokenSilently(user.uid).catch(() => {});
     }
 
-    // Escuta mensagens em foreground (sem duplicar com SW nem spammar se já está na conversa)
-    const unsubscribe = PushNotificationService.onForegroundMessage((payload) => {
-      const data = payload?.data || {};
-      const category = data.category || data.type || 'notice';
-      const safeRoute = sanitizeInternalRoute(data.route || data.url || '/notificacoes');
+    const seenPushIds = new Set<string>();
+    const showForegroundToast = (raw: {
+      title?: string;
+      body?: string;
+      route?: string;
+      category?: string;
+      correlationId?: string;
+      idempotencyKey?: string;
+    }) => {
+      const dedupKey = raw.correlationId || raw.idempotencyKey || '';
+      if (dedupKey) {
+        if (seenPushIds.has(dedupKey)) return;
+        seenPushIds.add(dedupKey);
+      }
+
+      const category = raw.category || 'notice';
+      const safeRoute = sanitizeInternalRoute(raw.route || '/notificacoes');
 
       // Evita toast redundante se o usuário já estiver com o chat aberto e visível
       if (category === 'chat' && locationPathRef.current === '/mensagens') {
         return;
       }
 
-      const title = data.title || payload?.notification?.title || 'Nova notificação';
-      const body = data.body || payload?.notification?.body || '';
-
-      toast.info(title, {
-        description: body,
+      toast.info(raw.title || 'Nova notificação', {
+        description: raw.body || '',
         action: {
           label: 'Abrir',
           onClick: () => navigate(safeRoute),
         },
       });
+    };
+
+    // Escuta mensagens em foreground via SDK Firebase Messaging
+    const unsubscribe = PushNotificationService.onForegroundMessage((payload) => {
+      const data = payload?.data || {};
+      showForegroundToast({
+        title: data.title || payload?.notification?.title,
+        body: data.body || payload?.notification?.body,
+        route: data.route || data.url,
+        category: data.category || data.type,
+        correlationId: data.correlationId,
+        idempotencyKey: data.idempotencyKey,
+      });
     });
 
-    // Escuta cliques vindos do Service Worker para navegar dentro do SPA sem recarregar
+    // Escuta mensagens encaminhadas pelo Service Worker único (foreground + clique em notificação)
     const handleSwMessage = (event: MessageEvent) => {
       if (event.data?.type === 'THOTH_PUSH_NAVIGATE' && event.data?.route) {
         navigate(sanitizeInternalRoute(event.data.route));
+      } else if (event.data?.type === 'THOTH_PUSH_FOREGROUND' && event.data?.payload) {
+        showForegroundToast(event.data.payload);
       }
     };
     navigator.serviceWorker?.addEventListener?.('message', handleSwMessage);

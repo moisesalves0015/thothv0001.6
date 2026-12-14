@@ -129,18 +129,23 @@ export class PushNotificationService {
   }
 
   /**
-   * Obtém o registro do Service Worker único do PWA (sem criar workers conflitantes).
+   * Obtém o registro do Service Worker único do PWA (ou registra /thoth-push-sw.js em modo dev).
    */
   private static async getActiveServiceWorkerRegistration(): Promise<ServiceWorkerRegistration | null> {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
     try {
+      const existingRegs = await navigator.serviceWorker.getRegistrations();
+      if (existingRegs.length > 0) {
+        const active = existingRegs.find((r) => r.active) || existingRegs[0];
+        return active;
+      }
+      // Fallback para ambiente de desenvolvimento (vite dev sem sw.js gerado)
+      const registered = await navigator.serviceWorker.register('/thoth-push-sw.js', { scope: '/' });
       const ready = await Promise.race([
         navigator.serviceWorker.ready,
-        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 5000)),
+        new Promise<ServiceWorkerRegistration>((resolve) => window.setTimeout(() => resolve(registered), 3000)),
       ]);
-      if (ready) return ready;
-      const regs = await navigator.serviceWorker.getRegistrations();
-      return regs[0] || null;
+      return ready || registered;
     } catch {
       return null;
     }

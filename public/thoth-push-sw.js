@@ -61,7 +61,7 @@ self.addEventListener('push', (event) => {
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     tag,
-    renotify: Boolean(data.renotify === 'true'),
+    renotify: true,
     data: {
       route,
       category: data.category || 'notice',
@@ -70,16 +70,39 @@ self.addEventListener('push', (event) => {
     },
   };
 
+  const forceSystemNotification =
+    data.forceSystemNotification === 'true' ||
+    String(tag).startsWith('thoth-test') ||
+    String(tag).startsWith('thoth-admin-test');
+
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
-      // Se o app já está visível em primeiro plano, o listener onMessage do cliente trata o alerta
-      // para evitar duplicação entre toast/foreground e notificação nativa do SO.
-      const hasFocusedClient = windowClients.some(
+      const focusedClients = windowClients.filter(
         (c) => c.visibilityState === 'visible' && c.focused
       );
-      if (hasFocusedClient) {
-        return;
+
+      // Encaminha sempre para abas focadas exibirem o alerta in-app em primeiro plano
+      if (focusedClients.length > 0) {
+        for (const client of focusedClients) {
+          client.postMessage({
+            type: 'THOTH_PUSH_FOREGROUND',
+            payload: {
+              title,
+              body,
+              route,
+              category: data.category || 'notice',
+              notificationId: data.notificationId || '',
+              correlationId: data.correlationId || '',
+              idempotencyKey: data.idempotencyKey || '',
+            },
+          });
+        }
+        // Em background (ou quando for push de teste explícito), exibe também a notificação nativa do SO
+        if (!forceSystemNotification) {
+          return;
+        }
       }
+
       return self.registration.showNotification(title, options);
     })
   );
