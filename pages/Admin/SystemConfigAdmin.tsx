@@ -480,21 +480,40 @@ const SystemConfigAdmin: React.FC = () => {
             </h3>
           </div>
 
-          <div>
-            <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
-              E-mail oficial de suporte
-            </label>
-            <input
-              type="email"
-              value={config.branding.supportEmail}
-              onChange={(e) =>
-                setConfig((prev) => ({
-                  ...prev,
-                  branding: { ...prev.branding, supportEmail: e.target.value },
-                }))
-              }
-              className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
+                E-mail oficial de suporte
+              </label>
+              <input
+                type="email"
+                value={config.branding.supportEmail}
+                onChange={(e) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    branding: { ...prev.branding, supportEmail: e.target.value },
+                  }))
+                }
+                className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="text-[10.5px] font-semibold text-slate-500 block mb-1">
+                WhatsApp oficial de suporte (com DDI/DDD)
+              </label>
+              <input
+                type="text"
+                value={config.branding.supportWhatsapp || ''}
+                onChange={(e) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    branding: { ...prev.branding, supportWhatsapp: e.target.value },
+                  }))
+                }
+                placeholder="5521999999999"
+                className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

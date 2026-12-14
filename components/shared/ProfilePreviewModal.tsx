@@ -34,6 +34,7 @@ import { ConnectionService } from '../../modules/connection/connection.service';
 import { NotificationService } from '../../modules/notification/notification.service';
 import { PrinterService, PrinterStation } from '../../modules/print/printer.service';
 import { Author } from '../../types';
+import { AccountStatusBadge, getAccountStatus } from './AccountStatusBadge';
 
 interface ProfilePreviewModalProps {
     userId: string;
@@ -126,6 +127,8 @@ const ProfilePreviewModal: React.FC<ProfilePreviewModalProps> = ({
     }, [isOpen, onClose]);
 
     const isOwnProfile = user?.uid === userId;
+    const targetAccountStatus = getAccountStatus(profileData);
+    const isTargetRestricted = targetAccountStatus === 'deleted' || targetAccountStatus === 'suspended';
     const rawUsername = username || profileData?.username || 'usuario';
     const displayUsername = rawUsername.replace(/^@/, '');
     const displayName =
@@ -441,16 +444,17 @@ const ProfilePreviewModal: React.FC<ProfilePreviewModalProps> = ({
                                 <div className="mb-3.5">
                                     <div className="flex items-center gap-1.5 flex-wrap">
                                         <h3 className="text-[20px] font-semibold tracking-[-0.025em] text-slate-900 dark:text-white leading-tight">
-                                            {displayName}
+                                            {targetAccountStatus === 'deleted' ? 'Usuário Excluído' : displayName}
                                         </h3>
-                                        {profileData.verified && (
+                                        {profileData.verified && !isTargetRestricted && (
                                             <BadgeCheck
                                                 size={18}
                                                 className="text-[#006c55] dark:text-emerald-400 shrink-0"
                                                 aria-label="Conta verificada"
                                             />
                                         )}
-                                        {!isOwnProfile && connectionStatus === 'accepted' && (
+                                        <AccountStatusBadge status={targetAccountStatus} size="sm" />
+                                        {!isOwnProfile && !isTargetRestricted && connectionStatus === 'accepted' && (
                                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#006c55]/10 dark:bg-emerald-400/12 border border-[#006c55]/20 dark:border-emerald-400/20 text-[#006c55] dark:text-emerald-300 text-[10px] font-semibold">
                                                 <UserCheck size={10} strokeWidth={2.5} />
                                                 Conectado
@@ -559,6 +563,19 @@ const ProfilePreviewModal: React.FC<ProfilePreviewModalProps> = ({
                                 )}
 
                                 {/* Action Dock */}
+                                {isTargetRestricted && !isOwnProfile ? (
+                                    <div className="pt-3.5 border-t border-slate-200/70 dark:border-white/[0.08]">
+                                        <div className={`rounded-2xl px-3.5 py-2.5 border text-center text-[12px] font-medium ${
+                                            targetAccountStatus === 'deleted'
+                                                ? 'bg-rose-50/80 dark:bg-rose-500/10 border-rose-200/80 dark:border-rose-500/30 text-rose-700 dark:text-rose-300'
+                                                : 'bg-amber-50/80 dark:bg-amber-500/10 border-amber-200/80 dark:border-amber-500/30 text-amber-800 dark:text-amber-300'
+                                        }`}>
+                                            {targetAccountStatus === 'deleted'
+                                                ? 'Esta conta foi excluída e não pode receber mensagens ou solicitações.'
+                                                : 'Esta conta está suspensa e não pode receber mensagens no momento.'}
+                                        </div>
+                                    </div>
+                                ) : (
                                 <div className="flex items-center gap-2.5 pt-3.5 border-t border-slate-200/70 dark:border-white/[0.08]">
                                     <button
                                         onClick={handleViewFullProfile}
@@ -643,6 +660,7 @@ const ProfilePreviewModal: React.FC<ProfilePreviewModalProps> = ({
                                         </>
                                     )}
                                 </div>
+                                )}
                             </div>
                         ) : (
                             <div className="px-6 py-10 text-center">

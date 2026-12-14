@@ -1,4 +1,4 @@
-import { db } from "../../firebase";
+import { auth, db } from "../../firebase";
 import {
     collection,
     deleteDoc,
@@ -45,21 +45,32 @@ export class UserService {
         if (usernameLower.length < 3) return false;
         if (!/^[a-z0-9_.]+$/.test(usernameLower)) return false;
 
-        // 1. Checa índice rápido 'usernames'
+        const isAuthed = Boolean(auth.currentUser);
+
+        // 1. Checa índice rápido 'usernames' (permitido publicamente via allow get: if true)
         const usernameRef = doc(db, "usernames", usernameLower);
         const snap = await getDoc(usernameRef);
         if (snap.exists()) {
             const indexedUid = snap.data()?.uid as string | undefined;
             if (indexedUid && indexedUid !== excludeUid) {
-                // Verifica se o perfil referenciado ainda existe (evita bloqueio por conta já excluída)
+                if (!isAuthed) {
+                    return false;
+                }
+                // Quando autenticado, verifica se o perfil referenciado ainda está ativo (ignora contas excluídas)
                 const ownerSnap = await getDoc(doc(db, "users", indexedUid));
-                if (ownerSnap.exists()) {
+                const ownerData = ownerSnap.data();
+                if (ownerSnap.exists() && ownerData?.deleted !== true && ownerData?.status !== 'deleted') {
                     return false;
                 }
             }
         }
 
-        // 2. Checa coleção 'users' para garantir unicidade mesmo para contas legadas sem índice
+        // 2. Coleção 'users' exige autenticação nas regras do Firestore;
+        //    só consulta quando o usuário já está autenticado (ex: createCompleteProfile / updateProfile).
+        if (!isAuthed) {
+            return true;
+        }
+
         const candidates = [
             query(collection(db, "users"), where("username_lower", "==", usernameLower), limit(2)),
             query(collection(db, "users"), where("username", "==", usernameLower), limit(2)),
@@ -67,7 +78,11 @@ export class UserService {
         ];
         for (const q of candidates) {
             const res = await getDocs(q);
-            const conflict = res.docs.find((d) => d.id !== excludeUid);
+            const conflict = res.docs.find((d) => {
+                if (d.id === excludeUid) return false;
+                const data = d.data();
+                return data?.deleted !== true && data?.status !== 'deleted';
+            });
             if (conflict) return false;
         }
 
@@ -148,6 +163,9 @@ export class UserService {
                 ? `https://api.dicebear.com/7.x/avataaars/svg?seed=${data.uid}&mood[]=happy`
                 : `https://api.dicebear.com/7.x/initials/svg?seed=${data.fullName}`,
             role: data.role || 'Estudante',
+            status: 'active',
+            deleted: false,
+            suspended: false,
             createdAt: serverTimestamp(),
             stats: {
                 followers: 0,
@@ -277,28 +295,31 @@ export class UserService {
         if (usernameSnap.exists()) {
             const uid = usernameSnap.data()?.uid as string | undefined;
             if (uid) {
-                const profile = await this.getUserProfile(uid);
-                if (profile) return profile;
+                const profile: any = await this.getUserProfile(uid);
+                if (profile && profile.deleted !== true && profile.status !== 'deleted') return profile;
             }
         }
 
         // Fallback resiliente na coleção 'users' (corrige índices órfãos ou contas legadas sem índice)
         const fallbackQueries = [
-            query(collection(db, "users"), where("username_lower", "==", usernameLower), limit(1)),
-            query(collection(db, "users"), where("username", "==", usernameLower), limit(1)),
-            query(collection(db, "users"), where("username", "==", `@${usernameLower}`), limit(1)),
+            query(collection(db, "users"), where("username_lower", "==", usernameLower), limit(3)),
+            query(collection(db, "users"), where("username", "==", usernameLower), limit(3)),
+            query(collection(db, "users"), where("username", "==", `@${usernameLower}`), limit(3)),
         ];
 
         for (const q of fallbackQueries) {
             const snap = await getDocs(q);
-            if (!snap.empty) {
-                const foundDoc = snap.docs[0];
-                const foundData = { ...foundDoc.data(), uid: foundDoc.id };
+            const activeDoc = snap.docs.find((d) => {
+                const data = d.data();
+                return data?.deleted !== true && data?.status !== 'deleted';
+            });
+            if (activeDoc) {
+                const foundData = { ...activeDoc.data(), uid: activeDoc.id };
                 // Auto-repara o índice 'usernames/{usernameLower}' para a conta real ativa
                 setDoc(
                     usernameRef,
                     {
-                        uid: foundDoc.id,
+                        uid: activeDoc.id,
                         repairedAt: serverTimestamp(),
                     },
                     { merge: true }

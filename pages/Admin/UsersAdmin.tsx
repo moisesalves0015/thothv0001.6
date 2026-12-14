@@ -18,8 +18,8 @@ import {
     UserCheck,
     Loader2
 } from 'lucide-react';
-import { collection, query, onSnapshot, doc, deleteDoc, updateDoc, orderBy, limit } from 'firebase/firestore';
-import { db } from '../../firebase';
+import { collection, query, onSnapshot, doc, updateDoc, orderBy, limit } from 'firebase/firestore';
+import { auth, db } from '../../firebase';
 import { UserService } from '../../modules/user/user.service';
 import { AdminService } from '../../modules/admin/admin.service';
 import {
@@ -65,6 +65,7 @@ const UsersAdmin: React.FC = () => {
     const [deletionImpact, setDeletionImpact] = useState<UserDeletionImpact | null>(null);
     const [analyzingImpact, setAnalyzingImpact] = useState(false);
     const [deletePhraseInput, setDeletePhraseInput] = useState('');
+    const [deleteReason, setDeleteReason] = useState('');
     const [acknowledgeCritical, setAcknowledgeCritical] = useState(false);
     const [deletingUser, setDeletingUser] = useState(false);
 
@@ -138,6 +139,7 @@ const UsersAdmin: React.FC = () => {
         setUserToDelete(target);
         setDeletionImpact(null);
         setDeletePhraseInput('');
+        setDeleteReason('');
         setAcknowledgeCritical(false);
         setIsDeleteModalOpen(true);
         setAnalyzingImpact(true);
@@ -158,6 +160,11 @@ const UsersAdmin: React.FC = () => {
             toast.error('Digite a frase de confirmação exatamente como solicitado.');
             return;
         }
+        const trimmedReason = deleteReason.trim();
+        if (trimmedReason.length < 8) {
+            toast.error('Informe uma justificativa clara (mínimo 8 caracteres) para a exclusão.');
+            return;
+        }
         const risk = deletionImpact ? evaluateDeletionRisk(deletionImpact) : null;
         if (deletionImpact && deletionImpact.printerStations > 0) {
             toast.error('Exclusão bloqueada: transfira ou remova a gráfica parceira vinculada antes de excluir esta conta.');
@@ -170,20 +177,38 @@ const UsersAdmin: React.FC = () => {
 
         setDeletingUser(true);
         try {
-            await deleteDoc(doc(db, 'users', userToDelete.id));
+            // Soft-delete persistente: mantém o registro de bloqueio + justificativa para impedir novo login
+            // e exibe o usuário como "Usuário Excluído" para toda a plataforma, liberando @username/email/telefone.
+            await updateDoc(doc(db, 'users', userToDelete.id), {
+                status: 'deleted',
+                deleted: true,
+                deletedAt: Date.now(),
+                deletedReason: trimmedReason,
+                deletedBy: auth.currentUser?.uid || 'admin',
+                suspended: true,
+                verified: false,
+                originalName: userToDelete.originalName || userToDelete.fullName || userToDelete.name || '',
+                originalUsername: userToDelete.originalUsername || userToDelete.username || '',
+                fullName: 'Usuário Excluído',
+                name: 'Usuário Excluído',
+                username: '',
+                username_lower: '',
+                photoURL: '',
+                bio: '',
+            });
             await UserService.releaseUserIdentifiers(userToDelete);
             await AdminService.logAction({
                 action: 'DELETE_USER_ACCOUNT',
                 targetCollection: 'users',
                 targetId: userToDelete.id,
-                summary: `Conta ${userToDelete.email || userToDelete.id} excluída (Risco: ${risk?.level || 'desconhecido'}, Vínculos: ${risk?.totalLinked || 0})`,
+                summary: `Conta ${userToDelete.email || userToDelete.id} excluída (Risco: ${risk?.level || 'desconhecido'}, Vínculos: ${risk?.totalLinked || 0}) | Justificativa: ${trimmedReason}`,
             });
-            toast.success("Usuário removido da base de dados com registro em auditoria.");
+            toast.success("Conta marcada como excluída com justificativa registrada e acesso bloqueado.");
             setIsDeleteModalOpen(false);
             setUserToDelete(null);
         } catch (error) {
             console.error(error);
-            toast.error("Erro ao deletar usuário.");
+            toast.error("Erro ao excluir usuário.");
         } finally {
             setDeletingUser(false);
         }
@@ -349,17 +374,29 @@ const UsersAdmin: React.FC = () => {
                                             <span className="px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
                                                 {normalizeUserRole(user.role)}
                                             </span>
-                                            {user.verified && (
+                                            {user.verified && !user.deleted && (
                                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#006c55]/10 text-[#006c55] dark:text-emerald-400 text-[10px] font-semibold">
                                                     <BadgeCheck size={11} /> Verificado
                                                 </span>
                                             )}
-                                            {user.suspended && (
-                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px] font-semibold">
+                                            {(user.deleted === true || user.status === 'deleted') ? (
+                                                <span
+                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600/15 text-rose-700 dark:text-rose-300 border border-rose-500/25 text-[10px] font-bold"
+                                                    title={user.deletedReason || 'Conta excluída'}
+                                                >
+                                                    <UserX size={11} /> Excluído
+                                                </span>
+                                            ) : user.suspended && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25 text-[10px] font-semibold">
                                                     <UserX size={11} /> Suspenso
                                                 </span>
                                             )}
                                         </div>
+                                        {(user.deleted === true || user.status === 'deleted') && user.deletedReason && (
+                                            <p className="text-[10px] text-rose-600/90 dark:text-rose-400/90 mt-1 line-clamp-1 max-w-[260px]" title={user.deletedReason}>
+                                                Motivo: {user.deletedReason}
+                                            </p>
+                                        )}
                                     </td>
                                     <td className="px-4 py-3">
                                         <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -531,11 +568,13 @@ const UsersAdmin: React.FC = () => {
                 const risk = deletionImpact ? evaluateDeletionRisk(deletionImpact) : null;
                 const blockedByStation = Boolean(deletionImpact && deletionImpact.printerStations > 0);
                 const phraseOk = isDeletePhraseValid(deletePhraseInput, expectedPhrase);
+                const reasonOk = deleteReason.trim().length >= 8;
                 const canConfirm =
                     !analyzingImpact &&
                     !deletingUser &&
                     !blockedByStation &&
                     phraseOk &&
+                    reasonOk &&
                     (risk?.level !== 'critical' || acknowledgeCritical);
 
                 return (
@@ -674,6 +713,28 @@ const UsersAdmin: React.FC = () => {
                                         </span>
                                     </label>
                                 )}
+
+                                {/* Deletion Justification (Required & Shown to User) */}
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">
+                                        Justificativa da Exclusão <span className="text-rose-500">*</span>
+                                    </label>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                        Esta justificativa será registrada na auditoria e exibida ao usuário caso ele tente acessar a conta.
+                                    </p>
+                                    <textarea
+                                        rows={3}
+                                        value={deleteReason}
+                                        onChange={(e) => setDeleteReason(e.target.value)}
+                                        placeholder="Ex: Violação dos termos de uso da plataforma ou solicitação formal do titular..."
+                                        className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:border-rose-500 resize-none"
+                                    />
+                                    {deleteReason.length > 0 && !reasonOk && (
+                                        <p className="text-[10.5px] text-rose-500 font-medium">
+                                            Informe pelo menos 8 caracteres de justificativa.
+                                        </p>
+                                    )}
+                                </div>
 
                                 {/* Exact Phrase Confirmation */}
                                 <div className="space-y-1.5">

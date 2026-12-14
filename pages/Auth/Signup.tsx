@@ -219,8 +219,13 @@ const Signup: React.FC = () => {
       if (error.code === 'auth/email-already-in-use') {
         setError('Este e-mail já está sendo utilizado.');
         setStep(1); // Voltar para corrigir email
+      } else if (error.message && error.message.includes('nome de usuário')) {
+        setError(error.message);
+        setStep(2);
+      } else if (error.code === 'permission-denied') {
+        setError('Permissão insuficiente ao finalizar cadastro. Verifique os dados ou tente novamente.');
       } else {
-        setError('Falha ao cadastrar. Tente novamente.');
+        setError(error.message || 'Falha ao cadastrar. Tente novamente.');
       }
     } finally {
       setLoading(false);

@@ -9,6 +9,10 @@ export interface Author {
   username: string;
   avatar: string;
   verified?: boolean;
+  deleted?: boolean;
+  suspended?: boolean;
+  status?: string;
+  deletedReason?: string;
   university?: string;
   course?: string;
   fullName?: string;
@@ -261,6 +265,9 @@ export interface ChatGroup {
   pinnedMessageIds?: string[];
   peerUsername?: string;
   peerId?: string;
+  peerDeleted?: boolean;
+  peerSuspended?: boolean;
+  peerStatus?: 'active' | 'suspended' | 'deleted';
   lastMessage?: ChatMessage;
   unreadCount?: number;
   createdAt?: any;

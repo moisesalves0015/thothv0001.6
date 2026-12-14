@@ -55,21 +55,44 @@ export class ChatService {
             const userSnap = await getDoc(userDocRef);
             if (userSnap.exists()) {
                 const userData = userSnap.data() as any;
-                const resolvedName = userData.fullName || userData.name || userData.displayName || userData.username || 'Estudante';
-                const resolvedAvatar = userData.photoURL || userData.avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${resolvedName}`;
+                const isDeleted = userData.deleted === true || userData.status === 'deleted';
+                const isSuspended = !isDeleted && userData.suspended === true;
+                const resolvedName = isDeleted
+                    ? 'Usuário Excluído'
+                    : (userData.fullName || userData.name || userData.displayName || userData.username || 'Estudante');
+                const resolvedAvatar = isDeleted
+                    ? `https://api.dicebear.com/7.x/initials/svg?seed=EX&backgroundColor=cbd5e1`
+                    : (userData.photoURL || userData.avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${resolvedName}`);
                 const profile: Author = {
                     id: userSnap.id,
                     name: resolvedName,
-                    fullName: userData.fullName || resolvedName,
-                    username: userData.username || '',
+                    fullName: isDeleted ? 'Usuário Excluído' : (userData.fullName || resolvedName),
+                    username: isDeleted ? '' : (userData.username || ''),
                     avatar: resolvedAvatar,
-                    university: userData.university,
-                    course: userData.course,
-                    verified: userData.verified,
+                    university: isDeleted ? undefined : userData.university,
+                    course: isDeleted ? undefined : userData.course,
+                    verified: isDeleted ? false : userData.verified,
+                    deleted: isDeleted,
+                    suspended: isSuspended,
+                    status: isDeleted ? 'deleted' : (isSuspended ? 'suspended' : 'active'),
                 };
                 ChatService.profileCache.set(userId, profile);
                 return profile;
             }
+            // Documento não existe mais (conta excluída anteriormente): exibe como Usuário Excluído
+            const deletedFallback: Author = {
+                id: userId,
+                name: 'Usuário Excluído',
+                fullName: 'Usuário Excluído',
+                username: '',
+                avatar: `https://api.dicebear.com/7.x/initials/svg?seed=EX&backgroundColor=cbd5e1`,
+                verified: false,
+                deleted: true,
+                suspended: false,
+                status: 'deleted',
+            };
+            ChatService.profileCache.set(userId, deletedFallback);
+            return deletedFallback;
         } catch (e) {
             console.error("[ChatService] Error fetching user profile:", e);
         }
@@ -146,24 +169,39 @@ export class ChatService {
         message: Omit<ChatMessage, 'id' | 'timestamp'>,
         chatMembers?: string[]
     ): Promise<void> {
+        const chatRef = doc(db, "chats", chatId);
+        let members = chatMembers;
+        let chatType: string | undefined;
+        try {
+            const snap = await getDoc(chatRef);
+            const chatData = snap.data();
+            if (!members) members = (chatData?.members as string[]) || [];
+            chatType = chatData?.type;
+        } catch {
+            if (!members) members = [];
+        }
+
+        // Bloqueia envio de mensagens em chats diretos com contas excluídas ou suspensas
+        if (cleanMessage.senderId && cleanMessage.senderId !== 'system' && chatType === 'direct' && members && members.length > 0) {
+            const peerUid = members.find((m) => m !== cleanMessage.senderId);
+            if (peerUid) {
+                ChatService.profileCache.delete(peerUid);
+                const peerProfile = await ChatService.getUserProfile(peerUid);
+                if (peerProfile?.deleted || peerProfile?.status === 'deleted') {
+                    throw new Error('Não é possível enviar mensagens: esta conta foi excluída.');
+                }
+                if (peerProfile?.suspended || peerProfile?.status === 'suspended') {
+                    throw new Error('Não é possível enviar mensagens: esta conta está temporariamente suspensa.');
+                }
+            }
+        }
+
         const messagesRef = collection(db, "chats", chatId, "messages");
-        const cleanMessage = stripUndefined(message as Record<string, any>);
 
         await addDoc(messagesRef, {
             ...cleanMessage,
             timestamp: serverTimestamp()
         });
-
-        const chatRef = doc(db, "chats", chatId);
-        let members = chatMembers;
-        if (!members) {
-            try {
-                const snap = await getDoc(chatRef);
-                members = (snap.data()?.members as string[]) || [];
-            } catch {
-                members = [];
-            }
-        }
 
         const previewText =
             cleanMessage.text?.trim() ||
@@ -572,6 +610,9 @@ export class ChatService {
                 let finalAvatar = disc?.bannerImage || data.avatar;
                 let peerUsername: string | undefined;
                 let peerId: string | undefined;
+                let peerDeleted = false;
+                let peerSuspended = false;
+                let peerStatus: 'active' | 'suspended' | 'deleted' = 'active';
 
                 if (data.type === 'direct' && data.members) {
                     const otherUserId = data.members.find(m => m !== userId);
@@ -582,6 +623,9 @@ export class ChatService {
                             finalName = userProfile.name;
                             finalAvatar = userProfile.avatar;
                             peerUsername = userProfile.username;
+                            peerDeleted = Boolean(userProfile.deleted || userProfile.status === 'deleted');
+                            peerSuspended = !peerDeleted && Boolean(userProfile.suspended || userProfile.status === 'suspended');
+                            peerStatus = peerDeleted ? 'deleted' : (peerSuspended ? 'suspended' : 'active');
                         }
                     }
                 }
@@ -616,6 +660,9 @@ export class ChatService {
                         : data.tags,
                     peerUsername,
                     peerId,
+                    peerDeleted,
+                    peerSuspended,
+                    peerStatus,
                     pinned: data.pinnedBy ? data.pinnedBy.includes(userId) : Boolean(data.pinned),
                     muted: data.mutedBy ? data.mutedBy.includes(userId) : Boolean(data.muted),
                     archived: data.archivedBy ? data.archivedBy.includes(userId) : Boolean(data.archived),

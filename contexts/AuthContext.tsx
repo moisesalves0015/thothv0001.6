@@ -9,6 +9,7 @@ interface AuthContextType {
   user: User | null;
   userProfile: any | null;
   loading: boolean;
+  profileChecked: boolean;
   refreshUser: () => Promise<void>;
 }
 
@@ -17,6 +18,7 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   userProfile: null,
   loading: true,
+  profileChecked: false,
   refreshUser: async () => { }
 });
 
@@ -29,6 +31,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileChecked, setProfileChecked] = useState(false);
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | null = null;
@@ -45,9 +48,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (currentUser) {
-        // Define persistência explícita para garantir
-        // (Opcional, mas ajuda se algo estiver resetando)
-
+        setProfileChecked(false);
         // Se o usuário estiver logado, escuta mudanças no documento de perfil
         try {
           unsubscribeProfile = onSnapshot(doc(db, 'users', currentUser.uid), (docSnap) => {
@@ -58,19 +59,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               console.warn("Perfil de usuário não encontrado no Firestore.");
               setUserProfile(null);
             }
+            setProfileChecked(true);
             setLoading(false);
           }, (error) => {
             console.error("Erro ao escutar perfil do usuário:", error);
             // Mesmo com erro no perfil, o usuário está autenticado
+            setProfileChecked(true);
             setLoading(false);
           });
         } catch (err) {
           console.error("Erro setup profile listener:", err);
+          setProfileChecked(true);
           setLoading(false);
         }
       } else {
         // Usuário deslogado
         setUserProfile(null);
+        setProfileChecked(false);
         setLoading(false);
       }
     });
@@ -97,7 +102,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, userProfile, loading, refreshUser }}>
+    <AuthContext.Provider value={{ user, userProfile, loading, profileChecked, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

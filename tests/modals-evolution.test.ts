@@ -285,7 +285,7 @@ test('Unicidade e auto-reparo de @username: fallback em users, bloqueio de dupli
   assert.ok(usersAdminSrc.includes('UserService.releaseUserIdentifiers'));
 
   const rulesSrc = readSrc('firestore.rules');
-  assert.ok(rulesSrc.includes('!exists(/databases/$(database)/documents/users/$(resource.data.uid))'));
+  assert.ok(rulesSrc.includes('isUserDocDeleted(resource.data.uid)'));
 });
 
 test('Sidebar limpa (logo + nav + anúncio) e Modo Escuro/Área Gráfica/Painel Admin no menu do avatar + countdown por viewport', () => {

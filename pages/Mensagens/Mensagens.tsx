@@ -49,6 +49,7 @@ import {
 import SwipeableCard from '../../components/shared/SwipeableCard';
 import SharedItemCard from './components/SharedItemCard';
 import ChatSharePickerModal from './components/ChatSharePickerModal';
+import { AccountStatusBadge, getAccountStatus } from '../../components/shared/AccountStatusBadge';
 
 function formatDayLabel(timestamp: number): string {
   const date = new Date(timestamp);
@@ -291,18 +292,19 @@ const Mensagens: React.FC = () => {
   const getSenderMeta = useCallback(
     (msg: ChatMessage) => {
       if (msg.senderId === user?.uid) {
-        return currentSenderMeta;
+        return { ...currentSenderMeta, status: 'active' as const };
       }
       const cached = memberProfiles[msg.senderId];
       if (cached) {
-        return { name: cached.name, avatar: cached.avatar };
+        return { name: cached.name, avatar: cached.avatar, status: getAccountStatus(cached) };
       }
       if (activeChat?.type === 'direct') {
-        return { name: activeChat.name, avatar: activeChat.avatar };
+        return { name: activeChat.name, avatar: activeChat.avatar, status: getAccountStatus(activeChat) };
       }
       return {
         name: msg.senderName || 'Participante',
         avatar: msg.senderAvatar || `https://api.dicebear.com/7.x/initials/svg?seed=${msg.senderName || msg.senderId}`,
+        status: 'active' as const,
       };
     },
     [user?.uid, currentSenderMeta, memberProfiles, activeChat]
@@ -408,8 +410,15 @@ const Mensagens: React.FC = () => {
     [chats]
   );
 
+  const activeChatPeerStatus = useMemo(
+    () => (activeChat?.type === 'direct' ? getAccountStatus(activeChat) : 'active'),
+    [activeChat]
+  );
+  const isActiveChatBlocked = activeChatPeerStatus === 'deleted' || activeChatPeerStatus === 'suspended';
+
   const canSend =
     Boolean(selectedChatId) &&
+    !isActiveChatBlocked &&
     !isSending &&
     (Boolean(messageText.trim()) || Boolean(uploadedFile) || Boolean(stagedSharedItem));
 
@@ -490,9 +499,9 @@ const Mensagens: React.FC = () => {
         textareaRef.current.style.height = 'auto';
       }
       window.setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error sending message:', error);
-      toast.error('Não foi possível enviar a mensagem.');
+      toast.error(error?.message || 'Não foi possível enviar a mensagem.');
     } finally {
       setIsSending(false);
     }
@@ -1071,6 +1080,12 @@ const Mensagens: React.FC = () => {
                               >
                                 {chat.name}
                               </h4>
+                              {chat.type === 'direct' && (
+                                <AccountStatusBadge
+                                  status={getAccountStatus(chat)}
+                                  inverted={isSelected}
+                                />
+                              )}
                               {isDisciplineChat(chat) && (
                                 <span
                                   className={`px-1.5 py-0.5 rounded-full text-[8.5px] font-semibold uppercase tracking-wider shrink-0 ${
@@ -1209,14 +1224,14 @@ const Mensagens: React.FC = () => {
               {activeChat ? (
                 <div
                   onClick={() => {
-                    if (activeChat.type === 'direct' && activeChat.peerUsername) {
+                    if (activeChat.type === 'direct' && activeChat.peerUsername && !activeChat.peerDeleted) {
                       navigate(`/${activeChat.peerUsername}`);
                     } else if (activeChat.disciplineId) {
                       navigate(`/disciplinas/${activeChat.disciplineId}`);
                     }
                   }}
                   className={`flex items-center gap-2.5 min-w-0 ${
-                    (activeChat.type === 'direct' && activeChat.peerUsername) || activeChat.disciplineId
+                    (activeChat.type === 'direct' && activeChat.peerUsername && !activeChat.peerDeleted) || activeChat.disciplineId
                       ? 'cursor-pointer group/peer'
                       : ''
                   }`}
@@ -1231,6 +1246,9 @@ const Mensagens: React.FC = () => {
                       <h3 className="text-[14.5px] font-semibold text-slate-900 dark:text-white tracking-[-0.015em] leading-tight truncate group-hover/peer:text-[#006c55] dark:group-hover/peer:text-emerald-400 transition-colors">
                         {activeChat.name}
                       </h3>
+                      {activeChat.type === 'direct' && (
+                        <AccountStatusBadge status={activeChatPeerStatus} size="sm" />
+                      )}
                       {isDisciplineChat(activeChat) && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/70 dark:border-emerald-400/25 text-[#006c55] dark:text-emerald-300 text-[9px] font-semibold shrink-0">
                           <GraduationCap size={9.5} strokeWidth={1.85} />
@@ -1558,9 +1576,12 @@ const Mensagens: React.FC = () => {
                           >
                             {/* Group Sender Name */}
                             {!isOwn && activeChat?.type !== 'direct' && !isGroupedWithPrev && (
-                              <span className="text-[10px] font-semibold text-[#006c55] dark:text-emerald-400 ml-1 mb-0.5">
-                                {senderMeta.name}
-                              </span>
+                              <div className="flex items-center gap-1.5 ml-1 mb-0.5">
+                                <span className="text-[10px] font-semibold text-[#006c55] dark:text-emerald-400">
+                                  {senderMeta.name}
+                                </span>
+                                <AccountStatusBadge status={senderMeta.status} />
+                              </div>
                             )}
 
                             {/* Bubble + Floating Action Strip */}
@@ -1921,7 +1942,23 @@ const Mensagens: React.FC = () => {
               )}
             </AnimatePresence>
 
-            {/* Input Row */}
+            {/* Input Row (bloqueado quando o destinatário foi excluído ou está suspenso) */}
+            {isActiveChatBlocked ? (
+              <div
+                className={`flex items-center justify-center gap-2.5 px-4 py-3 rounded-2xl border text-center ${
+                  activeChatPeerStatus === 'deleted'
+                    ? 'bg-rose-50/90 dark:bg-rose-500/10 border-rose-200/80 dark:border-rose-500/30 text-rose-700 dark:text-rose-300'
+                    : 'bg-amber-50/90 dark:bg-amber-500/10 border-amber-200/80 dark:border-amber-500/30 text-amber-800 dark:text-amber-300'
+                }`}
+              >
+                <AccountStatusBadge status={activeChatPeerStatus} size="sm" />
+                <p className="text-[12px] font-medium leading-snug">
+                  {activeChatPeerStatus === 'deleted'
+                    ? 'Esta conta foi excluída. Não é possível enviar novas mensagens nesta conversa.'
+                    : 'Esta conta está temporariamente suspensa. O envio de mensagens está bloqueado.'}
+                </p>
+              </div>
+            ) : (
             <div className="flex items-end gap-2">
               {/* "+" Share & Attach Menu */}
               <div className="relative" ref={composerMenuRef}>
@@ -2063,6 +2100,7 @@ const Mensagens: React.FC = () => {
                 )}
               </motion.button>
             </div>
+            )}
           </div>
         </section>
       </div>

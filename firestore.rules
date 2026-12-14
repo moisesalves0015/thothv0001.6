@@ -23,20 +23,37 @@ service cloud.firestore {
     function isShopManager(email) {
       return isAuthenticated() && request.auth.token.email.lower() == email.lower();
     }
+    // Helper para garantir que a conta autenticada não está excluída nem suspensa
+    function isActiveAccount() {
+      return isAuthenticated() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) || (
+          (!('deleted' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.deleted != true) &&
+          (!('suspended' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.suspended != true)
+        )
+      );
+    }
+    function isUserDocDeleted(uid) {
+      return !exists(/databases/$(database)/documents/users/$(uid)) || (
+        'deleted' in get(/databases/$(database)/documents/users/$(uid)).data &&
+        get(/databases/$(database)/documents/users/$(uid)).data.deleted == true
+      );
+    }
 
 
     // Coleção de Usuários
     match /users/{userId} {
       allow read: if isAuthenticated();
       
-      // Dono pode editar perfil (exceto campos privilegiados role/isAdmin/verified/suspended); Admin tem acesso total
+      // Dono pode editar perfil (exceto campos privilegiados role/isAdmin/verified/suspended/deleted/status); Admin tem acesso total
       allow create: if isOwner(userId) &&
         !request.resource.data.keys().hasAny(['isAdmin']) &&
         (!('role' in request.resource.data) || request.resource.data.role.lower() != 'admin');
       allow delete: if isOwner(userId) || isAdmin();
       allow update: if isAdmin() || (
         isOwner(userId) &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'isAdmin', 'verified', 'suspended'])
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'isAdmin', 'verified', 'suspended', 'deleted', 'deletedAt', 'deletedReason', 'deletedBy', 'status'])
       ) || (
         isAuthenticated() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stats'])
       );
@@ -121,13 +138,13 @@ service cloud.firestore {
       allow update: if isAdmin() || (
         isAuthenticated() && (
           resource.data.uid == request.auth.uid ||
-          !exists(/databases/$(database)/documents/users/$(resource.data.uid))
+          isUserDocDeleted(resource.data.uid)
         )
       );
       allow delete: if isAdmin() || (
         isAuthenticated() && (
           resource.data.uid == request.auth.uid ||
-          !exists(/databases/$(database)/documents/users/$(resource.data.uid))
+          isUserDocDeleted(resource.data.uid)
         )
       );
     }
@@ -136,6 +153,7 @@ service cloud.firestore {
     match /emails/{email} {
       allow get: if true; // Permitir verificar se o email já está cadastrado
       allow create: if isAuthenticated(); // Reservado no cadastro
+      allow update: if isAdmin() || (isAuthenticated() && (resource.data.uid == request.auth.uid || isUserDocDeleted(resource.data.uid)));
       allow delete: if isAdmin();
     }
 
@@ -143,6 +161,7 @@ service cloud.firestore {
     match /phones/{phone} {
       allow get: if true;
       allow create: if isAuthenticated();
+      allow update: if isAdmin() || (isAuthenticated() && (resource.data.uid == request.auth.uid || isUserDocDeleted(resource.data.uid)));
       allow delete: if isAdmin();
     }
     
@@ -242,7 +261,9 @@ service cloud.firestore {
       );
 
       match /messages/{messageId} {
-        allow read, create, update: if isAuthenticated() && 
+        allow read, update: if isAuthenticated() &&
+          request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
+        allow create: if isActiveAccount() &&
           request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
         allow delete: if isAuthenticated() && (
           resource.data.senderId == request.auth.uid ||

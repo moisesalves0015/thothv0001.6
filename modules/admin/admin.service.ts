@@ -47,6 +47,7 @@ export interface PlatformSystemConfig {
   };
   branding: {
     supportEmail: string;
+    supportWhatsapp?: string;
     termsUrl: string;
     privacyUrl: string;
   };
@@ -93,6 +94,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformSystemConfig = {
   },
   branding: {
     supportEmail: 'suporte@plataformathoth.com.br',
+    supportWhatsapp: '5521999999999',
     termsUrl: 'https://plataformathoth.com.br/termos',
     privacyUrl: 'https://plataformathoth.com.br/privacidade',
   },
