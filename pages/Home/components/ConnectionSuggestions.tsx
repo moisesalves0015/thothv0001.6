@@ -15,6 +15,7 @@ import {
 import ConnectionCard from '../../../components/shared/ConnectionCard';
 import ConnectionCardSkeleton from '../../../components/shared/ConnectionCardSkeleton';
 import KineticCard from '../../../components/shared/KineticCard';
+import { useProgressiveList } from '../../../hooks/useProgressiveList';
 
 interface ConnectionSuggestionsProps {
   className?: string;
@@ -41,6 +42,17 @@ const ConnectionSuggestions: React.FC<ConnectionSuggestionsProps> = ({ className
 
   // Alias for compatibility with existing JSX or just use 'suggestions' directly
   const filteredSuggestions = suggestions;
+  const {
+    visibleItems: visibleSuggestions,
+    hasMore: hasMoreSuggestions,
+    remainingCount: remainingSuggestions,
+    loadMore: loadMoreSuggestions,
+    sentinelRef: suggestionsSentinelRef,
+  } = useProgressiveList(filteredSuggestions, {
+    initialCount: 6,
+    step: 6,
+    resetKey: `${activeFilter}_${searchQuery}`,
+  });
 
   const handleScroll = (direction: 'left' | 'right') => {
     if (scrollRef.current) {
@@ -234,7 +246,7 @@ const ConnectionSuggestions: React.FC<ConnectionSuggestionsProps> = ({ className
           </div>
         ) : (
           <>
-            {filteredSuggestions.map((author, idx) => (
+            {visibleSuggestions.map((author, idx) => (
               <KineticCard
                 key={author.id}
                 scrollContainerRef={scrollRef}
@@ -251,6 +263,20 @@ const ConnectionSuggestions: React.FC<ConnectionSuggestionsProps> = ({ className
                 />
               </KineticCard>
             ))}
+            {hasMoreSuggestions && (
+              <div
+                ref={suggestionsSentinelRef}
+                className="flex-shrink-0 w-[140px] h-[260px] flex items-center justify-center snap-center"
+              >
+                <button
+                  type="button"
+                  onClick={loadMoreSuggestions}
+                  className="px-3.5 py-2.5 rounded-2xl bg-white/85 dark:bg-slate-800/85 hover:bg-white dark:hover:bg-slate-700 border border-slate-200/80 dark:border-white/10 text-[#006c55] dark:text-emerald-400 text-[11.5px] font-semibold shadow-sm transition-all active:scale-95"
+                >
+                  Ver mais (+{remainingSuggestions})
+                </button>
+              </div>
+            )}
             <div className="flex-shrink-0 w-1"></div>
           </>
         )}

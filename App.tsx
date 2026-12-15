@@ -101,7 +101,7 @@ const MainLayout: React.FC = () => {
 };
 
 const AppRoutes: React.FC = () => {
-  const { user, loading } = useAuth();
+  const { user, userProfile, loading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const locationPathRef = React.useRef(location.pathname);
@@ -110,10 +110,16 @@ const AppRoutes: React.FC = () => {
     locationPathRef.current = location.pathname;
   }, [location.pathname]);
 
-  // Sincroniza token silenciosamente APENAS se o usuário já concedeu permissão antes
-  // (nunca solicita permissão no primeiro carregamento da página)
+  // Sincroniza token silenciosamente APENAS se o usuário tiver perfil ativo (não excluído) e já concedeu permissão antes
+  // (nunca solicita permissão no primeiro carregamento da página nem recria doc de conta excluída)
   useEffect(() => {
-    if (!user?.uid) return;
+    const hasActiveProfile = Boolean(
+      userProfile &&
+        userProfile.deleted !== true &&
+        userProfile.status !== 'deleted' &&
+        (userProfile.email || userProfile.fullName || userProfile.name || userProfile.username)
+    );
+    if (!user?.uid || !hasActiveProfile) return;
 
     if (
       PushNotificationService.isSupported() &&
@@ -181,7 +187,7 @@ const AppRoutes: React.FC = () => {
       if (typeof unsubscribe === 'function') unsubscribe();
       navigator.serviceWorker?.removeEventListener?.('message', handleSwMessage);
     };
-  }, [user?.uid, navigate]);
+  }, [user?.uid, userProfile?.deleted, userProfile?.status, userProfile?.email, navigate]);
 
   if (loading) return <AppLoadingPage />;
 

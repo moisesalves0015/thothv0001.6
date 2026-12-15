@@ -288,19 +288,24 @@ export class PushNotificationService {
         { merge: true }
       );
 
-      // Mantém compatibilidade com array fcmTokens e ativa pushEnabled nas preferências
-      await setDoc(
-        doc(db, 'users', userId),
-        {
+      // Mantém compatibilidade com array fcmTokens APENAS se o perfil existir e não estiver excluído
+      // (nunca usa setDoc merge para não recriar documento fantasma de conta excluída!)
+      const userDocRef = doc(db, 'users', userId);
+      const userSnap = await getDoc(userDocRef);
+      const userData = userSnap.data();
+      if (
+        userSnap.exists() &&
+        userData?.deleted !== true &&
+        userData?.status !== 'deleted' &&
+        (userData?.email || userData?.fullName || userData?.name || userData?.username)
+      ) {
+        await updateDoc(userDocRef, {
           fcmTokens: arrayUnion(token),
           lastTokenUpdate: new Date(now).toISOString(),
-          notificationPreferences: {
-            pushEnabled: true,
-            timezone: DEFAULT_NOTIFICATION_PREFERENCES.timezone,
-          },
-        },
-        { merge: true }
-      );
+          'notificationPreferences.pushEnabled': true,
+          'notificationPreferences.timezone': DEFAULT_NOTIFICATION_PREFERENCES.timezone,
+        }).catch(() => {});
+      }
 
       try {
         window.localStorage.setItem(LAST_TOKEN_FINGERPRINT_KEY, fingerprint);
@@ -403,14 +408,10 @@ export class PushNotificationService {
     userId: string,
     prefs: NotificationPreferences
   ): Promise<void> {
-    await setDoc(
-      doc(db, 'users', userId),
-      {
-        notificationPreferences: normalizeNotificationPreferences(prefs),
-        updatedAt: new Date().toISOString(),
-      },
-      { merge: true }
-    );
+    await updateDoc(doc(db, 'users', userId), {
+      notificationPreferences: normalizeNotificationPreferences(prefs),
+      updatedAt: new Date().toISOString(),
+    });
   }
 
   /**

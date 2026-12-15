@@ -25,7 +25,7 @@ import { Post, Author } from '../../types';
 import { ConnectionService } from '../connection/connection.service';
 
 const POSTS_COLLECTION = 'posts';
-const FEED_LIMIT = 50;
+const FEED_LIMIT = 12;
 
 export const PostService = {
     /**
@@ -167,9 +167,9 @@ export const PostService = {
         }
     },
 
-    async getBookmarkedPosts(userId: string): Promise<Post[]> {
+    async getBookmarkedPosts(userId: string, pageLimit = FEED_LIMIT): Promise<Post[]> {
         const bookmarksRef = collection(db, 'users', userId, 'bookmarks');
-        const q = query(bookmarksRef, orderBy('bookmarkedAt', 'desc'));
+        const q = query(bookmarksRef, orderBy('bookmarkedAt', 'desc'), limit(pageLimit));
         const snap = await getDocs(q);
         return snap.docs.map(doc => ({ ...doc.data(), id: doc.id } as Post));
     },
@@ -236,7 +236,7 @@ export const PostService = {
      * Para este MVP, limitamos a construção do feed às primeiras 29 conexões + o próprio usuário.
      * Para escalar, seria necessário uma abordagem de "Fan-out on write" ou um feed service dedicado.
      */
-    async getFeedPosts(currentUserUid: string): Promise<Post[]> {
+    async getFeedPosts(currentUserUid: string, pageLimit = FEED_LIMIT): Promise<Post[]> {
         try {
             // 1. Get connections
             const connections = await ConnectionService.getConnections(currentUserUid);
@@ -246,14 +246,14 @@ export const PostService = {
 
             if (allowedAuthorIds.length === 0) return [];
 
-            // 3. Query posts (com fallback caso o índice composto não esteja ativo)
+            // 3. Query posts em lote parcial (com fallback limitado caso índice composto não esteja ativo)
             let docs;
             try {
                 const q = query(
                     collection(db, POSTS_COLLECTION),
                     where('author.id', 'in', allowedAuthorIds),
                     orderBy('createdAt', 'desc'),
-                    limit(FEED_LIMIT)
+                    limit(pageLimit)
                 );
                 const querySnapshot = await getDocs(q);
                 docs = querySnapshot.docs;
@@ -261,7 +261,8 @@ export const PostService = {
                 console.warn('[PostService.getFeedPosts] Fallback sem orderBy:', indexError);
                 const fallbackQ = query(
                     collection(db, POSTS_COLLECTION),
-                    where('author.id', 'in', allowedAuthorIds)
+                    where('author.id', 'in', allowedAuthorIds),
+                    limit(pageLimit)
                 );
                 const fallbackSnap = await getDocs(fallbackQ);
                 docs = fallbackSnap.docs;
@@ -295,7 +296,7 @@ export const PostService = {
                     const bMs = (b.timestamp as any)?.toMillis ? (b.timestamp as any).toMillis() : 0;
                     return bMs - aMs;
                 })
-                .slice(0, FEED_LIMIT);
+                .slice(0, pageLimit);
         } catch (error) {
             console.error('Error fetching feed posts:', error);
             throw error;

@@ -19,6 +19,7 @@ import {
 } from "firebase/firestore";
 import { ChatMessage, ChatGroup, Author, SharedChatItem, Discipline } from "../../types";
 import { StorageService } from "../storage/storage.service";
+import { buildInitialsAvatarUrl, resolveUserAvatar } from "../user/avatar.utils";
 
 function stripUndefined<T extends Record<string, any>>(obj: T): T {
     const clean: Record<string, any> = {};
@@ -55,14 +56,17 @@ export class ChatService {
             const userSnap = await getDoc(userDocRef);
             if (userSnap.exists()) {
                 const userData = userSnap.data() as any;
-                const isDeleted = userData.deleted === true || userData.status === 'deleted';
+                const hasIdentity = Boolean(
+                    userData?.email || userData?.fullName || userData?.name || userData?.username || userData?.createdAt
+                );
+                const isDeleted = !hasIdentity || userData.deleted === true || userData.status === 'deleted';
                 const isSuspended = !isDeleted && userData.suspended === true;
                 const resolvedName = isDeleted
                     ? 'Usuário Excluído'
                     : (userData.fullName || userData.name || userData.displayName || userData.username || 'Estudante');
                 const resolvedAvatar = isDeleted
-                    ? `https://api.dicebear.com/7.x/initials/svg?seed=EX&backgroundColor=cbd5e1`
-                    : (userData.photoURL || userData.avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${resolvedName}`);
+                    ? buildInitialsAvatarUrl('EX', 'deleted')
+                    : resolveUserAvatar(userData.photoURL, resolvedName, userData.avatar);
                 const profile: Author = {
                     id: userSnap.id,
                     name: resolvedName,
@@ -85,7 +89,7 @@ export class ChatService {
                 name: 'Usuário Excluído',
                 fullName: 'Usuário Excluído',
                 username: '',
-                avatar: `https://api.dicebear.com/7.x/initials/svg?seed=EX&backgroundColor=cbd5e1`,
+                avatar: buildInitialsAvatarUrl('EX', 'deleted'),
                 verified: false,
                 deleted: true,
                 suspended: false,
@@ -169,6 +173,7 @@ export class ChatService {
         message: Omit<ChatMessage, 'id' | 'timestamp'>,
         chatMembers?: string[]
     ): Promise<void> {
+        const cleanMessage = stripUndefined(message as Record<string, any>);
         const chatRef = doc(db, "chats", chatId);
         let members = chatMembers;
         let chatType: string | undefined;

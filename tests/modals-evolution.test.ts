@@ -282,7 +282,7 @@ test('Unicidade e auto-reparo de @username: fallback em users, bloqueio de dupli
   assert.ok(userSvcSrc.includes('fallbackQueries'));
 
   const usersAdminSrc = readSrc('pages/Admin/UsersAdmin.tsx');
-  assert.ok(usersAdminSrc.includes('UserService.releaseUserIdentifiers'));
+  assert.ok(usersAdminSrc.includes("status: 'deleted'"));
 
   const rulesSrc = readSrc('firestore.rules');
   assert.ok(rulesSrc.includes('isUserDocDeleted(resource.data.uid)'));

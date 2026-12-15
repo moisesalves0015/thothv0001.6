@@ -5,6 +5,7 @@ import RemindersBox from './components/RemindersBox';
 import EventSuggestionsBox from './components/EventSuggestionsBox';
 import ResearchSuggestionsBox from './components/ResearchSuggestionsBox';
 import PrintHistoryBox from './components/PrintHistoryBox';
+import HomeBadgeWallBox from './components/HomeBadgeWallBox';
 import PlatformAdSlot from '../../components/shared/PlatformAdSlot';
 import BoxOverlayAd from '../../components/shared/BoxOverlayAd';
 import { auth } from '../../firebase';
@@ -96,6 +97,10 @@ const Home: React.FC = () => {
       </div>
 
       <PlatformAdSlot placement="home_between_suggestions_events" />
+
+      <section className="w-full">
+        <HomeBadgeWallBox />
+      </section>
 
       <div className="flex flex-col lg:flex-row gap-[30px] w-full items-stretch">
         <div className="w-full lg:w-[660px] flex flex-col gap-6">

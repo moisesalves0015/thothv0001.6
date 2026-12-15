@@ -36,6 +36,8 @@ import {
   Eye
 } from 'lucide-react';
 import { NotificationService } from '../../../modules/notification/notification.service';
+import { useProgressiveList } from '../../../hooks/useProgressiveList';
+import { LoadMoreTrigger } from '../../../components/shared/LoadMoreTrigger';
 
 interface RemindersBoxProps {
   className?: string;
@@ -334,6 +336,18 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
     });
   }, [reminders, activeFilter]);
 
+  const {
+    visibleItems: visibleReminders,
+    hasMore: hasMoreReminders,
+    remainingCount: remainingReminders,
+    loadMore: loadMoreReminders,
+    sentinelRef: remindersSentinelRef,
+  } = useProgressiveList(filteredReminders, {
+    initialCount: 6,
+    step: 6,
+    resetKey: activeFilter,
+  });
+
   const getTypeConfig = (type?: string) => {
     switch (type) {
       case 'study': return {
@@ -500,7 +514,8 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
             </p>
           </div>
         ) : (
-          filteredReminders.map((reminder, idx) => {
+          <>
+            {visibleReminders.map((reminder, idx) => {
             const typeConfig = getTypeConfig(reminder.type);
             const TypeIcon = typeConfig.icon;
             const alert = getDueAlert(reminder.timestamp);
@@ -667,7 +682,16 @@ const RemindersBox: React.FC<RemindersBoxProps> = ({ className }) => {
                 </SwipeableCard>
               </KineticCard>
             );
-          })
+          })}
+            <LoadMoreTrigger
+              hasMore={hasMoreReminders}
+              remainingCount={remainingReminders}
+              onLoadMore={loadMoreReminders}
+              sentinelRef={remindersSentinelRef}
+              label="Ver mais lembretes"
+              compact
+            />
+          </>
         )}
       </div>
 

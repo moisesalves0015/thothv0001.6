@@ -35,6 +35,7 @@ import { NotificationService } from '../../modules/notification/notification.ser
 import { PrinterService, PrinterStation } from '../../modules/print/printer.service';
 import { Author } from '../../types';
 import { AccountStatusBadge, getAccountStatus } from './AccountStatusBadge';
+import { resolveUserAvatar } from '../../modules/user/avatar.utils';
 
 interface ProfilePreviewModalProps {
     userId: string;
@@ -136,10 +137,7 @@ const ProfilePreviewModal: React.FC<ProfilePreviewModalProps> = ({
         profileData?.displayName ||
         profileData?.name ||
         'Usuário Thoth';
-    const avatarUrl =
-        profileData?.photoURL ||
-        profileData?.avatar ||
-        `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(displayName)}`;
+    const avatarUrl = resolveUserAvatar(profileData?.photoURL, displayName, profileData?.avatar);
     const coverImage =
         profileData?.coverPhoto ||
         profileData?.bannerImage ||
@@ -182,10 +180,7 @@ const ProfilePreviewModal: React.FC<ProfilePreviewModalProps> = ({
             name: myName,
             fullName: userProfile?.fullName || myName,
             username: (userProfile?.username || '').replace(/^@/, ''),
-            avatar:
-                userProfile?.photoURL ||
-                user.photoURL ||
-                `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(myName)}`,
+            avatar: resolveUserAvatar(userProfile?.photoURL, myName, user.photoURL),
             verified: Boolean(userProfile?.verified),
             university: userProfile?.university,
             course: userProfile?.course,
@@ -301,7 +296,7 @@ const ProfilePreviewModal: React.FC<ProfilePreviewModalProps> = ({
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.18 }}
-                    className="fixed inset-0 z-[99999] bg-slate-950/50 backdrop-blur-md flex items-center justify-center p-4"
+                    className="fixed inset-0 z-[99999] bg-white/10 dark:bg-slate-900/15 backdrop-blur-xl saturate-150 flex items-center justify-center p-4"
                     onClick={onClose}
                 >
                     <motion.div
@@ -310,7 +305,7 @@ const ProfilePreviewModal: React.FC<ProfilePreviewModalProps> = ({
                         exit={{ opacity: 0, scale: 0.95, y: 12 }}
                         transition={{ type: 'spring', stiffness: 420, damping: 32 }}
                         onClick={(e) => e.stopPropagation()}
-                        className="relative w-full max-w-[436px] rounded-[28px] overflow-hidden bg-white/88 dark:bg-slate-900/88 backdrop-blur-2xl border border-white/80 dark:border-white/12 shadow-[0_28px_72px_-16px_rgba(15,23,42,0.42)] ring-1 ring-inset ring-white/50 dark:ring-white/5"
+                        className="relative w-full max-w-[440px] rounded-[28px] overflow-hidden bg-white/62 dark:bg-slate-900/62 backdrop-blur-2xl saturate-150 border border-white/75 dark:border-white/14 shadow-[0_24px_72px_-16px_rgba(15,23,42,0.22)] ring-1 ring-inset ring-white/60 dark:ring-white/8"
                     >
                         {/* Editorial Cover Header */}
                         <div className="relative h-[112px] overflow-hidden">
@@ -397,136 +392,144 @@ const ProfilePreviewModal: React.FC<ProfilePreviewModalProps> = ({
                                 </div>
                             </div>
                         ) : profileData ? (
-                            <div className="px-6 pb-6">
-                                {/* Avatar & Quick Utility Actions */}
-                                <div className="relative z-10 flex items-end justify-between -mt-11 mb-3.5">
-                                    <div className="relative">
-                                        <div className="w-[84px] h-[84px] rounded-[24px] p-[3px] bg-white/95 dark:bg-slate-900/95 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.35)] ring-1 ring-slate-900/5 dark:ring-white/10">
-                                            <img
-                                                src={avatarUrl}
-                                                alt={displayName}
-                                                className="w-full h-full rounded-[21px] object-cover bg-slate-100 dark:bg-slate-800"
-                                            />
-                                        </div>
-                                        {profileData.verified && (
-                                            <span
-                                                title="Perfil verificado"
-                                                className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#006c55] text-white border-2 border-white dark:border-slate-900 flex items-center justify-center shadow-md"
-                                            >
-                                                <BadgeCheck size={13} strokeWidth={2.4} />
-                                            </span>
-                                        )}
-                                    </div>
-
-                                    <div className="flex items-center gap-1.5 pb-0.5">
-                                        <button
-                                            onClick={handleCopyProfileLink}
-                                            title="Copiar link do perfil"
-                                            className="w-9 h-9 rounded-xl bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-92 shadow-sm"
-                                        >
-                                            {copiedLink ? (
-                                                <Check size={15} className="text-[#006c55] dark:text-emerald-400" />
-                                            ) : (
-                                                <Copy size={15} strokeWidth={1.9} />
+                            <div className="px-4 sm:px-5 pb-5 space-y-2.5">
+                                {/* Caixa 1: Avatar, Identidade e Contexto Acadêmico */}
+                                <div className="rounded-[20px] bg-white/60 dark:bg-white/[0.045] border border-white/75 dark:border-white/10 p-3.5 shadow-sm">
+                                    {/* Avatar & Quick Utility Actions */}
+                                    <div className="relative z-10 flex items-end justify-between -mt-12 mb-3">
+                                        <div className="relative">
+                                            <div className="w-[80px] h-[80px] rounded-[22px] p-[3px] bg-white/90 dark:bg-slate-900/90 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.28)] ring-1 ring-white/80 dark:ring-white/15">
+                                                <img
+                                                    src={avatarUrl}
+                                                    alt={displayName}
+                                                    className="w-full h-full rounded-[19px] object-cover bg-slate-100 dark:bg-slate-800"
+                                                />
+                                            </div>
+                                            {profileData.verified && !isTargetRestricted && (
+                                                <span
+                                                    title="Perfil verificado"
+                                                    className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#006c55] text-white border-2 border-white dark:border-slate-900 flex items-center justify-center shadow-md"
+                                                >
+                                                    <BadgeCheck size={13} strokeWidth={1.75} />
+                                                </span>
                                             )}
-                                        </button>
-                                        <button
-                                            onClick={handleShareProfile}
-                                            title="Enviar perfil no Chat"
-                                            className="w-9 h-9 rounded-xl bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-92 shadow-sm"
-                                        >
-                                            <Share2 size={15} strokeWidth={1.9} />
-                                        </button>
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5 pb-0.5">
+                                            <button
+                                                type="button"
+                                                onClick={handleCopyProfileLink}
+                                                title="Copiar link do perfil"
+                                                className="w-8 h-8 rounded-xl bg-white/75 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.12] border border-white/80 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-92 shadow-sm"
+                                            >
+                                                {copiedLink ? (
+                                                    <Check size={14} strokeWidth={1.75} className="text-[#006c55] dark:text-emerald-400" />
+                                                ) : (
+                                                    <Copy size={14} strokeWidth={1.6} />
+                                                )}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={handleShareProfile}
+                                                title="Enviar perfil no Chat"
+                                                className="w-8 h-8 rounded-xl bg-white/75 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.12] border border-white/80 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-92 shadow-sm"
+                                            >
+                                                <Share2 size={14} strokeWidth={1.6} />
+                                            </button>
+                                        </div>
                                     </div>
+
+                                    {/* Identity Heading */}
+                                    <div className="mb-2.5">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            <h3 className="text-[19px] font-semibold tracking-[-0.025em] text-slate-900 dark:text-white leading-tight">
+                                                {targetAccountStatus === 'deleted' ? 'Usuário Excluído' : displayName}
+                                            </h3>
+                                            {profileData.verified && !isTargetRestricted && (
+                                                <BadgeCheck
+                                                    size={17}
+                                                    strokeWidth={1.75}
+                                                    className="text-[#006c55] dark:text-emerald-400 shrink-0"
+                                                    aria-label="Conta verificada"
+                                                />
+                                            )}
+                                            <AccountStatusBadge status={targetAccountStatus} size="sm" />
+                                            {!isOwnProfile && !isTargetRestricted && connectionStatus === 'accepted' && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#006c55]/10 dark:bg-emerald-400/12 border border-[#006c55]/20 dark:border-emerald-400/20 text-[#006c55] dark:text-emerald-300 text-[10px] font-semibold">
+                                                    <UserCheck size={10} strokeWidth={1.8} />
+                                                    Conectado
+                                                </span>
+                                            )}
+                                        </div>
+                                        {targetAccountStatus !== 'deleted' && (
+                                            <p className="text-[12px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                                                @{displayUsername}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    {/* Academic Context Pills */}
+                                    {targetAccountStatus !== 'deleted' && (profileData.course || profileData.university) && (
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            {profileData.course && (
+                                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/75 dark:bg-white/[0.05] border border-white/80 dark:border-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-medium">
+                                                    <GraduationCap size={12} strokeWidth={1.6} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
+                                                    <span className="truncate max-w-[180px]">{profileData.course}</span>
+                                                </span>
+                                            )}
+                                            {profileData.university && (
+                                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/75 dark:bg-white/[0.05] border border-white/80 dark:border-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-medium">
+                                                    <MapPin size={12} strokeWidth={1.6} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
+                                                    <span className="truncate max-w-[180px]">{profileData.university}</span>
+                                                </span>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
 
-                                {/* Identity Heading */}
-                                <div className="mb-3.5">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                        <h3 className="text-[20px] font-semibold tracking-[-0.025em] text-slate-900 dark:text-white leading-tight">
-                                            {targetAccountStatus === 'deleted' ? 'Usuário Excluído' : displayName}
-                                        </h3>
-                                        {profileData.verified && !isTargetRestricted && (
-                                            <BadgeCheck
-                                                size={18}
-                                                className="text-[#006c55] dark:text-emerald-400 shrink-0"
-                                                aria-label="Conta verificada"
-                                            />
-                                        )}
-                                        <AccountStatusBadge status={targetAccountStatus} size="sm" />
-                                        {!isOwnProfile && !isTargetRestricted && connectionStatus === 'accepted' && (
-                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#006c55]/10 dark:bg-emerald-400/12 border border-[#006c55]/20 dark:border-emerald-400/20 text-[#006c55] dark:text-emerald-300 text-[10px] font-semibold">
-                                                <UserCheck size={10} strokeWidth={2.5} />
-                                                Conectado
-                                            </span>
-                                        )}
-                                    </div>
-                                    <p className="text-[12.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                                        @{displayUsername}
-                                    </p>
-                                </div>
-
-                                {/* Academic Context Pills */}
-                                {(profileData.course || profileData.university) && (
-                                    <div className="flex items-center gap-1.5 flex-wrap mb-3.5">
-                                        {profileData.course && (
-                                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-medium shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                                                <GraduationCap size={12} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
-                                                <span className="truncate max-w-[180px]">{profileData.course}</span>
-                                            </span>
-                                        )}
-                                        {profileData.university && (
-                                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-medium shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                                                <MapPin size={12} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
-                                                <span className="truncate max-w-[180px]">{profileData.university}</span>
-                                            </span>
-                                        )}
-                                    </div>
-                                )}
-
-                                {/* Bio Frosted Card */}
-                                {profileData.bio && (
-                                    <div className="mb-4 rounded-2xl bg-slate-50/80 dark:bg-white/[0.035] border border-slate-200/65 dark:border-white/[0.08] px-3.5 py-2.5">
+                                {/* Caixa 2: Bio */}
+                                {targetAccountStatus !== 'deleted' && profileData.bio && (
+                                    <div className="rounded-[18px] bg-white/55 dark:bg-white/[0.04] border border-white/70 dark:border-white/10 px-3.5 py-2.5">
                                         <p className="text-[12.5px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
                                             {profileData.bio}
                                         </p>
                                     </div>
                                 )}
 
-                                {/* Modular Stats Bento Grid */}
-                                <div className="grid grid-cols-3 gap-2 mb-4">
-                                    <div className="rounded-2xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] px-2.5 py-2.5 text-center transition-colors hover:bg-white dark:hover:bg-white/[0.07]">
+                                {/* Caixa 3: Estatísticas em Bento Glass */}
+                                <div className="grid grid-cols-3 gap-2">
+                                    <div className="rounded-[18px] bg-white/60 dark:bg-white/[0.045] border border-white/75 dark:border-white/10 px-2.5 py-2.5 text-center transition-colors hover:bg-white/80 dark:hover:bg-white/[0.08]">
                                         <div className="w-6 h-6 mx-auto mb-1 rounded-lg bg-[#006c55]/10 dark:bg-emerald-400/12 flex items-center justify-center">
-                                            <Users size={12} className="text-[#006c55] dark:text-emerald-400" />
+                                            <Users size={12} strokeWidth={1.6} className="text-[#006c55] dark:text-emerald-400" />
                                         </div>
-                                        <p className="text-[17px] font-semibold tracking-[-0.02em] tabular-nums text-slate-900 dark:text-white leading-tight">
+                                        <p className="text-[16px] font-semibold tracking-[-0.02em] tabular-nums text-slate-900 dark:text-white leading-tight">
                                             {connectionsCount}
                                         </p>
-                                        <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500 mt-0.5">
+                                        <p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500 mt-0.5">
                                             Conexões
                                         </p>
                                     </div>
 
-                                    <div className="rounded-2xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] px-2.5 py-2.5 text-center transition-colors hover:bg-white dark:hover:bg-white/[0.07]">
+                                    <div className="rounded-[18px] bg-white/60 dark:bg-white/[0.045] border border-white/75 dark:border-white/10 px-2.5 py-2.5 text-center transition-colors hover:bg-white/80 dark:hover:bg-white/[0.08]">
                                         <div className="w-6 h-6 mx-auto mb-1 rounded-lg bg-sky-500/10 dark:bg-sky-400/12 flex items-center justify-center">
-                                            <FileText size={12} className="text-sky-600 dark:text-sky-400" />
+                                            <FileText size={12} strokeWidth={1.6} className="text-sky-600 dark:text-sky-400" />
                                         </div>
-                                        <p className="text-[17px] font-semibold tracking-[-0.02em] tabular-nums text-slate-900 dark:text-white leading-tight">
+                                        <p className="text-[16px] font-semibold tracking-[-0.02em] tabular-nums text-slate-900 dark:text-white leading-tight">
                                             {postsCount}
                                         </p>
-                                        <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500 mt-0.5">
+                                        <p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500 mt-0.5">
                                             Posts
                                         </p>
                                     </div>
 
-                                    <div className="rounded-2xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] px-2.5 py-2.5 text-center transition-colors hover:bg-white dark:hover:bg-white/[0.07]">
+                                    <div className="rounded-[18px] bg-white/60 dark:bg-white/[0.045] border border-white/75 dark:border-white/10 px-2.5 py-2.5 text-center transition-colors hover:bg-white/80 dark:hover:bg-white/[0.08]">
                                         <div className="w-6 h-6 mx-auto mb-1 rounded-lg bg-amber-500/10 dark:bg-amber-400/12 flex items-center justify-center">
-                                            <Award size={12} className="text-amber-600 dark:text-amber-400" />
+                                            <Award size={12} strokeWidth={1.6} className="text-amber-600 dark:text-amber-400" />
                                         </div>
-                                        <p className="text-[17px] font-semibold tracking-[-0.02em] tabular-nums text-slate-900 dark:text-white leading-tight">
+                                        <p className="text-[16px] font-semibold tracking-[-0.02em] tabular-nums text-slate-900 dark:text-white leading-tight">
                                             {badgesCount}
                                         </p>
-                                        <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500 mt-0.5">
+                                        <p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500 mt-0.5">
                                             Badges
                                         </p>
                                     </div>

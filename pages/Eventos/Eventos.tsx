@@ -21,6 +21,7 @@ import {
   collection,
   query,
   orderBy,
+  limit,
   onSnapshot,
   doc,
   getDoc,
@@ -31,6 +32,8 @@ import EventCard from './components/EventCard';
 import CreateEventModal from './components/CreateEventModal';
 import PlatformAdSlot from '../../components/shared/PlatformAdSlot';
 import BoxOverlayAd from '../../components/shared/BoxOverlayAd';
+import { useProgressiveList } from '../../hooks/useProgressiveList';
+import { LoadMoreTrigger } from '../../components/shared/LoadMoreTrigger';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -58,6 +61,7 @@ interface UserCertificateItem {
 const Eventos: React.FC = () => {
   const navigate = useNavigate();
   const [events, setEvents] = useState<ThothEvent[]>([]);
+  const [eventQueryLimit, setEventQueryLimit] = useState(18);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [filter, setFilter] = useState<EventFilter>('all');
@@ -75,7 +79,7 @@ const Eventos: React.FC = () => {
   useEffect(() => {
     setLoading(true);
     setErrorMsg(null);
-    const q = query(collection(db, 'events'), orderBy('date', 'asc'));
+    const q = query(collection(db, 'events'), orderBy('date', 'asc'), limit(eventQueryLimit));
 
     const unsub = onSnapshot(
       q,
@@ -92,7 +96,7 @@ const Eventos: React.FC = () => {
     );
 
     return () => unsub();
-  }, []);
+  }, [eventQueryLimit]);
 
   // Assina certificados reais do usuário autenticado
   useEffect(() => {
@@ -151,6 +155,27 @@ const Eventos: React.FC = () => {
       return true;
     });
   }, [events, activeTab, filter, modalityFilter, searchQuery, uid, nowMs]);
+
+  const {
+    visibleItems: visibleEvents,
+    hasMore: hasMoreVisibleEvents,
+    remainingCount: remainingVisibleEvents,
+    loadMore: loadMoreVisibleEvents,
+    sentinelRef: eventsSentinelRef,
+  } = useProgressiveList(filteredEvents, {
+    initialCount: 6,
+    step: 6,
+    resetKey: `${activeTab}_${filter}_${modalityFilter}_${searchQuery}`,
+  });
+
+  const canFetchMoreFromServer = events.length >= eventQueryLimit;
+  const handleLoadMoreEvents = () => {
+    if (hasMoreVisibleEvents) {
+      loadMoreVisibleEvents();
+    } else if (canFetchMoreFromServer) {
+      setEventQueryLimit((prev) => prev + 18);
+    }
+  };
 
   const featuredEvents = useMemo(() => {
     const upcoming = events.filter((ev) => getEventMs(ev) >= nowMs - 2 * 60 * 60 * 1000);
@@ -358,11 +383,20 @@ const Eventos: React.FC = () => {
                 ))}
               </div>
             ) : filteredEvents.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {filteredEvents.map((event) => (
-                  <EventCard key={event.id} event={event} />
-                ))}
-              </div>
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {visibleEvents.map((event) => (
+                    <EventCard key={event.id} event={event} />
+                  ))}
+                </div>
+                <LoadMoreTrigger
+                  hasMore={hasMoreVisibleEvents || canFetchMoreFromServer}
+                  remainingCount={hasMoreVisibleEvents ? remainingVisibleEvents : undefined}
+                  onLoadMore={handleLoadMoreEvents}
+                  sentinelRef={eventsSentinelRef}
+                  label="Ver mais eventos"
+                />
+              </>
             ) : (
               <div className="py-14 text-center rounded-2xl border border-dashed border-slate-200 dark:border-white/10">
                 <Calendar size={28} className="mx-auto text-slate-300 dark:text-slate-600 mb-2.5" />

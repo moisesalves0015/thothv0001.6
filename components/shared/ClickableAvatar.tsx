@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import ProfilePreviewModal from './ProfilePreviewModal';
+import { resolveUserAvatar } from '../../modules/user/avatar.utils';
 
 interface ClickableAvatarProps {
     userId: string;
@@ -55,7 +56,7 @@ const ClickableAvatar: React.FC<ClickableAvatarProps> = ({
                     className={`${sizeClasses[size]} ${shape === 'circle' ? 'rounded-full' : 'rounded-xl'} overflow-hidden border-2 border-white dark:border-slate-700 ring-1 ring-slate-200/80 dark:ring-white/15 shadow-sm transition-all group-hover:scale-105 group-hover:shadow-md shrink-0`}
                 >
                     <img
-                        src={photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${displayName || 'User'}`}
+                        src={resolveUserAvatar(photoURL, displayName)}
                         alt={displayName}
                         className="w-full h-full object-cover"
                     />

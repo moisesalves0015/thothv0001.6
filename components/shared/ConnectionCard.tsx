@@ -9,6 +9,7 @@ import { NotificationService } from '../../modules/notification/notification.ser
 import { useShareToChat } from '../../contexts/ShareToChatContext';
 import { ChatShareService } from '../../modules/chat/chat-share.service';
 import ProfilePreviewModal from './ProfilePreviewModal';
+import { resolveUserAvatar } from '../../modules/user/avatar.utils';
 
 interface ConnectionCardProps {
   author: Author;
@@ -174,7 +175,7 @@ const ConnectionCard: React.FC<ConnectionCardProps> = ({
       >
         {/* Background Image */}
         <img
-          src={author.avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${author.name}`}
+          src={resolveUserAvatar(author.avatar, author.name)}
           alt={author.name}
           className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
         />

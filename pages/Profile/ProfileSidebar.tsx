@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { PrinterStation } from '../../modules/print/printer.service';
 import { useNavigate } from 'react-router-dom';
+import { resolveUserAvatar } from '../../modules/user/avatar.utils';
 
 interface ProfileSidebarProps {
     user: any;
@@ -25,8 +26,8 @@ const ProfileSidebar: React.FC<ProfileSidebarProps> = ({
     station
 }) => {
     const navigate = useNavigate();
-    const userAvatar = profileData.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${profileData.uid || 'Thoth'}`;
     const userDisplayName = profileData.name || profileData.fullName || "Estudante Thoth";
+    const userAvatar = resolveUserAvatar(profileData.photoURL, userDisplayName);
     const userBio = profileData.bio || "Explorando conhecimentos e conectando ideias no Thoth.";
 
     // Fallback para curso se não existir

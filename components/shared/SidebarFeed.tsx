@@ -44,7 +44,7 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
     caption?: string;
   } | null>(null);
   const [isImageZoomed, setIsImageZoomed] = useState(false);
-  const { posts: feedPosts, loading: feedLoading, refreshing, handleRefresh: feedRefresh, fetchPosts, setPosts: setFeedPosts } = useFeed(activeFilter);
+  const { posts: feedPosts, loading: feedLoading, refreshing, hasMore: hasMoreFeedPosts, loadMore: loadMoreFeedPosts, handleRefresh: feedRefresh, fetchPosts, setPosts: setFeedPosts } = useFeed(activeFilter);
   const [userPosts, setUserPosts] = useState<Post[]>([]);
   const [userPostsLoading, setUserPostsLoading] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -52,9 +52,42 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
   const filterRef = useRef<HTMLDivElement>(null);
   const scrollRafRef = useRef<number | null>(null);
   const isProgrammaticScrollRef = useRef(false);
+  const feedBoxRef = useRef<HTMLDivElement>(null);
+  const [isFeedVisible, setIsFeedVisible] = useState(true);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [autoPlayProgress, setAutoPlayProgress] = useState(0);
   const [isCarouselPaused, setIsCarouselPaused] = useState(false);
+
+  // Só ativa a rolagem automática quando a caixa do feed está visível na tela e a aba está ativa
+  useEffect(() => {
+    const node = feedBoxRef.current;
+    let inViewport = true;
+
+    const syncVisibility = () => {
+      const tabVisible = typeof document === 'undefined' ? true : document.visibilityState === 'visible';
+      setIsFeedVisible(inViewport && tabVisible);
+    };
+
+    let observer: IntersectionObserver | null = null;
+    if (node && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          inViewport = entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.35);
+          syncVisibility();
+        },
+        { threshold: [0, 0.35, 0.6] }
+      );
+      observer.observe(node);
+    }
+
+    document.addEventListener('visibilitychange', syncVisibility);
+    syncVisibility();
+
+    return () => {
+      if (observer) observer.disconnect();
+      document.removeEventListener('visibilitychange', syncVisibility);
+    };
+  }, []);
 
   // If userId is provided, fetch posts for that specific user
   useEffect(() => {
@@ -213,6 +246,18 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
 
   const visiblePosts = filteredPosts.slice(0, maxPosts);
 
+  // Carrega automaticamente o próximo lote de posts do Firestore quando o usuário chega perto do fim
+  useEffect(() => {
+    if (
+      !userId &&
+      hasMoreFeedPosts &&
+      visiblePosts.length > 0 &&
+      activeSlideIndex >= visiblePosts.length - 2
+    ) {
+      loadMoreFeedPosts();
+    }
+  }, [userId, hasMoreFeedPosts, activeSlideIndex, visiblePosts.length, loadMoreFeedPosts]);
+
   const handleScroll = (direction: 'left' | 'right') => {
     if (visiblePosts.length === 0) return;
     const nextIdx =
@@ -224,10 +269,11 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
     scrollToSlide(nextIdx);
   };
 
-  // Temporizador automático do carrossel (7.5s por card) com pausa no hover/modal
+  // Temporizador automático do carrossel (7.5s por card) — só roda quando visível na tela
   useEffect(() => {
     if (
       loading ||
+      !isFeedVisible ||
       visiblePosts.length <= 1 ||
       isCarouselPaused ||
       isPostModalOpen ||
@@ -257,6 +303,7 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
     return () => window.clearInterval(timer);
   }, [
     loading,
+    isFeedVisible,
     visiblePosts.length,
     isCarouselPaused,
     isPostModalOpen,
@@ -290,6 +337,7 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
 
   return (
     <div
+      ref={feedBoxRef}
       className="relative h-full min-h-[600px] lg:min-h-[550px] flex flex-col liquid-glass rounded-[24px] px-0 pt-3 pb-0 overflow-hidden shadow-2xl border border-white/40 dark:border-white/10 group/feed select-none"
     >
       <BoxOverlayAd placement="box_overlay_feed" />

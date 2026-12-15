@@ -28,12 +28,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { ChatService } from '../../modules/chat/chat.service';
 import { PrinterService } from '../../modules/print/printer.service';
 import { PushNotificationService } from '../../modules/notification/push.service';
-
-const avatarUrls = [
-  "https://api.dicebear.com/7.x/avataaars/svg?seed=Moisés",
-  "https://i.pravatar.cc/100?img=32",
-  "https://i.pravatar.cc/100?img=45"
-];
+import { resolveUserAvatar } from '../../modules/user/avatar.utils';
 
 interface ProfileDropdownProps {
   onProfileClick?: () => void;
@@ -74,30 +69,30 @@ const ProfileDropdown: React.FC<ProfileDropdownProps> = ({
       <div className="px-3 py-2 mb-1 border-b border-slate-100 dark:border-slate-800">
         <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Minha Conta</span>
       </div>
-      <a
-        href="#"
+      <button
+        type="button"
         onClick={(e) => handleClick(e, onProfileClick)}
-        className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-700 dark:text-slate-200 no-underline hover:bg-[#006c55]/5 hover:text-[#006c55] transition-all font-medium"
+        className="w-full flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-700 dark:text-slate-200 hover:bg-[#006c55]/5 hover:text-[#006c55] transition-all font-medium text-left"
       >
         <User size={18} />
         Meu Perfil
-      </a>
-      <a
-        href="#"
+      </button>
+      <button
+        type="button"
         onClick={(e) => handleClick(e, onSettingsClick)}
-        className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-700 dark:text-slate-200 no-underline hover:bg-[#006c55]/5 hover:text-[#006c55] transition-all font-medium"
+        className="w-full flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-700 dark:text-slate-200 hover:bg-[#006c55]/5 hover:text-[#006c55] transition-all font-medium text-left"
       >
         <Settings size={18} />
         Configuração
-      </a>
-      <a
-        href="#"
+      </button>
+      <button
+        type="button"
         onClick={(e) => handleClick(e, onSupportClick)}
-        className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-700 dark:text-slate-200 no-underline hover:bg-[#006c55]/5 hover:text-[#006c55] transition-all font-medium"
+        className="w-full flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-700 dark:text-slate-200 hover:bg-[#006c55]/5 hover:text-[#006c55] transition-all font-medium text-left"
       >
         <LifeBuoy size={18} />
         Suporte
-      </a>
+      </button>
 
       <div className="h-px bg-slate-100 dark:bg-slate-800 my-1 mx-2"></div>
 
@@ -116,36 +111,36 @@ const ProfileDropdown: React.FC<ProfileDropdownProps> = ({
       </button>
 
       {showPrinterAccess && (
-        <a
-          href="#"
+        <button
+          type="button"
           onClick={(e) => handleClick(e, onPrinterClick)}
-          className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-[#006c55] dark:text-emerald-400 no-underline hover:bg-[#006c55]/10 transition-all font-semibold"
+          className="w-full flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-[#006c55] dark:text-emerald-400 hover:bg-[#006c55]/10 transition-all font-semibold text-left"
         >
           <Printer size={18} />
           Área Gráfica
-        </a>
+        </button>
       )}
 
       {showAdminAccess && (
-        <a
-          href="#"
+        <button
+          type="button"
           onClick={(e) => handleClick(e, onAdminClick)}
-          className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-900 dark:text-white no-underline hover:bg-slate-100 dark:hover:bg-white/10 transition-all font-semibold"
+          className="w-full flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-all font-semibold text-left"
         >
           <ShieldCheck size={18} />
           Painel Admin
-        </a>
+        </button>
       )}
 
       <div className="h-px bg-slate-100 dark:bg-slate-800 my-1 mx-2"></div>
-      <a
-        href="#"
+      <button
+        type="button"
         onClick={(e) => handleClick(e, onLogoutClick)}
-        className="flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-red-500 no-underline hover:bg-red-50 dark:hover:bg-red-900/20 transition-all font-bold"
+        className="w-full flex items-center gap-[12px] px-[12px] py-[10px] rounded-[10px] text-[14px] text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all font-bold text-left"
       >
         <LogOut size={18} />
         Sair da conta
-      </a>
+      </button>
     </div>
   );
 };
@@ -182,7 +177,8 @@ const Topbar = () => {
     checkAccess();
   }, [user, userProfile]);
 
-  const avatarAtual = user?.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.displayName || 'Thoth'}`;
+  const displayName = userProfile?.fullName || userProfile?.name || user?.displayName || 'Estudante';
+  const avatarAtual = resolveUserAvatar(userProfile?.photoURL, displayName, user?.photoURL);
 
   // Hook for Unread Count
   useEffect(() => {
@@ -228,15 +224,22 @@ const Topbar = () => {
   };
 
   const handleLogout = async () => {
+    closeAll();
     try {
       if (user?.uid) {
-        await PushNotificationService.unlinkCurrentDevice(user.uid);
+        await Promise.race([
+          PushNotificationService.unlinkCurrentDevice(user.uid).catch(() => {}),
+          new Promise((resolve) => window.setTimeout(resolve, 800)),
+        ]);
       }
-      await signOut(auth);
-      closeAll();
-      navigate('/');
-    } catch (err) {
-      console.error("Erro ao deslogar mobile:", err);
+    } finally {
+      try {
+        await signOut(auth);
+      } catch (err) {
+        console.error("Erro ao deslogar mobile:", err);
+      } finally {
+        navigate('/login', { replace: true });
+      }
     }
   };
 

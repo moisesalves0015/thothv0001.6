@@ -15,6 +15,7 @@ import {
 } from "firebase/firestore";
 import { Author } from "../../types";
 import { NotificationService } from "../notification/notification.service";
+import { resolveUserAvatar } from "../user/avatar.utils";
 
 export class ConnectionService {
 
@@ -99,28 +100,91 @@ export class ConnectionService {
     }
 
     /**
-     * Busca conexões aceitas.
+     * Resolve o perfil ao vivo de outro usuário em users/{otherUid}, detectando contas excluídas,
+     * fantasmas (sem identidade) ou suspensas para nunca exibir dados desatualizados.
+     */
+    private static async resolveLiveAuthor(
+        otherUid: string,
+        fallbackData: any = {},
+        extra: Record<string, any> = {}
+    ): Promise<(Author & { connectedAt?: string }) | null> {
+        if (!otherUid) return null;
+        try {
+            const userSnap = await getDoc(doc(db, "users", otherUid));
+            const liveData = userSnap.exists() ? (userSnap.data() as any) : null;
+            const hasIdentity = Boolean(
+                liveData &&
+                (liveData.email || liveData.fullName || liveData.name || liveData.username || liveData.createdAt)
+            );
+            const isDeleted = !userSnap.exists() || !hasIdentity || liveData?.deleted === true || liveData?.status === 'deleted';
+            const isSuspended = !isDeleted && liveData?.suspended === true;
+
+            if (isDeleted) {
+                return {
+                    ...fallbackData,
+                    ...extra,
+                    id: otherUid,
+                    name: 'Usuário Excluído',
+                    fullName: 'Usuário Excluído',
+                    username: '',
+                    verified: false,
+                    deleted: true,
+                    suspended: true,
+                    status: 'deleted',
+                } as Author & { connectedAt?: string };
+            }
+
+            return {
+                ...fallbackData,
+                ...extra,
+                id: otherUid,
+                name: liveData?.fullName || liveData?.name || fallbackData.name || 'Usuário',
+                fullName: liveData?.fullName || liveData?.name || fallbackData.fullName,
+                username: liveData?.username ?? fallbackData.username ?? '',
+                avatar: resolveUserAvatar(
+                    liveData?.photoURL,
+                    liveData?.fullName || liveData?.name || fallbackData.name,
+                    liveData?.avatar || fallbackData.avatar
+                ),
+                university: liveData?.university ?? fallbackData.university,
+                course: liveData?.course ?? fallbackData.course,
+                verified: Boolean(liveData?.verified),
+                deleted: false,
+                suspended: isSuspended,
+                status: isSuspended ? 'suspended' : 'active',
+            } as Author & { connectedAt?: string };
+        } catch {
+            return {
+                ...fallbackData,
+                ...extra,
+                id: otherUid,
+            } as Author & { connectedAt?: string };
+        }
+    }
+
+    /**
+     * Busca conexões aceitas validando o status real em users/{otherUid}
+     * (garante que contas excluídas/fantasmas/suspensas nunca apareçam como ativas).
      */
     static async getConnections(uid: string): Promise<(Author & { connectedAt?: string })[]> {
         const ref = collection(db, "connections");
         const q = query(ref, where("users", "array-contains", uid), where("status", "==", "accepted"));
         const snap = await getDocs(q);
 
-        return snap.docs.map(d => {
-            const data = d.data();
-            const otherUid = data.users.find((id: string) => id !== uid);
-            const otherData = data[otherUid];
+        const resolved = await Promise.all(
+            snap.docs.map(async (d) => {
+                const data = d.data();
+                const otherUid = data.users.find((id: string) => id !== uid);
+                if (!otherUid) return null;
+                return this.resolveLiveAuthor(otherUid, data[otherUid] || {}, { connectedAt: data.timestamp });
+            })
+        );
 
-            return {
-                ...otherData,
-                id: otherUid,
-                connectedAt: data.timestamp
-            } as Author & { connectedAt?: string };
-        });
+        return resolved.filter(Boolean) as (Author & { connectedAt?: string })[];
     }
 
     /**
-     * Busca pendentes (Recebidas por mim).
+     * Busca pendentes (Recebidas por mim) — filtra contas excluídas/suspensas ao vivo.
      */
     static async getPendingRequests(uid: string): Promise<Author[]> {
         const ref = collection(db, "connections");
@@ -130,36 +194,47 @@ export class ConnectionService {
         );
         const snap = await getDocs(q);
 
-        return snap.docs
-            .filter(d => d.data().requesterId !== uid) // Apenas as que eu não pedi
-            .map(d => {
+        const candidates = snap.docs.filter(d => d.data().requesterId !== uid);
+        const resolved = await Promise.all(
+            candidates.map(async (d) => {
                 const data = d.data();
                 const otherUid = data.users.find((id: string) => id !== uid);
-                return { ...data[otherUid], id: otherUid } as Author;
-            });
+                if (!otherUid) return null;
+                return this.resolveLiveAuthor(otherUid, data[otherUid] || {});
+            })
+        );
+
+        return resolved.filter(
+            (a): a is Author => Boolean(a && !a.deleted && a.status !== 'deleted' && !a.suspended && a.status !== 'suspended')
+        );
     }
 
     /**
-     * Busca convites enviados (Aguardando resposta).
+     * Busca convites enviados (Aguardando resposta) — filtra contas excluídas/suspensas ao vivo.
      */
     static async getSentRequests(uid: string): Promise<Author[]> {
         const ref = collection(db, "connections");
-        // FIX: Query using 'users' array-contains to match security rules
-        // Original query (requesterId == uid) failed because rules require checking if auth.uid is in 'users'
         const q = query(ref,
             where("users", "array-contains", uid),
             where("status", "==", "pending")
         );
         const snap = await getDocs(q);
 
-        return snap.docs
+        const candidates = snap.docs
             .map(d => d.data())
-            // Filter in-memory to find requests initiated by ME
-            .filter(data => data.requesterId === uid)
-            .map(data => {
+            .filter(data => data.requesterId === uid);
+
+        const resolved = await Promise.all(
+            candidates.map(async (data) => {
                 const otherUid = data.users.find((id: string) => id !== uid);
-                return { ...data[otherUid], id: otherUid } as Author;
-            });
+                if (!otherUid) return null;
+                return this.resolveLiveAuthor(otherUid, data[otherUid] || {});
+            })
+        );
+
+        return resolved.filter(
+            (a): a is Author => Boolean(a && !a.deleted && a.status !== 'deleted' && !a.suspended && a.status !== 'suspended')
+        );
     }
 
     /**
@@ -184,9 +259,9 @@ export class ConnectionService {
     }
 
     /**
-     * Sugestões FILTRADAS.
+     * Sugestões FILTRADAS (lote parcial + ignora contas excluídas/suspensas).
      */
-    static async getSuggestions(currentUid: string): Promise<Author[]> {
+    static async getSuggestions(currentUid: string, pageLimit = 20): Promise<Author[]> {
         try {
             const connectionsRef = collection(db, "connections");
             const connSnap = await getDocs(query(connectionsRef, where("users", "array-contains", currentUid)));
@@ -198,18 +273,24 @@ export class ConnectionService {
             });
 
             const usersRef = collection(db, "users");
-            const q = query(usersRef, limit(50));
+            const q = query(usersRef, limit(pageLimit));
             const snap = await getDocs(q);
 
             const suggestions: Author[] = [];
             snap.forEach(d => {
                 if (!excludedIds.has(d.id)) {
                     const data = d.data();
+                    const hasIdentity = Boolean(
+                        data?.email || data?.fullName || data?.name || data?.username || data?.createdAt
+                    );
+                    if (!hasIdentity || data?.deleted === true || data?.status === 'deleted' || data?.suspended === true) {
+                        return;
+                    }
                     suggestions.push({
                         id: d.id,
                         name: data.name || data.fullName,
                         username: data.username,
-                        avatar: data.photoURL,
+                        avatar: resolveUserAvatar(data.photoURL, data.name || data.fullName, data.avatar),
                         university: data.university,
                         course: data.course,
                         stats: data.stats

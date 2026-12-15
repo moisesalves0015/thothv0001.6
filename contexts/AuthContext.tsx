@@ -48,6 +48,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (currentUser) {
+        setLoading(true);
         setProfileChecked(false);
         // Se o usuário estiver logado, escuta mudanças no documento de perfil
         try {

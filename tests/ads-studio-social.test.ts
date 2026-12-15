@@ -90,13 +90,19 @@ test('FeedNativeAdCard e PlatformAdSlot: nativo no feed, vídeo silencioso, paus
   assert.ok(slotSrc.includes('dismissals'));
 });
 
-test('Conexões: 3 caixas organizadas no padrão Home + confirmação de remoção + anúncio contextual', () => {
+test('Conexões: 3 caixas horizontais no padrão Home (sem botões duplicados fora do card, sem excluídos/suspensos) + anúncios', () => {
   const src = readSrc('pages/Conexoes/Conexoes.tsx');
   assert.ok(src.includes('Solicitações Recebidas'));
+  assert.ok(src.includes('Minhas Conexões'));
+  assert.ok(src.includes('Sugestões'));
   assert.ok(src.includes('Convites Enviados'));
-  assert.ok(src.includes('Conexões & Sugestões'));
-  assert.ok(src.includes('ConfirmationModal'));
+  assert.ok(src.includes('overflow-x-auto'));
+  assert.ok(src.includes('isActiveAccountAuthor'));
+  assert.ok(src.includes('initialCount: 4'));
+  assert.equal(src.includes('FilterBar'), false, 'Busca interna removida — busca fica no UtilityHeader');
+  assert.equal(src.includes('Cancelar convite'), false, 'Sem botões duplicados fora do ConnectionCard');
   assert.ok(src.includes('placement="connections_inline"'));
+  assert.ok(src.includes('box_overlay_connections'));
 });
 
 test('Notificações: lista única de alertas com skeleton, filtros e marcar todas como lidas', () => {

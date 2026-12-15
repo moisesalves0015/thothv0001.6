@@ -159,9 +159,7 @@ export class UserService {
             email: data.email,
             phoneNumber: data.phoneNumber,
             university: data.university,
-            photoURL: data.role === 'Professor'
-                ? `https://api.dicebear.com/7.x/avataaars/svg?seed=${data.uid}&mood[]=happy`
-                : `https://api.dicebear.com/7.x/initials/svg?seed=${data.fullName}`,
+            photoURL: '',
             role: data.role || 'Estudante',
             status: 'active',
             deleted: false,

@@ -39,6 +39,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { PostService } from '../../modules/post/post.service';
 import { useAuth } from '../../contexts/AuthContext';
+import { resolveUserAvatar } from '../../modules/user/avatar.utils';
 import { useShareToChat } from '../../contexts/ShareToChatContext';
 import { ChatShareService } from '../../modules/chat/chat-share.service';
 import { toast } from 'sonner';
@@ -117,16 +118,23 @@ const PostCard: React.FC<PostCardProps> = ({
   const [isReposting, setIsReposting] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
-  // Helper para obter o avatar mais atualizado
+  // Helper para obter o avatar unificado (foto real enviada ou iniciais)
   const getAuthorAvatar = (authorId: string, currentAvatar: string) => {
     if (user && user.uid === authorId) {
-      if (user.photoURL) return user.photoURL;
-      return `https://api.dicebear.com/7.x/initials/svg?seed=${user.displayName || 'Thoth'}`;
+      return resolveUserAvatar(
+        userProfile?.photoURL,
+        userProfile?.fullName || userProfile?.name || user.displayName,
+        user.photoURL
+      );
     }
-    if (authorProfile && authorProfile.uid === authorId && authorProfile.photoURL) {
-      return authorProfile.photoURL;
+    if (authorProfile && authorProfile.uid === authorId) {
+      return resolveUserAvatar(
+        authorProfile.photoURL,
+        authorProfile.fullName || authorProfile.name || displayPost.author.name,
+        currentAvatar
+      );
     }
-    return currentAvatar;
+    return resolveUserAvatar(currentAvatar, displayPost.author.name);
   };
 
   const currentDisplayUsername = (() => {

@@ -15,6 +15,8 @@ import { toast } from 'sonner';
 import { Research } from '../../../types';
 import { ACADEMIC_AREAS } from '../../../modules/research/research.service';
 import { useAuth } from '../../../contexts/AuthContext';
+import { useProgressiveList } from '../../../hooks/useProgressiveList';
+import { LoadMoreTrigger } from '../../../components/shared/LoadMoreTrigger';
 
 interface ExploreResearchTabProps {
   researches: Research[];
@@ -54,6 +56,18 @@ const ExploreResearchTab: React.FC<ExploreResearchTabProps> = ({
         return 0; // já vem ordenado por data decrescente do serviço
       });
   }, [researches, searchQuery, selectedArea, sortBy]);
+
+  const {
+    visibleItems: visibleResearches,
+    hasMore: hasMoreResearches,
+    remainingCount: remainingResearches,
+    loadMore: loadMoreResearches,
+    sentinelRef: researchesSentinelRef,
+  } = useProgressiveList(filteredResearches, {
+    initialCount: 6,
+    step: 6,
+    resetKey: `${searchQuery}_${selectedArea}_${sortBy}`,
+  });
 
   const handleShare = async (e: React.MouseEvent, item: Research) => {
     e.stopPropagation();
@@ -155,8 +169,9 @@ const ExploreResearchTab: React.FC<ExploreResearchTabProps> = ({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {filteredResearches.map((item) => {
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {visibleResearches.map((item) => {
             const hasAnswered = Boolean(user && item.respondentIds?.includes(user.uid));
             const isAuthor = Boolean(user && item.authorId === user.uid);
             const target = item.settings?.targetResponses || 0;
@@ -283,7 +298,15 @@ const ExploreResearchTab: React.FC<ExploreResearchTabProps> = ({
               </div>
             );
           })}
-        </div>
+          </div>
+          <LoadMoreTrigger
+            hasMore={hasMoreResearches}
+            remainingCount={remainingResearches}
+            onLoadMore={loadMoreResearches}
+            sentinelRef={researchesSentinelRef}
+            label="Ver mais pesquisas"
+          />
+        </>
       )}
 
       {/* Rodapé Colaborativo */}

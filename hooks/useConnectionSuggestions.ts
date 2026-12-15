@@ -4,6 +4,7 @@ import { auth, db } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { Author } from '../types';
+import { resolveUserAvatar } from '../modules/user/avatar.utils';
 
 export const useConnectionSuggestions = () => {
     const [suggestions, setSuggestions] = useState<Author[]>([]);
@@ -43,7 +44,7 @@ export const useConnectionSuggestions = () => {
                     id: user.uid,
                     name: data.fullName || user.displayName || "Usuário",
                     username: data.username || `@${user.email?.split('@')[0] || 'usuario'}`,
-                    avatar: data.photoURL || user.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.uid}`,
+                    avatar: resolveUserAvatar(data.photoURL, data.fullName || user.displayName, user.photoURL),
                     university: data.university,
                     course: data.course,
                     stats: data.stats || { followers: 0, projects: 0 }

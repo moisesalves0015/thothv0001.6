@@ -18,6 +18,8 @@ import {
 import { NotificationService, ThothNotification } from '../../modules/notification/notification.service';
 import { useAuth } from '../../contexts/AuthContext';
 import { ConnectionService } from '../../modules/connection/connection.service';
+import { useProgressiveList } from '../../hooks/useProgressiveList';
+import { LoadMoreTrigger } from '../../components/shared/LoadMoreTrigger';
 
 type NotifFilter = 'all' | 'unread' | 'connection' | 'academic' | 'system';
 
@@ -128,6 +130,18 @@ const Notificacoes: React.FC = () => {
     });
   }, [notifs, filter]);
 
+  const {
+    visibleItems: visibleNotifs,
+    hasMore: hasMoreNotifs,
+    remainingCount: remainingNotifs,
+    loadMore: loadMoreNotifs,
+    sentinelRef: notifsSentinelRef,
+  } = useProgressiveList(filteredNotifs, {
+    initialCount: 10,
+    step: 10,
+    resetKey: filter,
+  });
+
   const getIcon = (type: string) => {
     switch (type) {
       case 'like':
@@ -224,7 +238,7 @@ const Notificacoes: React.FC = () => {
           </div>
         )}
         <AnimatePresence initial={false}>
-          {!loading && filteredNotifs.map((notif) => (
+          {!loading && visibleNotifs.map((notif) => (
             <motion.div
               key={notif.id}
               layout
@@ -328,6 +342,16 @@ const Notificacoes: React.FC = () => {
             </motion.div>
           ))}
         </AnimatePresence>
+
+        {!loading && (
+          <LoadMoreTrigger
+            hasMore={hasMoreNotifs}
+            remainingCount={remainingNotifs}
+            onLoadMore={loadMoreNotifs}
+            sentinelRef={notifsSentinelRef}
+            label="Ver mais notificações"
+          />
+        )}
 
         {!loading && filteredNotifs.length === 0 && (
           <div className="liquid-glass rounded-[24px] py-14 px-6 flex flex-col items-center justify-center text-center">

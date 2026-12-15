@@ -29,6 +29,7 @@ import { ChatService } from '../../modules/chat/chat.service';
 import { NotificationService } from '../../modules/notification/notification.service';
 import { PushNotificationService } from '../../modules/notification/push.service';
 import { PrinterService } from '../../modules/print/printer.service';
+import { resolveUserAvatar } from '../../modules/user/avatar.utils';
 
 const UtilityHeader: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -73,8 +74,8 @@ const UtilityHeader: React.FC = () => {
     if (q) setSearchQuery(q);
   }, [searchParams]);
 
-  const userAvatar = user?.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${user?.displayName || 'Thoth'}`;
-  const userName = user?.displayName || "Estudante";
+  const userName = userProfile?.fullName || userProfile?.name || user?.displayName || "Estudante";
+  const userAvatar = resolveUserAvatar(userProfile?.photoURL, userName, user?.photoURL);
 
   useEffect(() => {
     if (!user?.uid) return;
@@ -119,17 +120,40 @@ const UtilityHeader: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
   const handleLogout = async (e: React.MouseEvent) => {
     e.preventDefault();
+    e.stopPropagation();
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    setProfileDropdownOpen(false);
     try {
       if (user?.uid) {
-        await PushNotificationService.unlinkCurrentDevice(user.uid);
+        // Best-effort com timeout curto para nunca travar o botão de sair
+        await Promise.race([
+          PushNotificationService.unlinkCurrentDevice(user.uid).catch(() => {}),
+          new Promise((resolve) => window.setTimeout(resolve, 800)),
+        ]);
       }
-      await signOut(auth);
-      setProfileDropdownOpen(false);
-      navigate('/login');
-    } catch (err) {
-      console.error("Erro ao deslogar:", err);
+    } finally {
+      try {
+        await signOut(auth);
+      } catch (err) {
+        console.error("Erro ao deslogar:", err);
+      } finally {
+        setIsLoggingOut(false);
+        navigate('/login', { replace: true });
+      }
+    }
+  };
+
+  const handleGoBack = () => {
+    const historyIdx = typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0;
+    if (historyIdx > 0) {
+      navigate(-1);
+    } else {
+      navigate('/home');
     }
   };
 
@@ -157,7 +181,10 @@ const UtilityHeader: React.FC = () => {
       <div className="flex items-center flex-shrink-0 gap-1.5 md:gap-3">
         {location.pathname !== '/home' && location.pathname !== '/' ? (
           <button
-            onClick={() => window.history.back()}
+            type="button"
+            onClick={handleGoBack}
+            aria-label="Voltar"
+            title="Voltar"
             className="w-10 h-10 md:w-12 md:h-12 flex items-center justify-center rounded-full liquid-glass text-slate-700 dark:text-slate-300 hover:bg-[#006c55] hover:text-white dark:hover:bg-[#006c55] dark:hover:text-white transition-all active:scale-90"
           >
             <ChevronLeft size={20} />
@@ -375,9 +402,14 @@ const UtilityHeader: React.FC = () => {
               )}
 
               <div className="h-px bg-slate-100 dark:bg-slate-800 my-1.5 mx-3"></div>
-              <a href="#" onClick={handleLogout} className="flex items-center gap-3 px-4 py-2 text-sm font-black text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20">
-                <LogOut size={16} /> Sair
-              </a>
+              <button
+                type="button"
+                disabled={isLoggingOut}
+                onClick={handleLogout}
+                className="w-full flex items-center gap-3 px-4 py-2 text-sm font-black text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-50 text-left"
+              >
+                <LogOut size={16} /> {isLoggingOut ? 'Saindo...' : 'Sair'}
+              </button>
             </div>
           )}
         </div>

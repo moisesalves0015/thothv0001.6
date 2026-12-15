@@ -50,6 +50,7 @@ import SwipeableCard from '../../components/shared/SwipeableCard';
 import SharedItemCard from './components/SharedItemCard';
 import ChatSharePickerModal from './components/ChatSharePickerModal';
 import { AccountStatusBadge, getAccountStatus } from '../../components/shared/AccountStatusBadge';
+import { resolveUserAvatar } from '../../modules/user/avatar.utils';
 
 function formatDayLabel(timestamp: number): string {
   const date = new Date(timestamp);
@@ -285,7 +286,7 @@ const Mensagens: React.FC = () => {
 
   const currentSenderMeta = useMemo(() => {
     const name = userProfile?.fullName || userProfile?.name || user?.displayName || 'Estudante';
-    const avatar = user?.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${name}`;
+    const avatar = resolveUserAvatar(userProfile?.photoURL, name, user?.photoURL);
     return { name, avatar };
   }, [user, userProfile]);
 
@@ -303,7 +304,7 @@ const Mensagens: React.FC = () => {
       }
       return {
         name: msg.senderName || 'Participante',
-        avatar: msg.senderAvatar || `https://api.dicebear.com/7.x/initials/svg?seed=${msg.senderName || msg.senderId}`,
+        avatar: resolveUserAvatar(msg.senderAvatar, msg.senderName || 'Participante'),
         status: 'active' as const,
       };
     },

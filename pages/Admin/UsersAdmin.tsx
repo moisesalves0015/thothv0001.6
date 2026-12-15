@@ -21,6 +21,7 @@ import {
 import { collection, query, onSnapshot, doc, updateDoc, orderBy, limit } from 'firebase/firestore';
 import { auth, db } from '../../firebase';
 import { UserService } from '../../modules/user/user.service';
+import { resolveUserAvatar } from '../../modules/user/avatar.utils';
 import { AdminService } from '../../modules/admin/admin.service';
 import {
     filterAdminUsers,
@@ -50,6 +51,7 @@ const UsersAdmin: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [roleFilter, setRoleFilter] = useState<string>('all');
+    const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended' | 'deleted'>('all');
 
     // Diagnostic
     const [diagnosticMode, setDiagnosticMode] = useState(false);
@@ -70,13 +72,34 @@ const UsersAdmin: React.FC = () => {
     const [deletingUser, setDeletingUser] = useState(false);
 
     useEffect(() => {
-        // Subscribe to users
-        const q = query(collection(db, 'users'), orderBy('createdAt', 'desc'), limit(100)); // Limit to prevent overload
+        // Usa limit(200) sem orderBy('createdAt') para incluir também contas legadas/excluídas sem createdAt
+        const q = query(collection(db, 'users'), limit(200));
         const unsub = onSnapshot(q, (snapshot) => {
-            const fetchedUsers = snapshot.docs.map(doc => ({
-                id: doc.id,
-                ...doc.data()
-            })) as User[];
+            const fetchedUsers = snapshot.docs.map(docSnap => {
+                const data = docSnap.data() as any;
+                const hasIdentity = Boolean(data?.email || data?.fullName || data?.name || data?.username || data?.createdAt);
+                const isGhost = !hasIdentity && data?.deleted !== true;
+                return {
+                    id: docSnap.id,
+                    ...data,
+                    ...(isGhost
+                        ? {
+                            deleted: true,
+                            status: 'deleted',
+                            fullName: 'Usuário Excluído (Legado)',
+                            name: 'Usuário Excluído (Legado)',
+                            deletedReason: data?.deletedReason || 'Conta excluída antes do registro de justificativa.',
+                        }
+                        : {}),
+                };
+            }) as User[];
+
+            fetchedUsers.sort((a, b) => {
+                const aMs = a.createdAt?.toMillis ? a.createdAt.toMillis() : (Number(a.deletedAt) || 0);
+                const bMs = b.createdAt?.toMillis ? b.createdAt.toMillis() : (Number(b.deletedAt) || 0);
+                return bMs - aMs;
+            });
+
             setUsers(fetchedUsers);
             setLoading(false);
         });
@@ -85,8 +108,41 @@ const UsersAdmin: React.FC = () => {
     }, []);
 
     const filteredUsers = useMemo(() => {
-        return filterAdminUsers(users, searchTerm, roleFilter) as User[];
-    }, [users, searchTerm, roleFilter]);
+        const base = filterAdminUsers(users, searchTerm, roleFilter) as User[];
+        if (statusFilter === 'all') return base;
+        return base.filter((u) => {
+            const isDel = u.deleted === true || u.status === 'deleted';
+            const isSusp = !isDel && u.suspended === true;
+            if (statusFilter === 'deleted') return isDel;
+            if (statusFilter === 'suspended') return isSusp;
+            return !isDel && !isSusp;
+        });
+    }, [users, searchTerm, roleFilter, statusFilter]);
+
+    const handleRestoreDeletedUser = async (target: User) => {
+        try {
+            const restoredName = target.originalName || target.fullName || target.name || 'Usuário';
+            await updateDoc(doc(db, 'users', target.id), {
+                status: 'active',
+                deleted: false,
+                suspended: false,
+                deletedReason: '',
+                restoredAt: Date.now(),
+                restoredBy: auth.currentUser?.uid || 'admin',
+                ...(target.originalName ? { fullName: restoredName, name: restoredName } : {}),
+            });
+            await AdminService.logAction({
+                action: 'RESTORE_USER_ACCOUNT',
+                targetCollection: 'users',
+                targetId: target.id,
+                summary: `Conta excluída ${target.email || target.id} restaurada pelo admin.`,
+            });
+            toast.success('Conta restaurada com todos os dados originais intactos!');
+        } catch (error) {
+            console.error(error);
+            toast.error('Erro ao restaurar conta.');
+        }
+    };
 
     const handleEditUser = (user: User) => {
         setEditingUser(user);
@@ -177,8 +233,8 @@ const UsersAdmin: React.FC = () => {
 
         setDeletingUser(true);
         try {
-            // Soft-delete persistente: mantém o registro de bloqueio + justificativa para impedir novo login
-            // e exibe o usuário como "Usuário Excluído" para toda a plataforma, liberando @username/email/telefone.
+            // Exclusão reversível por status: preserva 100% dos dados originais do usuário no banco
+            // para permitir reabilitação intacta pelo CRM, enquanto bloqueia login e exibe como "Excluído" no app.
             await updateDoc(doc(db, 'users', userToDelete.id), {
                 status: 'deleted',
                 deleted: true,
@@ -186,24 +242,14 @@ const UsersAdmin: React.FC = () => {
                 deletedReason: trimmedReason,
                 deletedBy: auth.currentUser?.uid || 'admin',
                 suspended: true,
-                verified: false,
-                originalName: userToDelete.originalName || userToDelete.fullName || userToDelete.name || '',
-                originalUsername: userToDelete.originalUsername || userToDelete.username || '',
-                fullName: 'Usuário Excluído',
-                name: 'Usuário Excluído',
-                username: '',
-                username_lower: '',
-                photoURL: '',
-                bio: '',
             });
-            await UserService.releaseUserIdentifiers(userToDelete);
             await AdminService.logAction({
                 action: 'DELETE_USER_ACCOUNT',
                 targetCollection: 'users',
                 targetId: userToDelete.id,
-                summary: `Conta ${userToDelete.email || userToDelete.id} excluída (Risco: ${risk?.level || 'desconhecido'}, Vínculos: ${risk?.totalLinked || 0}) | Justificativa: ${trimmedReason}`,
+                summary: `Conta ${userToDelete.email || userToDelete.id} marcada como excluída (Risco: ${risk?.level || 'desconhecido'}, Vínculos: ${risk?.totalLinked || 0}) | Justificativa: ${trimmedReason}`,
             });
-            toast.success("Conta marcada como excluída com justificativa registrada e acesso bloqueado.");
+            toast.success("Conta marcada com status Excluído (dados preservados para eventual restauração).");
             setIsDeleteModalOpen(false);
             setUserToDelete(null);
         } catch (error) {
@@ -217,9 +263,10 @@ const UsersAdmin: React.FC = () => {
     // Stats (normalizado case-insensitive)
     const stats = useMemo(() => ({
         total: users.length,
-        admins: users.filter(u => normalizeUserRole(u.role) === 'Admin').length,
-        professors: users.filter(u => normalizeUserRole(u.role) === 'Professor').length,
-        students: users.filter(u => normalizeUserRole(u.role) === 'Estudante').length
+        admins: users.filter(u => normalizeUserRole(u.role) === 'Admin' && !u.deleted).length,
+        professors: users.filter(u => normalizeUserRole(u.role) === 'Professor' && !u.deleted).length,
+        students: users.filter(u => normalizeUserRole(u.role) === 'Estudante' && !u.deleted).length,
+        deleted: users.filter(u => u.deleted === true || u.status === 'deleted').length,
     }), [users]);
 
     const handleExportUsersCsv = () => {
@@ -293,6 +340,16 @@ const UsersAdmin: React.FC = () => {
                         JSON
                     </button>
                     <select
+                        value={statusFilter}
+                        onChange={(e) => setStatusFilter(e.target.value as any)}
+                        className="h-9 px-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:border-[#006c55] transition-all shrink-0"
+                    >
+                        <option value="all">Todos os Status ({stats.total})</option>
+                        <option value="active">Ativos</option>
+                        <option value="suspended">Suspensos</option>
+                        <option value="deleted">Excluídos ({stats.deleted})</option>
+                    </select>
+                    <select
                         value={roleFilter}
                         onChange={(e) => setRoleFilter(e.target.value)}
                         className="h-9 px-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:border-[#006c55] transition-all shrink-0"
@@ -354,16 +411,18 @@ const UsersAdmin: React.FC = () => {
                                     <td className="px-4 py-3">
                                         <div className="flex items-center gap-3">
                                             <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex-shrink-0 overflow-hidden border border-slate-200 dark:border-slate-700">
-                                                {user.photoURL ? (
-                                                    <img src={user.photoURL} alt="" className="w-full h-full object-cover" />
-                                                ) : (
-                                                    <div className="w-full h-full flex items-center justify-center font-bold text-[#006c55] dark:text-emerald-400 uppercase text-xs">
-                                                        {(user.fullName || user.name || '?').charAt(0)}
-                                                    </div>
-                                                )}
+                                                <img
+                                                    src={resolveUserAvatar(user.photoURL, user.fullName || user.name || user.email)}
+                                                    alt=""
+                                                    className="w-full h-full object-cover"
+                                                />
                                             </div>
                                             <div className="flex flex-col min-w-0">
-                                                <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">{user.fullName || user.name || 'Sem Nome'}</span>
+                                                <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                                    {(user.deleted === true || user.status === 'deleted')
+                                                        ? (user.originalName ? `${user.originalName} (Excluído)` : 'Usuário Excluído')
+                                                        : (user.fullName || user.name || 'Sem Nome')}
+                                                </span>
                                                 <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user.email}</span>
                                                 {diagnosticMode && <span className="text-[10px] text-slate-400 font-mono">{user.id}</span>}
                                             </div>
@@ -426,13 +485,24 @@ const UsersAdmin: React.FC = () => {
                                             >
                                                 <Edit2 size={14} />
                                             </button>
-                                            <button
-                                                onClick={() => openDeleteModal(user)}
-                                                className="w-8 h-8 border border-slate-200 dark:border-slate-700 text-slate-500 hover:border-rose-400 hover:text-rose-600 rounded-lg inline-flex items-center justify-center transition-colors"
-                                                title="Deletar"
-                                            >
-                                                <Trash2 size={14} />
-                                            </button>
+                                            {(user.deleted === true || user.status === 'deleted') ? (
+                                                <button
+                                                    onClick={() => handleRestoreDeletedUser(user)}
+                                                    className="h-8 px-2.5 rounded-lg border border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 hover:bg-[#006c55] hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                                                    title="Restaurar conta excluída"
+                                                >
+                                                    <UserCheck size={13} />
+                                                    Restaurar
+                                                </button>
+                                            ) : (
+                                                <button
+                                                    onClick={() => openDeleteModal(user)}
+                                                    className="w-8 h-8 border border-slate-200 dark:border-slate-700 text-slate-500 hover:border-rose-400 hover:text-rose-600 rounded-lg inline-flex items-center justify-center transition-colors"
+                                                    title="Deletar"
+                                                >
+                                                    <Trash2 size={14} />
+                                                </button>
+                                            )}
                                         </div>
                                     </td>
                                 </tr>

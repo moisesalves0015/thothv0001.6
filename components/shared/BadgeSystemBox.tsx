@@ -6,9 +6,10 @@ import { useBadgeSystem } from '../../hooks/useBadgeSystem';
 interface BadgeSystemBoxProps {
   userId?: string;
   isOwner?: boolean;
+  embedded?: boolean;
 }
 
-const BadgeSystemBox: React.FC<BadgeSystemBoxProps> = ({ userId, isOwner = true }) => {
+const BadgeSystemBox: React.FC<BadgeSystemBoxProps> = ({ userId, isOwner = true, embedded = false }) => {
   const navigate = useNavigate();
   const {
     isMobile,
@@ -26,27 +27,8 @@ const BadgeSystemBox: React.FC<BadgeSystemBoxProps> = ({ userId, isOwner = true 
     draggingSlot
   } = useBadgeSystem(userId);
 
-  return (
-    <div className={`w-full lg:w-[660px] h-auto liquid-glass rounded-[24px] flex flex-col p-5 shadow-2xl relative overflow-hidden select-none transition-all duration-500`}>
-      <div className="flex items-center justify-between mb-2 flex-shrink-0 pb-2">
-        <div className="flex flex-col">
-          <h3 className="text-lg font-black text-slate-900 dark:text-white leading-none">Mural de Ativos</h3>
-          <span className="text-[10px] uppercase tracking-[0.2em] font-black text-[#006c55] mt-1">
-            Conquistas & Emblemas
-          </span>
-        </div>
-        {isOwner && (
-          <button
-            onClick={() => navigate('/badges')}
-            className="w-9 h-9 rounded-full bg-white/60 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-white/90 dark:border-white/10 shadow-sm active:scale-95 flex items-center justify-center"
-            title="Novo Emblema"
-          >
-            <Sparkles size={18} />
-          </button>
-        )}
-      </div>
-
-      <div className="flex-1 bg-slate-100/30 dark:bg-slate-900/30 rounded-lg relative overflow-hidden flex flex-col">
+  const gridContent = (
+      <div className="flex-1 bg-slate-100/30 dark:bg-slate-900/30 rounded-xl relative overflow-hidden flex flex-col">
         {loading && (
           <div className="absolute inset-0 z-50 bg-white/40 dark:bg-slate-900/40 backdrop-blur-sm flex items-center justify-center">
             <Loader2 className="animate-spin text-[#006c55] dark:text-emerald-400" size={32} />
@@ -57,6 +39,19 @@ const BadgeSystemBox: React.FC<BadgeSystemBoxProps> = ({ userId, isOwner = true 
           <div className="absolute inset-0 z-50 flex flex-col items-center justify-center text-slate-400 p-8 text-center">
             <AlertTriangle size={32} className="mb-2" />
             <p className="text-xs font-bold uppercase tracking-widest">{error}</p>
+          </div>
+        )}
+
+        {!loading && !error && slots.length === 0 && embedded && (
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-6 pointer-events-none">
+            <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              {isOwner ? 'Seu mural ainda está vazio' : 'Nenhum emblema posicionado ainda'}
+            </p>
+            {isOwner && (
+              <p className="text-[11px] text-slate-400 mt-1">
+                Crie ou salve emblemas para personalizar seu espaço.
+              </p>
+            )}
           </div>
         )}
 
@@ -89,9 +84,9 @@ const BadgeSystemBox: React.FC<BadgeSystemBoxProps> = ({ userId, isOwner = true 
             return (
               <div
                 key={slot.badge.id}
-                onMouseDown={(e) => !isMobile && handleStartDrag(e.clientX, e.clientY, slot)}
-                onTouchStart={(e) => isMobile && handleStartDrag(e.touches[0].clientX, e.touches[0].clientY, slot)}
-                className={`absolute group cursor-grab active:cursor-grabbing transition-transform ${isDragging ? 'opacity-0 scale-95' : 'opacity-100 hover:scale-[1.02]'}`}
+                onMouseDown={(e) => isOwner && !isMobile && handleStartDrag(e.clientX, e.clientY, slot)}
+                onTouchStart={(e) => isOwner && isMobile && handleStartDrag(e.touches[0].clientX, e.touches[0].clientY, slot)}
+                className={`absolute group ${isOwner ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'} transition-transform ${isDragging ? 'opacity-0 scale-95' : 'opacity-100 hover:scale-[1.02]'}`}
                 style={{
                   left: vx * tileSize,
                   top: vy * tileSize,
@@ -128,6 +123,33 @@ const BadgeSystemBox: React.FC<BadgeSystemBoxProps> = ({ userId, isOwner = true 
           )}
         </div>
       </div>
+  );
+
+  if (embedded) {
+    return gridContent;
+  }
+
+  return (
+    <div className={`w-full lg:w-[660px] h-auto liquid-glass rounded-[24px] flex flex-col p-5 shadow-2xl relative overflow-hidden select-none transition-all duration-500`}>
+      <div className="flex items-center justify-between mb-2 flex-shrink-0 pb-2">
+        <div className="flex flex-col">
+          <h3 className="text-lg font-black text-slate-900 dark:text-white leading-none">Mural de Ativos</h3>
+          <span className="text-[10px] uppercase tracking-[0.2em] font-black text-[#006c55] mt-1">
+            Conquistas & Emblemas
+          </span>
+        </div>
+        {isOwner && (
+          <button
+            onClick={() => navigate('/badges')}
+            className="w-9 h-9 rounded-full bg-white/60 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 transition-all border border-white/90 dark:border-white/10 shadow-sm active:scale-95 flex items-center justify-center"
+            title="Novo Emblema"
+          >
+            <Sparkles size={18} />
+          </button>
+        )}
+      </div>
+
+      {gridContent}
     </div>
   );
 };
