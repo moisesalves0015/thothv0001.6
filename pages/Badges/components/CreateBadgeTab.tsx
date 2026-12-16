@@ -5,6 +5,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { Upload, Image as ImageIcon, Loader2, Check } from 'lucide-react';
 import { toast } from 'sonner';
 import { StorageService } from '../../../modules/storage/storage.service';
+import LoopingVideo from '../../../components/shared/LoopingVideo';
 import { findFirstFreeBadgeSlot, validateBadgeDraft } from '../../../modules/badges/badge.utils';
 import {
     ACCEPTED_ANIMATED_MEDIA_ATTR,
@@ -200,12 +201,8 @@ const CreateBadgeTab: React.FC = () => {
                                 {imagePreview ? (
                                     <>
                                         {mediaType === 'video' ? (
-                                            <video
+                                            <LoopingVideo
                                                 src={imagePreview}
-                                                autoPlay
-                                                loop
-                                                muted
-                                                playsInline
                                                 className="w-24 h-24 object-cover rounded-xl"
                                             />
                                         ) : (
@@ -389,12 +386,8 @@ const CreateBadgeTab: React.FC = () => {
                                             }}
                                         >
                                             {mediaType === 'video' ? (
-                                                <video
+                                                <LoopingVideo
                                                     src={imagePreview}
-                                                    autoPlay
-                                                    loop
-                                                    muted
-                                                    playsInline
                                                     className="w-full h-full object-cover"
                                                 />
                                             ) : (

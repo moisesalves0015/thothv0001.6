@@ -4,6 +4,7 @@ import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../../../firebase';
 import { Badge } from '../../../types';
 import { isVideoUrl } from '../../../modules/media/media.utils';
+import LoopingVideo from '../../../components/shared/LoopingVideo';
 import { X, Save, Loader2 } from 'lucide-react';
 
 interface BadgeEditModalProps {
@@ -71,12 +72,8 @@ const BadgeEditModal: React.FC<BadgeEditModalProps> = ({ badge, onClose }) => {
                     {/* Preview */}
                     <div className="flex items-center gap-4 p-4 bg-slate-50 dark:bg-slate-800 rounded-xl">
                         {badge.mediaType === 'video' || isVideoUrl(badge.imageUrl) ? (
-                            <video
+                            <LoopingVideo
                                 src={badge.imageUrl}
-                                autoPlay
-                                loop
-                                muted
-                                playsInline
                                 className="w-20 h-20 rounded-xl object-cover"
                             />
                         ) : (

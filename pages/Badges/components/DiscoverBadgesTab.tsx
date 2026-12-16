@@ -7,6 +7,7 @@ import { Search, Loader2, Bookmark, BookmarkCheck, Sparkles, TrendingUp, Clock, 
 import { useShareToChat } from '../../../contexts/ShareToChatContext';
 import { ChatShareService } from '../../../modules/chat/chat-share.service';
 import { isVideoUrl } from '../../../modules/media/media.utils';
+import LoopingVideo from '../../../components/shared/LoopingVideo';
 
 type SortType = 'recent' | 'popular';
 
@@ -182,12 +183,8 @@ const DiscoverBadgesTab: React.FC = () => {
                                 {/* Image */}
                                 <div className="aspect-square bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-700 relative overflow-hidden">
                                     {badge.mediaType === 'video' || isVideoUrl(badge.imageUrl) ? (
-                                        <video
+                                        <LoopingVideo
                                             src={badge.imageUrl}
-                                            autoPlay
-                                            loop
-                                            muted
-                                            playsInline
                                             className="w-full h-full object-cover"
                                         />
                                     ) : (

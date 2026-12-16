@@ -24,6 +24,7 @@ import {
   MAX_ANIMATED_MEDIA_MB,
   MAX_SHORT_VIDEO_SECONDS,
 } from '../../modules/media/media.utils';
+import LoopingVideo from '../../components/shared/LoopingVideo';
 
 const BadgeCreator: React.FC = () => {
   const {
@@ -90,7 +91,7 @@ const BadgeCreator: React.FC = () => {
               }}
             >
               {mediaType === 'video' ? (
-                <video src={imageUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
+                <LoopingVideo src={imageUrl} className="w-full h-full object-cover" />
               ) : (
                 <img src={imageUrl} className="w-full h-full object-cover" alt="Ativo" />
               )}
@@ -159,7 +160,7 @@ const BadgeCreator: React.FC = () => {
                 >
                   {imageUrl ? (
                     mediaType === 'video' ? (
-                      <video src={imageUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
+                      <LoopingVideo src={imageUrl} className="w-full h-full object-cover" />
                     ) : (
                       <img src={imageUrl} className="w-full h-full object-cover" alt="Preview" />
                     )
@@ -411,7 +412,7 @@ const BadgeCreator: React.FC = () => {
                       }}
                     >
                       {mediaType === 'video' ? (
-                        <video src={imageUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
+                        <LoopingVideo src={imageUrl} className="w-full h-full object-cover" />
                       ) : (
                         <img src={imageUrl} className="w-full h-full object-cover" alt="Preview animado" />
                       )}

@@ -7,6 +7,7 @@ import { Edit2, Trash2, Folder, Loader2, Bookmark, BookmarkX, ArrowLeft, MoreHor
 import { useShareToChat } from '../../../contexts/ShareToChatContext';
 import { ChatShareService } from '../../../modules/chat/chat-share.service';
 import { isVideoUrl } from '../../../modules/media/media.utils';
+import LoopingVideo from '../../../components/shared/LoopingVideo';
 import BadgeEditModal from './BadgeEditModal';
 
 type SubTab = 'created' | 'saved';
@@ -161,12 +162,8 @@ const MyBadgesTab: React.FC = () => {
                             className="group relative cursor-pointer aspect-square flex items-center justify-center transition-all duration-300 hover:scale-110 hover:z-10"
                         >
                             {badge.mediaType === 'video' || isVideoUrl(badge.imageUrl) ? (
-                                <video
+                                <LoopingVideo
                                     src={badge.imageUrl}
-                                    autoPlay
-                                    loop
-                                    muted
-                                    playsInline
                                     className="w-full h-full object-cover rounded-xl shadow-md group-hover:shadow-2xl transition-all"
                                 />
                             ) : (
@@ -195,12 +192,8 @@ const MyBadgesTab: React.FC = () => {
                         <div className="bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-900 aspect-square flex items-center justify-center p-8 relative overflow-hidden">
                             <div className="absolute inset-0 opacity-10" style={{ backgroundImage: 'radial-gradient(circle, #000 1px, transparent 1px)', backgroundSize: '10px 10px' }}></div>
                             {selectedBadge.mediaType === 'video' || isVideoUrl(selectedBadge.imageUrl) ? (
-                                <video
+                                <LoopingVideo
                                     src={selectedBadge.imageUrl}
-                                    autoPlay
-                                    loop
-                                    muted
-                                    playsInline
                                     className="w-full h-full object-cover rounded-2xl shadow-2xl"
                                 />
                             ) : (

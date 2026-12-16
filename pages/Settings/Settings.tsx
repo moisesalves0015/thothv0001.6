@@ -37,6 +37,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { StorageService } from '../../modules/storage/storage.service';
 import AccountStoragePanel from './components/AccountStoragePanel';
+import LoopingVideo from '../../components/shared/LoopingVideo';
 import {
   ACCEPTED_ANIMATED_MEDIA_ATTR,
   MAX_ANIMATED_MEDIA_MB,
@@ -389,12 +390,8 @@ const Settings: React.FC = () => {
                     <div className="space-y-1.5">
                       <div className="relative h-20 w-full rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 bg-slate-900/10">
                         {isVideoUrl(backgroundImage) ? (
-                          <video
+                          <LoopingVideo
                             src={backgroundImage}
-                            autoPlay
-                            loop
-                            muted
-                            playsInline
                             className="w-full h-full object-cover"
                           />
                         ) : (

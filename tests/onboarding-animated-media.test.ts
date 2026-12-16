@@ -83,12 +83,18 @@ test('media.utils: detecta vídeos, GIFs e valida arquivos animados corretamente
   assert.equal(MAX_SHORT_VIDEO_SECONDS, 15);
 });
 
-test('Background animado: ThemeContext renderiza <video> em loop e Settings aceita vídeos curtos e GIFs', () => {
+test('Background animado: ThemeContext usa LoopingVideo em loop contínuo e Settings aceita vídeos curtos e GIFs', () => {
+  const loopingSrc = readRepoFile('components/shared/LoopingVideo.tsx');
+  assert.ok(loopingSrc.includes("addEventListener('ended'"));
+  assert.ok(loopingSrc.includes("addEventListener('pause'"));
+  assert.ok(loopingSrc.includes("addEventListener('visibilitychange'"));
+  assert.ok(loopingSrc.includes('video.currentTime = 0'));
+  assert.ok(loopingSrc.includes('controls={false}'));
+  assert.ok(loopingSrc.includes('playsInline'));
+
   const themeSrc = readRepoFile('contexts/ThemeContext.tsx');
   assert.ok(themeSrc.includes('isVideoUrl'));
-  assert.ok(themeSrc.includes('<video'));
-  assert.ok(themeSrc.includes('autoPlay'));
-  assert.ok(themeSrc.includes('playsInline'));
+  assert.ok(themeSrc.includes('<LoopingVideo'));
   assert.ok(themeSrc.includes("root.style.setProperty('--bg-image', 'none')"));
 
   const settingsSrc = readRepoFile('pages/Settings/Settings.tsx');
@@ -96,12 +102,13 @@ test('Background animado: ThemeContext renderiza <video> em loop e Settings acei
   assert.ok(settingsSrc.includes('validateAnimatedMediaFile'));
   assert.ok(settingsSrc.includes('validateShortVideoDuration'));
   assert.ok(settingsSrc.includes('isVideoUrl(backgroundImage)'));
+  assert.ok(settingsSrc.includes('<LoopingVideo'));
 });
 
-test('Mural de Emblemas e Criadores: suportam vídeos curtos e GIFs preservando animação', () => {
+test('Mural de Emblemas e Criadores: suportam vídeos curtos e GIFs com LoopingVideo preservando animação', () => {
   const badgeBoxSrc = readRepoFile('components/shared/BadgeSystemBox.tsx');
   assert.ok(badgeBoxSrc.includes('isVideoUrl'));
-  assert.ok(badgeBoxSrc.includes('<video'));
+  assert.ok(badgeBoxSrc.includes('<LoopingVideo'));
 
   const creatorHookSrc = readRepoFile('hooks/useBadgeCreator.ts');
   assert.ok(creatorHookSrc.includes('validateAnimatedMediaFile'));
@@ -111,19 +118,19 @@ test('Mural de Emblemas e Criadores: suportam vídeos curtos e GIFs preservando 
 
   const creatorPageSrc = readRepoFile('pages/Badges/BadgeCreator.tsx');
   assert.ok(creatorPageSrc.includes('ACCEPTED_ANIMATED_MEDIA_ATTR'));
-  assert.ok(creatorPageSrc.includes('<video'));
+  assert.ok(creatorPageSrc.includes('<LoopingVideo'));
 
   const createTabSrc = readRepoFile('pages/Badges/components/CreateBadgeTab.tsx');
   assert.ok(createTabSrc.includes('ACCEPTED_ANIMATED_MEDIA_ATTR'));
   assert.ok(createTabSrc.includes('validateAnimatedMediaFile'));
   assert.ok(createTabSrc.includes('validateShortVideoDuration'));
-  assert.ok(createTabSrc.includes('<video'));
+  assert.ok(createTabSrc.includes('<LoopingVideo'));
 
   const myBadgesSrc = readRepoFile('pages/Badges/components/MyBadgesTab.tsx');
   assert.ok(myBadgesSrc.includes('isVideoUrl'));
-  assert.ok(myBadgesSrc.includes('<video'));
+  assert.ok(myBadgesSrc.includes('<LoopingVideo'));
 
   const discoverSrc = readRepoFile('pages/Badges/components/DiscoverBadgesTab.tsx');
   assert.ok(discoverSrc.includes('isVideoUrl'));
-  assert.ok(discoverSrc.includes('<video'));
+  assert.ok(discoverSrc.includes('<LoopingVideo'));
 });

@@ -4,6 +4,7 @@ import { useAuth } from './AuthContext';
 import { db } from '../firebase';
 import { doc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { isVideoUrl } from '../modules/media/media.utils';
+import LoopingVideo from '../components/shared/LoopingVideo';
 
 interface ThemeContextType {
   isDarkMode: boolean;
@@ -155,13 +156,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   return (
     <ThemeContext.Provider value={{ isDarkMode, toggleTheme, backgroundImage, setAppBackground }}>
       {isVideoBackground && backgroundImage && (
-        <video
+        <LoopingVideo
           key={backgroundImage}
           src={backgroundImage}
-          autoPlay
-          loop
-          muted
-          playsInline
           aria-hidden="true"
           className="fixed inset-0 w-full h-full object-cover pointer-events-none select-none z-[-1]"
         />
