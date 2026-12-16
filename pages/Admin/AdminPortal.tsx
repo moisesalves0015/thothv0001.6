@@ -22,6 +22,7 @@ import {
   Landmark,
   FileText,
   BookOpen,
+  GraduationCap,
   Calendar,
   FlaskConical,
   Award,
@@ -49,6 +50,7 @@ import MarketingAdmin from './MarketingAdmin';
 import NotificationsAdmin from './NotificationsAdmin';
 import PlatformModuleAdmin from './PlatformModuleAdmin';
 import GovernanceAdmin from './GovernanceAdmin';
+import AcademicCatalogAdmin from './AcademicCatalogAdmin';
 
 const CRM_BASE = '/portal-ultra-secreto-thoth-crm';
 
@@ -160,6 +162,15 @@ const NAV_ITEMS: NavItem[] = [
     group: 'Sistema',
     description: 'Modo manutenção, aviso global, feature flags, anti-spam e regras de disciplinas.',
     icon: <Sliders size={15} />,
+    adminOnly: true,
+  },
+  {
+    slug: 'catalogo-academico',
+    label: 'Catálogo Acadêmico',
+    shortLabel: 'Catálogo',
+    group: 'Sistema',
+    description: 'Gestão de universidades (UERJ), cursos e interesses sugeridos no cadastro e onboarding.',
+    icon: <GraduationCap size={15} />,
     adminOnly: true,
   },
   {
@@ -541,6 +552,14 @@ const AdminPortal: React.FC = () => {
                 element={
                   <AdminRoute allowedRoles={['admin']}>
                     <SystemConfigAdmin />
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="catalogo-academico"
+                element={
+                  <AdminRoute allowedRoles={['admin']}>
+                    <AcademicCatalogAdmin />
                   </AdminRoute>
                 }
               />

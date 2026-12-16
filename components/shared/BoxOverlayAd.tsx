@@ -32,6 +32,9 @@ interface BoxOverlayAdProps {
  * - Exibe contagem regressiva circular SVG que se transforma no botão X ao zerar
  * - Registra impressões, cliques e dispensas reais no Firestore
  */
+const REVEAL_DELAY_MS = 2000;
+const DEFAULT_COUNTDOWN_SECONDS = 10;
+
 const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
   placement,
   previewCampaign = null,
@@ -43,39 +46,58 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
   const [campaign, setCampaign] = useState<AdCampaign | null>(previewCampaign);
   const [dismissed, setDismissed] = useState(false);
   const [hasEnteredViewport, setHasEnteredViewport] = useState(previewMode);
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [isRevealed, setIsRevealed] = useState(previewMode);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
   const trackedRef = useRef<string | null>(null);
 
-  const totalSeconds = Math.max(1, Math.min(30, Number(campaign?.countdownSeconds) || 5));
+  const totalSeconds = Math.max(
+    DEFAULT_COUNTDOWN_SECONDS,
+    Math.min(30, Number(campaign?.countdownSeconds) || DEFAULT_COUNTDOWN_SECONDS)
+  );
   const [remainingMs, setRemainingMs] = useState(totalSeconds * 1000);
 
-  // Só inicia o play da contagem regressiva (e contabiliza visualização real) quando a caixa surge na tela via scroll
+  // Detecta quando a caixa entra na tela via scroll (mantendo a caixa 100% visível antes da entrada)
   useEffect(() => {
     if (previewMode) {
       setHasEnteredViewport(true);
+      setIsRevealed(true);
       return;
     }
     if (!campaign || dismissed) {
       setHasEnteredViewport(false);
+      setIsRevealed(false);
       return;
     }
-    const el = containerRef.current;
+    const el = sentinelRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') {
       setHasEnteredViewport(true);
       return;
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setHasEnteredViewport(true);
-          observer.disconnect();
-        }
+        const visible = entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.3);
+        setHasEnteredViewport(visible);
       },
-      { threshold: 0.3 }
+      { threshold: [0, 0.3, 0.5] }
     );
     observer.observe(el);
     return () => observer.disconnect();
   }, [campaign?.id, dismissed, previewMode]);
+
+  // Aguarda 2 segundos com a caixa visível na tela para o usuário identificar a caixa antes do anúncio surgir do centro
+  useEffect(() => {
+    if (previewMode) {
+      setIsRevealed(true);
+      return;
+    }
+    if (!campaign || dismissed || isRevealed || !hasEnteredViewport) return;
+
+    const revealTimer = window.setTimeout(() => {
+      setIsRevealed(true);
+    }, REVEAL_DELAY_MS);
+
+    return () => window.clearTimeout(revealTimer);
+  }, [campaign?.id, dismissed, hasEnteredViewport, isRevealed, previewMode]);
 
   useEffect(() => {
     if (previewMode) {
@@ -114,13 +136,17 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
     };
   }, [placement, previewMode, previewCampaign, user?.uid, userProfile?.username, userProfile?.role, userProfile?.university, userProfile?.course]);
 
-  // Reinicia contagem quando a campanha entra na tela (scroll) ou duração mudar
+  // Reinicia contagem de 10s apenas quando o anúncio efetivamente surge (após 2s de scroll na caixa)
   useEffect(() => {
     if (!campaign || dismissed) return;
-    const durMs = Math.max(1, Math.min(30, Number(campaign.countdownSeconds) || 5)) * 1000;
+    const durMs =
+      Math.max(
+        DEFAULT_COUNTDOWN_SECONDS,
+        Math.min(30, Number(campaign.countdownSeconds) || DEFAULT_COUNTDOWN_SECONDS)
+      ) * 1000;
     setRemainingMs(durMs);
 
-    if (!hasEnteredViewport) return;
+    if (!isRevealed) return;
 
     const startedAt = Date.now();
     const timer = window.setInterval(() => {
@@ -133,17 +159,17 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
     }, 100);
 
     return () => window.clearInterval(timer);
-  }, [campaign?.id, campaign?.countdownSeconds, dismissed, hasEnteredViewport]);
+  }, [campaign?.id, campaign?.countdownSeconds, dismissed, isRevealed]);
 
-  // Registra exibição real e impressão no Firestore apenas quando o anúncio entra na tela
+  // Registra exibição real e impressão no Firestore apenas quando o anúncio surge de fato na tela
   useEffect(() => {
-    if (previewMode || !campaign || dismissed || !hasEnteredViewport || trackedRef.current === campaign.id) return;
+    if (previewMode || !campaign || dismissed || !isRevealed || trackedRef.current === campaign.id) return;
     trackedRef.current = campaign.id;
     markAdShown(campaign.id);
     updateDoc(doc(db, 'adCampaigns', campaign.id), {
       impressions: increment(1),
     }).catch(() => {});
-  }, [campaign, dismissed, previewMode, hasEnteredViewport]);
+  }, [campaign, dismissed, previewMode, isRevealed]);
 
   const canCloseNow = remainingMs <= 0;
   const remainingSec = Math.ceil(remainingMs / 1000);
@@ -190,17 +216,26 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
       showCta);
 
   return (
-    <AnimatePresence>
-      {campaign && !dismissed && (
-        <motion.div
-          ref={containerRef}
-          key={campaign.id}
-          initial={{ opacity: 0, scale: 1.02 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.97 }}
-          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          className={`absolute inset-0 z-40 rounded-[inherit] overflow-hidden bg-slate-950 select-none will-change-transform ${className}`}
-        >
+    <>
+      {/* Sentinela invisível para detectar quando a caixa entra na tela sem bloquear cliques */}
+      {campaign && !dismissed && !isRevealed && (
+        <div
+          ref={sentinelRef}
+          className="pointer-events-none absolute inset-0"
+          aria-hidden="true"
+        />
+      )}
+      <AnimatePresence>
+        {campaign && !dismissed && isRevealed && (
+          <motion.div
+            key={campaign.id}
+            initial={{ opacity: 0, scale: 0.06, borderRadius: '9999px' }}
+            animate={{ opacity: 1, scale: 1, borderRadius: '24px' }}
+            exit={{ opacity: 0, scale: 0.92 }}
+            transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
+            style={{ transformOrigin: '50% 50%' }}
+            className={`absolute inset-0 z-40 rounded-[inherit] overflow-hidden bg-slate-950 select-none will-change-transform ${className}`}
+          >
           {/* Imagem principal cobrindo toda a caixa */}
           <button
             type="button"
@@ -329,8 +364,9 @@ const BoxOverlayAd: React.FC<BoxOverlayAdProps> = ({
             </AnimatePresence>
           </div>
         </motion.div>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </>
   );
 };
 

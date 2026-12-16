@@ -33,7 +33,7 @@ import {
 /**
  * SidebarFeed Component - Feed de conhecimento universitário simplificado
  */
-const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", maxPosts = 50, userId }) => {
+const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", maxPosts = 50, userId, autoPlay = true }) => {
   const [isPostModalOpen, setPostModalOpen] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [activeFilter, setActiveFilter] = useState<'all' | 'study' | 'resource' | 'question' | 'event' | 'bookmarks'>('all');
@@ -269,9 +269,10 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
     scrollToSlide(nextIdx);
   };
 
-  // Temporizador automático do carrossel (7.5s por card) — só roda quando visível na tela
+  // Temporizador automático do carrossel (7.5s por card) — só roda quando autoPlay=true e visível na tela
   useEffect(() => {
     if (
+      !autoPlay ||
       loading ||
       !isFeedVisible ||
       visiblePosts.length <= 1 ||
@@ -309,6 +310,7 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
     isPostModalOpen,
     activeImageViewer,
     scrollToSlide,
+    autoPlay,
   ]);
 
   const getFilteredCount = (type: string) => {
@@ -509,8 +511,8 @@ const SidebarFeed: React.FC<SidebarConfig> = ({ title = "Feed do Conhecimento", 
                 >
                   <PostCard
                     post={post}
-                    autoPlayProgress={isActiveCard ? autoPlayProgress : 0}
-                    showAutoPlayBar={visiblePosts.length > 1}
+                    autoPlayProgress={autoPlay && isActiveCard ? autoPlayProgress : 0}
+                    showAutoPlayBar={autoPlay && visiblePosts.length > 1}
                     onBookmarkToggle={(postId, bookmarked) => {
                       if (activeFilter === 'bookmarks' && !bookmarked) {
                         const setPosts = userId ? setUserPosts : setFeedPosts;

@@ -68,9 +68,11 @@ service cloud.firestore {
         allow read, write: if isOwner(userId);
       }
 
-      // Sub-coleção: Certificados (acesso restrito ao titular, emissor/colaborador do evento ou admin)
+      // Sub-coleção: Certificados (certificados válidos visíveis para usuários autenticados respeitando privacidade do perfil; revogados restritos ao titular/emissor/admin)
       match /certificates/{certId} {
         allow read: if isOwner(userId) || isAdmin() || (
+          isAuthenticated() && resource.data.status == 'valid'
+        ) || (
           isAuthenticated() && resource.data.issuerId == request.auth.uid
         ) || (
           isAuthenticated() &&

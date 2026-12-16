@@ -1,17 +1,34 @@
-
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Mail, Lock, User, ArrowRight, ShieldCheck, Loader2, AlertCircle, School, Check, ChevronLeft, AtSign, Phone } from 'lucide-react';
+import {
+  Mail,
+  Lock,
+  User,
+  ArrowRight,
+  Loader2,
+  AlertCircle,
+  Building2,
+  Check,
+  ChevronLeft,
+  AtSign,
+  Phone,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+} from 'lucide-react';
 import { AuthService } from '../../modules/auth/auth.service';
 import { UserService } from '../../modules/user/user.service';
 import { useSystemConfig } from '../../contexts/SystemConfigContext';
-
-const UNIVERSITIES = [
-  "UERJ - Universidade do Estado do Rio de Janeiro"
-];
+import { AcademicCatalogService } from '../../modules/academic/academic-catalog.service';
+import {
+  AcademicCatalogConfig,
+  DEFAULT_ACADEMIC_CATALOG,
+  getActiveUniversities,
+} from '../../modules/academic/academic-catalog.utils';
 
 const Signup: React.FC = () => {
   const { config: systemConfig } = useSystemConfig();
+  const [catalog, setCatalog] = useState<AcademicCatalogConfig>(DEFAULT_ACADEMIC_CATALOG);
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -19,35 +36,46 @@ const Signup: React.FC = () => {
   // Form Data
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
-  const [university, setUniversity] = useState(UNIVERSITIES[0]);
+  const [university, setUniversity] = useState(DEFAULT_ACADEMIC_CATALOG.universities[0].name);
 
   // Validation States
   const [isCheckingUser, setIsCheckingUser] = useState(false);
   const [isUserAvailable, setIsUserAvailable] = useState<boolean | null>(null);
-
   const [isCheckingEmail, setIsCheckingEmail] = useState(false);
   const [isEmailAvailable, setIsEmailAvailable] = useState<boolean | null>(null);
-
   const [isCheckingPhone, setIsCheckingPhone] = useState(false);
   const [isPhoneAvailable, setIsPhoneAvailable] = useState<boolean | null>(null);
 
   const navigate = useNavigate();
 
-  // Helper: Capitalize First Letter of Each Word
+  useEffect(() => {
+    const unsub = AcademicCatalogService.subscribeCatalog((data) => {
+      setCatalog(data);
+      const activeUnivs = getActiveUniversities(data);
+      if (activeUnivs.length > 0) {
+        setUniversity((prev) =>
+          activeUnivs.some((u) => u.name === prev) ? prev : activeUnivs[0].name
+        );
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  const activeUniversities = useMemo(() => getActiveUniversities(catalog), [catalog]);
+
   const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
-    const capitalized = val.replace(/(?:^|\s)\S/g, function (a) { return a.toUpperCase(); });
+    const capitalized = val.replace(/(?:^|\s)\S/g, (a) => a.toUpperCase());
     setFullName(capitalized);
   };
 
-  // Helper: Phone Mask for Brazil (XX) XXXXX-XXXX
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let val = e.target.value.replace(/\D/g, '');
     if (val.length > 11) val = val.substring(0, 11);
-
     if (val.length > 10) {
       val = val.replace(/^(\d{2})(\d{5})(\d{4})/, '($1) $2-$3');
     } else if (val.length > 6) {
@@ -58,7 +86,6 @@ const Signup: React.FC = () => {
     setPhoneNumber(val);
   };
 
-  // Phone Availability Check Debounce
   useEffect(() => {
     const checkPhone = async () => {
       const cleanPhone = phoneNumber.replace(/\D/g, '');
@@ -76,26 +103,20 @@ const Signup: React.FC = () => {
         setIsCheckingPhone(false);
       }
     };
-
-    const timeoutId = setTimeout(() => {
+    const t = setTimeout(() => {
       if (step === 2 && phoneNumber) checkPhone();
-    }, 600);
-
-    return () => clearTimeout(timeoutId);
+    }, 550);
+    return () => clearTimeout(t);
   }, [phoneNumber, step]);
 
-  // Email Availability Check Debounce
   useEffect(() => {
     const checkEmail = async () => {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(email)) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         setIsEmailAvailable(null);
         return;
       }
       setIsCheckingEmail(true);
       try {
-        // Usa o UserService (Firestore) para verificar disponibilidade real
-        // pois o check do Auth pode falhar silenciosamente se enumeração estiver desligada
         const available = await UserService.checkEmailAvailability(email);
         setIsEmailAvailable(available);
       } catch (err) {
@@ -104,15 +125,12 @@ const Signup: React.FC = () => {
         setIsCheckingEmail(false);
       }
     };
-
-    const timeoutId = setTimeout(() => {
+    const t = setTimeout(() => {
       if (step === 1 && email) checkEmail();
-    }, 600);
-
-    return () => clearTimeout(timeoutId);
+    }, 550);
+    return () => clearTimeout(t);
   }, [email, step]);
 
-  // Username Availability Check Debounce
   useEffect(() => {
     const checkUsername = async () => {
       if (username.length < 3) {
@@ -129,62 +147,62 @@ const Signup: React.FC = () => {
         setIsCheckingUser(false);
       }
     };
-
-    const timeoutId = setTimeout(() => {
+    const t = setTimeout(() => {
       if (step === 2 && username) checkUsername();
-    }, 500);
-
-    return () => clearTimeout(timeoutId);
+    }, 450);
+    return () => clearTimeout(t);
   }, [username, step]);
 
   const validatePassword = (pass: string) => {
-    // Pelo menos 6 chars, 1 numero, 1 especial
     const hasNumber = /\d/.test(pass);
-    const hasSpecial = /[!@#$%^&*(),.?":{}|<>]/.test(pass);
+    const hasSpecial = /[!@#$%^&*(),.?":{}|<>_\-+=]/.test(pass);
     const hasLength = pass.length >= 6;
     return { hasNumber, hasSpecial, hasLength, isValid: hasNumber && hasSpecial && hasLength };
   };
 
-  const handleNextStep = async (e: React.FormEvent) => {
+  const pwdCheck = validatePassword(password);
+
+  const handleNextStep = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
     if (step === 1) {
-      const pwdCheck = validatePassword(password);
-      if (!email || !pwdCheck.isValid) {
-        setError("Verifique os requisitos de email e senha.");
+      if (!email.trim() || !pwdCheck.isValid) {
+        setError('Preencha um e-mail válido e atenda aos requisitos da senha.');
         return;
       }
       if (!systemConfig.featureFlags.allowNewSignups) {
-        setError("Novos cadastros estão temporariamente pausados pela administração.");
+        setError('Novos cadastros estão temporariamente pausados pela administração.');
         return;
       }
       const allowedDomains = systemConfig.moderation?.allowedEmailDomains || [];
       if (allowedDomains.length > 0) {
         const emailDomain = email.trim().split('@')[1]?.toLowerCase() || '';
-        const isDomainAllowed = allowedDomains.some((d) => emailDomain === d.toLowerCase() || emailDomain.endsWith(`.${d.toLowerCase()}`));
+        const isDomainAllowed = allowedDomains.some(
+          (d) => emailDomain === d.toLowerCase() || emailDomain.endsWith(`.${d.toLowerCase()}`)
+        );
         if (!isDomainAllowed) {
           setError(`Cadastro restrito aos domínios: ${allowedDomains.join(', ')}`);
           return;
         }
       }
       if (isEmailAvailable === false) {
-        setError("Este email já está cadastrado.");
+        setError('Este e-mail já está cadastrado.');
         return;
       }
       setStep(2);
     } else if (step === 2) {
       const cleanPhone = phoneNumber.replace(/\D/g, '');
-      if (!fullName || !username || cleanPhone.length < 10) {
-        setError("Preencha todos os campos corretamente. Telefone inválido.");
+      if (!fullName.trim() || username.trim().length < 3 || cleanPhone.length < 10) {
+        setError('Preencha nome completo, @usuário (mín. 3 letras) e telefone válido.');
         return;
       }
       if (isUserAvailable === false) {
-        setError("Este nome de usuário já está em uso.");
+        setError('Este @usuário já está em uso.');
         return;
       }
       if (isPhoneAvailable === false) {
-        setError("Este telefone já está cadastrado.");
+        setError('Este telefone já está cadastrado.');
         return;
       }
       setStep(3);
@@ -193,322 +211,329 @@ const Signup: React.FC = () => {
 
   const handleFinalSubmit = async () => {
     if (!systemConfig.featureFlags.allowNewSignups) {
-      setError("Novos cadastros estão temporariamente pausados pela administração.");
+      setError('Novos cadastros estão temporariamente pausados pela administração.');
       return;
     }
     setLoading(true);
     setError('');
     try {
-      // 1. Criar Auth User
       const firebaseUser = await AuthService.register(fullName.trim(), email.trim(), password);
-
-      // 2. Criar Perfil Completo
       await UserService.createCompleteProfile({
         uid: firebaseUser.uid,
         email: email.trim(),
         fullName: fullName.trim(),
-        username: username.trim(),
+        username: username.trim().toLowerCase(),
         phoneNumber: phoneNumber.trim(),
-        university
+        university,
       });
-
       navigate('/onboarding');
     } catch (err) {
-      const error = err as { code?: string; message?: string };
-      console.error("Signup error:", error);
-      if (error.code === 'auth/email-already-in-use') {
+      const signupErr = err as { code?: string; message?: string };
+      console.error('Signup error:', signupErr);
+      if (signupErr.code === 'auth/email-already-in-use') {
         setError('Este e-mail já está sendo utilizado.');
-        setStep(1); // Voltar para corrigir email
-      } else if (error.message && error.message.includes('nome de usuário')) {
-        setError(error.message);
+        setStep(1);
+      } else if (signupErr.message && signupErr.message.includes('nome de usuário')) {
+        setError(signupErr.message);
         setStep(2);
-      } else if (error.code === 'permission-denied') {
-        setError('Permissão insuficiente ao finalizar cadastro. Verifique os dados ou tente novamente.');
+      } else if (signupErr.code === 'permission-denied') {
+        setError('Permissão insuficiente ao finalizar cadastro. Tente novamente.');
       } else {
-        setError(error.message || 'Falha ao cadastrar. Tente novamente.');
+        setError(signupErr.message || 'Falha ao cadastrar. Tente novamente.');
       }
     } finally {
       setLoading(false);
     }
   };
 
-  const renderStep1 = () => {
-    const pwdCheck = validatePassword(password);
-    return (
-      <div className="space-y-4 animate-in fade-in slide-in-from-right-8 duration-300">
-        <div className="space-y-1.5">
-          <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">E-mail Institucional</label>
-          <div className="relative group">
-            <Mail className={`absolute left-4 top-1/2 -translate-y-1/2 transition-colors ${isEmailAvailable === false ? 'text-red-500' : 'text-slate-300'} group-focus-within:text-[#006c55]`} size={18} />
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="seu.email@uerj.br"
-              className={`w-full h-12 pl-12 pr-10 bg-white/50 border rounded-2xl text-[16px] font-medium text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-4 transition-all ${isEmailAvailable === false
-                ? 'border-red-300 focus:border-red-500 focus:ring-red-500/10'
-                : 'border-white/60 focus:border-[#006c55] focus:ring-[#006c55]/10 focus:bg-white'
-                }`}
-              autoFocus
-            />
-            <div className="absolute right-4 top-1/2 -translate-y-1/2">
-              {isCheckingEmail ? (
-                <Loader2 className="animate-spin text-slate-400" size={16} />
-              ) : isEmailAvailable === true ? (
-                <Check className="text-[#006c55]" size={16} />
-              ) : isEmailAvailable === false ? (
-                <AlertCircle className="text-red-500" size={16} />
-              ) : null}
-            </div>
-          </div>
-          {isEmailAvailable === false && (
-            <p className="text-[10px] text-red-500 font-bold ml-1">Email já cadastrado. <Link to="/login" className="underline">Fazer login?</Link></p>
-          )}
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Senha de Acesso</label>
-          <div className="relative group">
-            <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-[#006c55] transition-colors" size={18} />
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Mínimo 6 caracteres"
-              className="w-full h-12 pl-12 pr-4 bg-white/50 border border-white/60 rounded-2xl text-[16px] font-medium text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-4 focus:ring-[#006c55]/10 focus:border-[#006c55] focus:bg-white transition-all"
-            />
-          </div>
-          {/* Password Requirements */}
-          {password && (
-            <div className="flex flex-col gap-1 mt-2 ml-1">
-              <div className={`text-[10px] font-bold flex items-center gap-1.5 ${pwdCheck.hasLength ? 'text-[#006c55]' : 'text-slate-400'}`}>
-                <div className={`w-1.5 h-1.5 rounded-full ${pwdCheck.hasLength ? 'bg-[#006c55]' : 'bg-slate-300'}`}></div>
-                Mínimo 6 caracteres
-              </div>
-              <div className={`text-[10px] font-bold flex items-center gap-1.5 ${pwdCheck.hasNumber ? 'text-[#006c55]' : 'text-slate-400'}`}>
-                <div className={`w-1.5 h-1.5 rounded-full ${pwdCheck.hasNumber ? 'bg-[#006c55]' : 'bg-slate-300'}`}></div>
-                Pelo menos 1 número
-              </div>
-              <div className={`text-[10px] font-bold flex items-center gap-1.5 ${pwdCheck.hasSpecial ? 'text-[#006c55]' : 'text-slate-400'}`}>
-                <div className={`w-1.5 h-1.5 rounded-full ${pwdCheck.hasSpecial ? 'bg-[#006c55]' : 'bg-slate-300'}`}></div>
-                Pelo menos 1 caractere especial (!@#$...)
-              </div>
-            </div>
-          )}
-        </div>
-
-        <button
-          onClick={handleNextStep}
-          disabled={!email || !pwdCheck.isValid || isEmailAvailable === false}
-          className="w-full h-14 bg-[#006c55] hover:bg-[#005a46] disabled:opacity-50 disabled:grayscale text-white rounded-2xl font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-[#006c55]/20 active:scale-[0.98] flex items-center justify-center gap-2 mt-4"
-        >
-          Continuar <ArrowRight size={18} />
-        </button>
-      </div>
-    );
-  };
-
-  const renderStep2 = () => (
-    <div className="space-y-4 animate-in fade-in slide-in-from-right-8 duration-300">
-      <div className="space-y-1.5">
-        <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Nome Completo</label>
-        <div className="relative group">
-          <User className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-[#006c55] transition-colors" size={18} />
-          <input
-            type="text"
-            required
-            value={fullName}
-            onChange={handleNameChange}
-            placeholder="Para certificados e identificação"
-            className="w-full h-12 pl-12 pr-4 bg-white/50 border border-white/60 rounded-2xl text-[16px] font-medium text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-4 focus:ring-[#006c55]/10 focus:border-[#006c55] focus:bg-white transition-all"
-            autoFocus
-          />
-        </div>
-      </div>
-
-      <div className="space-y-1.5">
-        <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Telefone / WhatsApp</label>
-        <div className="relative group">
-          <Phone className={`absolute left-4 top-1/2 -translate-y-1/2 transition-colors ${isPhoneAvailable === false ? 'text-red-500' : 'text-slate-300'} group-focus-within:text-[#006c55]`} size={18} />
-          <input
-            type="tel"
-            required
-            value={phoneNumber}
-            onChange={handlePhoneChange}
-            placeholder="(21) 99999-9999"
-            maxLength={15}
-            className={`w-full h-12 pl-12 pr-10 bg-white/50 border rounded-2xl text-[16px] font-medium text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-4 transition-all ${isPhoneAvailable === false
-              ? 'border-red-300 focus:border-red-500 focus:ring-red-500/10'
-              : 'border-white/60 focus:border-[#006c55] focus:ring-[#006c55]/10 focus:bg-white'
-              }`}
-          />
-          <div className="absolute right-4 top-1/2 -translate-y-1/2">
-            {isCheckingPhone ? (
-              <Loader2 className="animate-spin text-slate-400" size={16} />
-            ) : isPhoneAvailable === true ? (
-              <Check className="text-[#006c55]" size={16} />
-            ) : isPhoneAvailable === false ? (
-              <AlertCircle className="text-red-500" size={16} />
-            ) : null}
-          </div>
-        </div>
-        {isPhoneAvailable === false && (
-          <p className="text-[10px] text-red-500 font-bold ml-1">Telefone já cadastrado.</p>
-        )}
-      </div>
-
-      <div className="space-y-1.5">
-        <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Seu @usuario único</label>
-        <div className="relative group">
-          <AtSign className={`absolute left-4 top-1/2 -translate-y-1/2 transition-colors ${isUserAvailable === true ? 'text-[#006c55]' : isUserAvailable === false ? 'text-red-500' : 'text-slate-300'} group-focus-within:text-[#006c55]`} size={18} />
-          <input
-            type="text"
-            required
-            value={username}
-            onChange={(e) => setUsername(e.target.value.replace(/[^a-zA-Z0-9._]/g, '').toLowerCase())}
-            placeholder="Ex: moises.alves"
-            className={`w-full h-12 pl-12 pr-10 bg-white/50 border rounded-2xl text-[16px] font-medium text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-4 transition-all ${isUserAvailable === false
-              ? 'border-red-300 focus:border-red-500 focus:ring-red-500/10'
-              : 'border-white/60 focus:border-[#006c55] focus:ring-[#006c55]/10 focus:bg-white'
-              }`}
-          />
-          <div className="absolute right-4 top-1/2 -translate-y-1/2">
-            {isCheckingUser ? (
-              <Loader2 className="animate-spin text-slate-400" size={16} />
-            ) : isUserAvailable === true ? (
-              <Check className="text-[#006c55]" size={16} />
-            ) : isUserAvailable === false ? (
-              <AlertCircle className="text-red-500" size={16} />
-            ) : null}
-          </div>
-        </div>
-        {isUserAvailable === false && (
-          <p className="text-[10px] text-red-500 font-bold ml-1">Este nome de usuário já está em uso.</p>
-        )}
-      </div>
-
-      <div className="flex gap-3 mt-4">
-        <button
-          onClick={() => setStep(1)}
-          className="w-14 h-14 bg-white border border-slate-200 text-slate-400 hover:text-slate-600 rounded-2xl flex items-center justify-center transition-all"
-        >
-          <ChevronLeft size={24} />
-        </button>
-        <button
-          onClick={handleNextStep}
-          disabled={!fullName || !username || !phoneNumber || isUserAvailable !== true}
-          className="flex-1 h-14 bg-[#006c55] hover:bg-[#005a46] disabled:opacity-50 disabled:grayscale text-white rounded-2xl font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-[#006c55]/20 active:scale-[0.98] flex items-center justify-center gap-2"
-        >
-          Continuar <ArrowRight size={18} />
-        </button>
-      </div>
-    </div>
-  );
-
-  const renderStep3 = () => (
-    <div className="space-y-4 animate-in fade-in slide-in-from-right-8 duration-300">
-      <div className="space-y-1.5">
-        <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Selecione sua Universidade</label>
-        <div className="relative group">
-          <School className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-[#006c55] transition-colors" size={18} />
-          <select
-            value={university}
-            onChange={(e) => setUniversity(e.target.value)}
-            className="w-full h-12 pl-12 pr-4 bg-white/50 border border-white/60 rounded-2xl text-[14px] font-medium text-slate-900 focus:outline-none focus:ring-4 focus:ring-[#006c55]/10 focus:border-[#006c55] focus:bg-white transition-all appearance-none cursor-pointer"
-          >
-            {UNIVERSITIES.map(uni => (
-              <option key={uni} value={uni}>{uni}</option>
-            ))}
-          </select>
-          <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none">
-            <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
-          </div>
-        </div>
-        <p className="text-[10px] text-[#006c55] font-bold ml-1 flex items-center gap-1">
-          <AlertCircle size={10} />
-          Atenção: Por enquanto operamos apenas na UERJ como projeto piloto.
-        </p>
-      </div>
-
-      <div className="py-2">
-        <label className="flex items-center gap-3 cursor-pointer group">
-          <div className="relative flex items-center">
-            <input type="checkbox" required className="peer sr-only" />
-            <div className="w-5 h-5 border-2 border-slate-200 rounded-lg bg-white peer-checked:bg-[#006c55] peer-checked:border-[#006c55] transition-all"></div>
-            <ShieldCheck className="absolute inset-0 m-auto text-white scale-0 peer-checked:scale-100 transition-transform" size={12} strokeWidth={3} />
-          </div>
-          <span className="text-[11px] font-bold text-slate-500 leading-tight">Eu concordo com os Termos de Serviço e a Política de Privacidade.</span>
-        </label>
-      </div>
-
-      <div className="flex gap-3 mt-4">
-        <button
-          onClick={() => setStep(2)}
-          className="w-14 h-14 bg-white border border-slate-200 text-slate-400 hover:text-slate-600 rounded-2xl flex items-center justify-center transition-all"
-        >
-          <ChevronLeft size={24} />
-        </button>
-        <button
-          onClick={handleFinalSubmit}
-          disabled={loading}
-          className="flex-1 h-14 bg-[#006c55] hover:bg-[#005a46] text-white rounded-2xl font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-[#006c55]/20 active:scale-[0.98] flex items-center justify-center gap-2"
-        >
-          {loading ? <Loader2 className="animate-spin" size={18} /> : <>Finalizar Cadastro <Check size={18} /></>}
-        </button>
-      </div>
-    </div>
-  );
+  const stepTitles = [
+    { title: 'Crie sua conta', subtitle: 'Comece com seu e-mail e uma senha segura.' },
+    { title: 'Sua identidade', subtitle: 'Como seus colegas vão encontrar você na rede.' },
+    { title: 'Sua universidade', subtitle: 'Confirme sua instituição para personalizar o Thoth.' },
+  ];
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center p-4">
-      <div className="w-full max-w-[420px] glass-panel rounded-[32px] p-8 md:p-10 shadow-2xl animate-in fade-in zoom-in-95 duration-500 relative overflow-hidden">
+    <div className="min-h-screen w-full flex items-center justify-center p-4 sm:p-6 bg-gradient-to-br from-slate-100 via-emerald-50/30 to-slate-100 dark:from-slate-950 dark:via-emerald-950/20 dark:to-slate-950">
+      <div className="w-full max-w-[460px] liquid-glass rounded-[28px] p-6 sm:p-9 shadow-2xl border border-white/60 dark:border-white/10 animate-in fade-in zoom-in-95 duration-500">
+        {/* Topo */}
+        <div className="flex items-center justify-between mb-6">
+          {step > 1 ? (
+            <button
+              type="button"
+              onClick={() => { setError(''); setStep((s) => s - 1); }}
+              className="w-9 h-9 rounded-xl bg-white/80 dark:bg-slate-800 border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-[#006c55]"
+              aria-label="Voltar etapa"
+            >
+              <ChevronLeft size={18} />
+            </button>
+          ) : (
+            <div className="w-9" />
+          )}
 
-        {/* Progress Bar */}
-        <div className="absolute top-0 left-0 w-full h-1.5 bg-slate-100">
-          <div
-            className="h-full bg-[#006c55] transition-all duration-500 ease-out"
-            style={{ width: `${(step / 3) * 100}%` }}
-          />
+          <div className="text-center">
+            <div className="text-[30px] font-black text-[#006c55] dark:text-emerald-400 tracking-[-0.06em] leading-none">
+              thoth
+            </div>
+            <p className="text-[9.5px] uppercase tracking-[0.22em] font-semibold text-slate-400 mt-1">
+              etapa {step} de 3
+            </p>
+          </div>
+
+          <div className="w-9" />
         </div>
 
-        <div className="flex flex-col items-center mb-8 mt-2">
-          <div className="text-[40px] font-black text-[#006c55] tracking-tighter leading-none mb-2">thoth</div>
-          <p className="text-[10px] uppercase tracking-[0.3em] font-black text-slate-400">
-            Etapa {step} de 3
-          </p>
+        {/* Barra de progresso */}
+        <div className="grid grid-cols-3 gap-1.5 mb-6">
+          {[1, 2, 3].map((idx) => (
+            <div
+              key={idx}
+              className={`h-1.5 rounded-full transition-all duration-300 ${
+                idx <= step ? 'bg-[#006c55] dark:bg-emerald-400' : 'bg-slate-200 dark:bg-slate-800'
+              }`}
+            />
+          ))}
         </div>
 
-        <div className="space-y-1 mb-8 text-center">
-          <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-            {step === 1 && "Credenciais"}
-            {step === 2 && "Identidade"}
-            {step === 3 && "Instituição"}
-          </h2>
-          <p className="text-sm text-slate-500">
-            {step === 1 && "Vamos começar com seu e-mail e senha."}
-            {step === 2 && "Como você quer ser reconhecido?"}
-            {step === 3 && "Onde você estuda ou leciona?"}
+        <div className="text-center mb-6">
+          <h1 className="text-xl font-semibold text-slate-900 dark:text-white tracking-[-0.02em]">
+            {stepTitles[step - 1].title}
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            {stepTitles[step - 1].subtitle}
           </p>
         </div>
 
         {error && (
-          <div className="mb-6 p-4 rounded-2xl bg-red-50 border border-red-100 flex items-start gap-3 animate-in fade-in slide-in-from-top-2">
-            <AlertCircle className="text-red-500 shrink-0 mt-0.5" size={16} />
-            <p className="text-red-600 text-[11px] font-bold uppercase tracking-tight">{error}</p>
+          <div className="mb-5 p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200/80 dark:border-rose-800/60 flex items-start gap-2.5">
+            <AlertCircle className="text-rose-500 shrink-0 mt-0.5" size={16} />
+            <p className="text-rose-700 dark:text-rose-300 text-xs font-medium leading-snug">{error}</p>
           </div>
         )}
 
-        {/* Steps Content */}
-        {step === 1 && renderStep1()}
-        {step === 2 && renderStep2()}
-        {step === 3 && renderStep3()}
+        <form onSubmit={step < 3 ? handleNextStep : (e) => { e.preventDefault(); handleFinalSubmit(); }} className="space-y-4">
+          {/* PASSO 1 */}
+          {step === 1 && (
+            <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-300">
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 ml-1">
+                  E-mail
+                </label>
+                <div className="relative">
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="seu.email@uerj.br"
+                    className="w-full h-12 pl-11 pr-10 bg-white/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-white/10 rounded-2xl text-[16px] text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#006c55] focus:ring-4 focus:ring-[#006c55]/10"
+                  />
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2">
+                    {isCheckingEmail ? (
+                      <Loader2 size={15} className="animate-spin text-slate-400" />
+                    ) : isEmailAvailable === true ? (
+                      <CheckCircle2 size={16} className="text-emerald-500" />
+                    ) : isEmailAvailable === false ? (
+                      <AlertCircle size={16} className="text-rose-500" />
+                    ) : null}
+                  </div>
+                </div>
+              </div>
 
-        <p className="mt-8 text-center text-sm text-slate-500">
-          Já possui uma conta?{' '}
-          <Link to="/login" className="font-black text-[#006c55] hover:underline uppercase tracking-tighter text-xs">Entrar agora</Link>
-        </p>
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 ml-1">
+                  Senha
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Crie uma senha forte"
+                    className="w-full h-12 pl-11 pr-11 bg-white/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-white/10 rounded-2xl text-[16px] text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#006c55] focus:ring-4 focus:ring-[#006c55]/10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+
+                {/* Requisitos visuais da senha */}
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {[
+                    { ok: pwdCheck.hasLength, label: '6+ caracteres' },
+                    { ok: pwdCheck.hasNumber, label: '1 número' },
+                    { ok: pwdCheck.hasSpecial, label: '1 símbolo (!@#)' },
+                  ].map((req) => (
+                    <span
+                      key={req.label}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                        req.ok
+                          ? 'bg-emerald-500/15 text-[#006c55] dark:text-emerald-300'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      <Check size={10} /> {req.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* PASSO 2 */}
+          {step === 2 && (
+            <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-300">
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 ml-1">
+                  Nome Completo
+                </label>
+                <div className="relative">
+                  <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                  <input
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={handleNameChange}
+                    placeholder="Seu nome completo"
+                    className="w-full h-12 pl-11 pr-4 bg-white/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-white/10 rounded-2xl text-[16px] text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#006c55] focus:ring-4 focus:ring-[#006c55]/10"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 ml-1">
+                  Nome de Usuário (@)
+                </label>
+                <div className="relative">
+                  <AtSign className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                  <input
+                    type="text"
+                    required
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, ''))}
+                    placeholder="seunome"
+                    className="w-full h-12 pl-11 pr-10 bg-white/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-white/10 rounded-2xl text-[16px] text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#006c55] focus:ring-4 focus:ring-[#006c55]/10"
+                  />
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2">
+                    {isCheckingUser ? (
+                      <Loader2 size={15} className="animate-spin text-slate-400" />
+                    ) : isUserAvailable === true ? (
+                      <CheckCircle2 size={16} className="text-emerald-500" />
+                    ) : isUserAvailable === false ? (
+                      <AlertCircle size={16} className="text-rose-500" />
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 ml-1">
+                  WhatsApp / Telefone
+                </label>
+                <div className="relative">
+                  <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                  <input
+                    type="tel"
+                    required
+                    value={phoneNumber}
+                    onChange={handlePhoneChange}
+                    placeholder="(21) 99999-9999"
+                    className="w-full h-12 pl-11 pr-10 bg-white/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-white/10 rounded-2xl text-[16px] text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#006c55] focus:ring-4 focus:ring-[#006c55]/10"
+                  />
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2">
+                    {isCheckingPhone ? (
+                      <Loader2 size={15} className="animate-spin text-slate-400" />
+                    ) : isPhoneAvailable === true ? (
+                      <CheckCircle2 size={16} className="text-emerald-500" />
+                    ) : isPhoneAvailable === false ? (
+                      <AlertCircle size={16} className="text-rose-500" />
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* PASSO 3: UNIVERSIDADE (puxada do Catálogo Acadêmico no Firestore — UERJ ativa) */}
+          {step === 3 && (
+            <div className="space-y-4 animate-in fade-in slide-in-from-right-4 duration-300">
+              <div className="space-y-2">
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 ml-1">
+                  Instituição de Ensino
+                </label>
+                <div className="space-y-2">
+                  {activeUniversities.map((u) => {
+                    const selected = university === u.name;
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => setUniversity(u.name)}
+                        className={`w-full p-4 rounded-2xl border text-left flex items-center gap-3.5 transition-all ${
+                          selected
+                            ? 'bg-[#006c55]/10 dark:bg-emerald-500/15 border-[#006c55] ring-1 ring-[#006c55]'
+                            : 'bg-white/75 dark:bg-slate-900/60 border-slate-200/80 dark:border-white/10 hover:border-slate-300'
+                        }`}
+                      >
+                        <div
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                            selected
+                              ? 'bg-[#006c55] text-white'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                          }`}
+                        >
+                          <Building2 size={18} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#006c55] dark:text-emerald-400">
+                            {u.acronym}
+                          </span>
+                          <p className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                            {u.name}
+                          </p>
+                        </div>
+                        {selected && <CheckCircle2 size={18} className="text-[#006c55] dark:text-emerald-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full h-12 mt-2 bg-[#006c55] hover:bg-[#005845] text-white rounded-2xl font-semibold text-sm shadow-lg shadow-[#006c55]/25 active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            {loading ? (
+              <Loader2 className="animate-spin" size={18} />
+            ) : step < 3 ? (
+              <>
+                Continuar <ArrowRight size={17} />
+              </>
+            ) : (
+              <>
+                Criar conta e personalizar <ArrowRight size={17} />
+              </>
+            )}
+          </button>
+        </form>
+
+        <div className="mt-6 pt-5 border-t border-slate-200/60 dark:border-white/10 text-center">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Já possui conta?{' '}
+            <Link to="/login" className="font-semibold text-[#006c55] dark:text-emerald-400 hover:underline">
+              Fazer login
+            </Link>
+          </p>
+        </div>
       </div>
     </div>
   );

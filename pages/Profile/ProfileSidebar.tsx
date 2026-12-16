@@ -1,138 +1,180 @@
-
 import React from 'react';
 import {
-    MapPin,
-    GraduationCap,
-    Quote,
-    Building2,
-    BadgeCheck,
-    Printer,
-    ExternalLink,
-    Zap
+  MapPin,
+  GraduationCap,
+  Building2,
+  BadgeCheck,
+  Printer,
+  ExternalLink,
+  Zap,
+  Globe,
+  Camera,
+  Lock,
+  Users,
 } from 'lucide-react';
 import { PrinterStation } from '../../modules/print/printer.service';
 import { useNavigate } from 'react-router-dom';
 import { resolveUserAvatar } from '../../modules/user/avatar.utils';
+import {
+  ProfilePrivacySettings,
+  canViewerSeeProfileSection,
+  sanitizeExternalUrl,
+} from '../../modules/user/profile.utils';
 
 interface ProfileSidebarProps {
-    user: any;
-    profileData: any;
-    station?: PrinterStation | null;
+  user: any;
+  profileData: any;
+  station?: PrinterStation | null;
+  isOwner: boolean;
+  isConnected: boolean;
+  privacy: ProfilePrivacySettings;
+  onEditProfile: (tab?: 'identity' | 'about' | 'projects' | 'activities' | 'privacy') => void;
 }
 
 const ProfileSidebar: React.FC<ProfileSidebarProps> = ({
-    user,
-    profileData,
-    station
+  profileData,
+  station,
+  isOwner,
+  isConnected,
+  privacy,
+  onEditProfile,
 }) => {
-    const navigate = useNavigate();
-    const userDisplayName = profileData.name || profileData.fullName || "Estudante Thoth";
-    const userAvatar = resolveUserAvatar(profileData.photoURL, userDisplayName);
-    const userBio = profileData.bio || "Explorando conhecimentos e conectando ideias no Thoth.";
+  const navigate = useNavigate();
+  const userDisplayName = profileData.fullName || profileData.name || 'Estudante Thoth';
+  const userAvatar = resolveUserAvatar(profileData.photoURL, userDisplayName);
+  const usernameHandle = profileData.username ? `@${String(profileData.username).replace(/^@/, '')}` : '';
 
-    // Fallback para curso se não existir
-    const course = profileData.course || 'Curso não definido';
-    const university = profileData.university || 'Universidade Thoth';
+  const showCourseUniv = canViewerSeeProfileSection(privacy, isOwner, isConnected, 'courseAndUniversity');
+  const showLocation = canViewerSeeProfileSection(privacy, isOwner, isConnected, 'location');
+  const safeWebsite = sanitizeExternalUrl(profileData.website);
 
-    return (
-        <div className={`w-full lg:w-[315px] ${station ? 'h-[440px]' : 'h-[350px]'} liquid-glass rounded-[24px] p-0 shadow-2xl flex flex-col items-center text-center relative overflow-hidden group hover:shadow-emerald-900/10 transition-all duration-500`}>
+  const visibilityLabel =
+    privacy.visibility === 'private'
+      ? 'Privado'
+      : privacy.visibility === 'connections'
+        ? 'Conexões'
+        : 'Público';
 
-            {/* Header / Background Visual REMOVED as per user request */}
+  return (
+    <div className="w-full lg:w-[320px] h-full liquid-glass rounded-[24px] p-5 sm:p-6 shadow-2xl flex flex-col items-center justify-center text-center relative overflow-hidden transition-all duration-300">
+      {/* Barra superior compacta: papel + privacidade */}
+      <div className="w-full flex items-center justify-between gap-2 mb-4">
+        <span className="px-3 py-1 rounded-full bg-white/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-white/10 text-[10px] font-black text-[#006c55] dark:text-emerald-400 uppercase tracking-[0.16em] inline-flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+          {station ? 'Gráfica Parceira' : profileData.role || 'Estudante'}
+        </span>
 
-            <div className="relative z-10 w-full flex flex-col items-center pt-10 px-6">
+        {isOwner && (
+          <button
+            type="button"
+            onClick={() => onEditProfile('privacy')}
+            className="px-2.5 py-1 rounded-full bg-slate-100/80 dark:bg-slate-800/80 text-[10px] font-bold text-slate-500 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 inline-flex items-center gap-1 transition-colors"
+            title="Configurar visibilidade do perfil"
+          >
+            {privacy.visibility === 'private' ? (
+              <Lock size={10} />
+            ) : privacy.visibility === 'connections' ? (
+              <Users size={10} />
+            ) : (
+              <Globe size={10} />
+            )}
+            {visibilityLabel}
+          </button>
+        )}
+      </div>
 
-                {/* Badge Status (Graduando) - Pill Style */}
-                <div className="mb-1 animate-in fade-in slide-in-from-top-4 duration-700 delay-100">
-                    <span className="px-4 py-1.5 rounded-full bg-white/80 dark:bg-slate-800/80 backdrop-blur-md border border-slate-200/60 dark:border-slate-700/60 shadow-sm text-[10px] font-black text-[#006c55] dark:text-emerald-400 uppercase tracking-[0.2em] flex items-center gap-1.5">
-                        <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></div>
-                        {station ? 'Gráfica Parceira' : 'Graduando'}
-                    </span>
-                </div>
-
-                {/* Avatar with Double Ring */}
-                <div className="w-[120px] h-[120px] rounded-full p-1 bg-white dark:bg-slate-800 shadow-xl shadow-slate-200 dark:shadow-black/40 mb-4 relative group-hover:scale-105 transition-transform duration-500">
-                    <div className="w-full h-full rounded-full border-4 border-slate-50 dark:border-slate-700 overflow-hidden relative">
-                        <img
-                            src={userAvatar}
-                            className="w-full h-full object-cover"
-                            alt="Profile"
-                        />
-                    </div>
-                    {/* Verificado Icon (somente quando verificado pelo Admin) */}
-                    {profileData.verified && (
-                        <div className="absolute bottom-1 right-1 bg-white dark:bg-slate-800 rounded-full p-1 shadow-md" title="Perfil Verificado">
-                            <BadgeCheck size={16} className="text-[#006c55] dark:text-emerald-400" />
-                        </div>
-                    )}
-                </div>
-
-                {/* Name & Verified Badge */}
-                <div className="w-full mb-1">
-                    <h2 className="text-xl font-black text-slate-800 dark:text-slate-100 tracking-tight leading-tight mb-3 px-2 flex items-center justify-center gap-1.5">
-                        <span className="truncate">{userDisplayName}</span>
-                        {profileData.verified && (
-                            <BadgeCheck
-                                size={19}
-                                className="text-[#006c55] dark:text-emerald-400 shrink-0"
-                                aria-label="Conta verificada"
-                            />
-                        )}
-                    </h2>
-                </div>
-
-                {/* Academic Info Block */}
-                <div className="w-full flex flex-col gap-3">
-
-                    {/* Printer Access Button - Specific for Printer Stations */}
-                    {station && (
-                        <div className="mb-4 animate-in zoom-in-95 duration-500 delay-300">
-                            <button
-                                onClick={() => navigate(`/pd/${station.stationId}`)}
-                                className="w-full group/btn relative flex items-center justify-between px-6 py-4 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-2xl font-black uppercase tracking-widest text-xs hover:shadow-xl hover:shadow-emerald-500/20 transition-all border border-transparent hover:border-emerald-500/30 overflow-hidden"
-                            >
-                                <div className="absolute inset-0 bg-gradient-to-r from-emerald-600/0 via-emerald-600/10 to-emerald-600/0 -translate-x-full group-hover/btn:translate-x-full transition-transform duration-1000" />
-                                <div className="flex items-center gap-2 relative z-10">
-                                    <div className="p-1.5 bg-white/10 dark:bg-slate-900/10 rounded-lg">
-                                        <Printer size={14} className="text-emerald-400 dark:text-emerald-600" />
-                                    </div>
-                                    <span>Pedir Impressão</span>
-                                </div>
-                                <div className="flex items-center gap-1 opacity-60 relative z-10">
-                                    <Zap size={10} className="text-emerald-400" />
-                                    <ExternalLink size={12} />
-                                </div>
-                            </button>
-                        </div>
-                    )}
-
-                    {/* Course */}
-                    <div className="flex flex-col items-center">
-                        <div className="flex items-center gap-2 text-slate-700 dark:text-slate-200 bg-slate-50/50 dark:bg-slate-800/50 px-4 py-1.5 rounded-lg border border-slate-100/50 dark:border-slate-700/50">
-                            <GraduationCap size={16} className="text-[#006c55] dark:text-emerald-400" />
-                            <span className="text-xs font-bold truncate max-w-[200px]">{course}</span>
-                        </div>
-                    </div>
-
-                    {/* University */}
-                    <div className="flex flex-col items-center">
-                        <div className="flex items-center gap-2 text-slate-700 dark:text-slate-200 bg-slate-50/50 dark:bg-slate-800/50 px-4 py-1.5 rounded-lg border border-slate-100/50 dark:border-slate-700/50">
-                            <Building2 size={16} className="text-[#006c55] dark:text-emerald-400" />
-                            <span className="text-xs font-bold truncate max-w-[200px]">{university}</span>
-                        </div>
-                    </div>
-
-                    {/* Location */}
-                    {profileData.location && (
-                        <div className="mt-2 flex items-center justify-center gap-1.5 text-slate-300 dark:text-slate-600">
-                            <MapPin size={10} />
-                            <span className="text-[9px] font-medium">{profileData.location}</span>
-                        </div>
-                    )}
-                </div>
-
-            </div>
+      {/* Avatar com atalho de câmera para o dono */}
+      <div className="relative mb-4 group">
+        <div className="w-[116px] h-[116px] rounded-full p-1 bg-white dark:bg-slate-800 shadow-xl shadow-slate-200/80 dark:shadow-black/40">
+          <div className="w-full h-full rounded-full border-4 border-slate-50 dark:border-slate-700 overflow-hidden">
+            <img src={userAvatar} className="w-full h-full object-cover" alt={userDisplayName} />
+          </div>
         </div>
-    );
+        {isOwner && (
+          <button
+            type="button"
+            onClick={() => onEditProfile('identity')}
+            className="absolute bottom-1 right-1 w-8 h-8 rounded-full bg-[#006c55] hover:bg-[#005845] text-white shadow-lg border-2 border-white dark:border-slate-900 flex items-center justify-center transition-transform active:scale-90"
+            title="Alterar foto de perfil"
+          >
+            <Camera size={14} />
+          </button>
+        )}
+      </div>
+
+      {/* Nome + selo verificado apenas junto ao nome */}
+      <div className="w-full mb-3.5">
+        <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight leading-snug px-2 flex items-center justify-center gap-1.5">
+          <span className="truncate">{userDisplayName}</span>
+          {profileData.verified && (
+            <BadgeCheck
+              size={18}
+              className="text-[#006c55] dark:text-emerald-400 shrink-0"
+              aria-label="Conta verificada"
+            />
+          )}
+        </h2>
+        {usernameHandle && (
+          <p className="text-xs font-semibold text-slate-400 mt-0.5">{usernameHandle}</p>
+        )}
+      </div>
+
+      {/* Informações Acadêmicas */}
+      <div className="w-full flex flex-col gap-2">
+        {station && (
+          <button
+            onClick={() => navigate(`/pd/${station.stationId}`)}
+            className="w-full mb-1 flex items-center justify-between px-4 py-3 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-2xl font-black uppercase tracking-widest text-[11px] hover:shadow-lg transition-all"
+          >
+            <span className="flex items-center gap-2">
+              <Printer size={14} className="text-emerald-400 dark:text-emerald-600" />
+              Pedir Impressão
+            </span>
+            <span className="flex items-center gap-1 opacity-70">
+              <Zap size={10} className="text-emerald-400" />
+              <ExternalLink size={12} />
+            </span>
+          </button>
+        )}
+
+        {showCourseUniv && (profileData.course || profileData.period) && (
+          <div className="flex items-center justify-center gap-2 text-slate-700 dark:text-slate-200 bg-white/60 dark:bg-slate-800/50 px-3.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-white/5">
+            <GraduationCap size={14} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
+            <span className="text-xs font-bold truncate">
+              {profileData.course || 'Curso não informado'}
+              {profileData.period ? ` • ${profileData.period}` : ''}
+            </span>
+          </div>
+        )}
+
+        {showCourseUniv && profileData.university && (
+          <div className="flex items-center justify-center gap-2 text-slate-700 dark:text-slate-200 bg-white/60 dark:bg-slate-800/50 px-3.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-white/5">
+            <Building2 size={14} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
+            <span className="text-xs font-bold truncate">{profileData.university}</span>
+          </div>
+        )}
+
+        {showLocation && profileData.location && (
+          <div className="flex items-center justify-center gap-1.5 text-slate-500 dark:text-slate-400 pt-0.5">
+            <MapPin size={12} className="shrink-0" />
+            <span className="text-[11px] font-semibold truncate">{profileData.location}</span>
+          </div>
+        )}
+
+        {safeWebsite && (
+          <a
+            href={safeWebsite}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-1.5 text-[11px] font-bold text-[#006c55] dark:text-emerald-400 hover:underline pt-0.5"
+          >
+            <ExternalLink size={11} />
+            <span className="truncate max-w-[220px]">{safeWebsite.replace(/^https?:\/\//, '')}</span>
+          </a>
+        )}
+      </div>
+    </div>
+  );
 };
 
 export default ProfileSidebar;

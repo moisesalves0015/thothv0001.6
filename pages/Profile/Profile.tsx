@@ -1,77 +1,104 @@
-
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   User,
-  Sparkles,
-  Loader2,
   MapPin,
   GraduationCap,
   Briefcase,
   Edit3,
   Share2,
-  Settings,
-  Layers,
-  Printer
+  Printer,
+  Plus,
+  ExternalLink,
+  Activity,
+  Lock,
+  Users,
+  Building2,
+  Calendar,
+  Award,
+  UserPlus,
+  UserCheck,
+  Clock,
+  MessageSquare,
+  BookOpen,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useAuth } from '../../contexts/AuthContext';
 import { useShareToChat } from '../../contexts/ShareToChatContext';
 import { ChatShareService } from '../../modules/chat/chat-share.service';
-import PostCard from '../../components/shared/PostCard';
 import BadgeSystemBox from '../../components/shared/BadgeSystemBox';
 import SidebarFeed from '../../components/shared/SidebarFeed';
-import { collection, onSnapshot, query, orderBy, where, doc } from 'firebase/firestore';
+import CertificatePreviewCard, { ProfileCertificateRecord } from '../../components/shared/CertificatePreviewCard';
+import { collection, onSnapshot, doc, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { UserService } from '../../modules/user/user.service';
+import { ConnectionService } from '../../modules/connection/connection.service';
+import { ChatService } from '../../modules/chat/chat.service';
 import { PrinterService, PrinterStation } from '../../modules/print/printer.service';
+import { resolveUserAvatar } from '../../modules/user/avatar.utils';
+import {
+  ACTIVITY_TYPE_LABELS,
+  ProfileActivityItem,
+  ProfileEducationItem,
+  ProfileProjectItem,
+  canViewerAccessProfile,
+  canViewerSeeProfileSection,
+  resolveProfilePrivacy,
+  sanitizeExternalUrl,
+} from '../../modules/user/profile.utils';
 import ProfileSidebar from './ProfileSidebar';
-import ProfileTabs from './ProfileTabs';
+import ProfileEditModal, { ProfileEditTab } from './components/ProfileEditModal';
+
+const HOME_BOX_CLASS =
+  'liquid-glass rounded-[24px] px-3.5 sm:px-4 pt-3.5 pb-4 shadow-2xl border border-white/40 dark:border-white/10';
+const HOME_HEADER_CLASS =
+  'flex items-center justify-between gap-2 pb-3';
+const HOME_TITLE_CLASS =
+  'text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none';
+const HOME_SUBTITLE_CLASS =
+  'text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1 block';
 
 const Profile: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, userProfile, refreshUser } = useAuth();
   const { openShareToChat } = useShareToChat();
   const { username } = useParams<{ username?: string }>();
 
-  const [activeTab, setActiveTab] = useState('timeline');
   const [isOwner, setIsOwner] = useState(false);
-  const [isEditing, setIsEditing] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editInitialTab, setEditInitialTab] = useState<ProfileEditTab>('identity');
   const [loading, setLoading] = useState(true);
   const [profileNotFound, setProfileNotFound] = useState(false);
   const [targetUid, setTargetUid] = useState<string>('');
+  const [connectionStatus, setConnectionStatus] = useState<'none' | 'pending_sent' | 'pending_received' | 'connected'>('none');
+  const [connectBusy, setConnectBusy] = useState(false);
 
-  const [posts, setPosts] = useState<any[]>([]);
-  const [projects, setProjects] = useState<any[]>([]);
+  const [certificates, setCertificates] = useState<ProfileCertificateRecord[]>([]);
   const [profileData, setProfileData] = useState<any>({
-    bio: "",
-    course: "",
-    university: "",
-    period: "",
-    location: "",
-    website: "",
+    bio: '',
+    course: '',
+    university: '',
+    period: '',
+    location: '',
+    website: '',
+    lattesUrl: '',
     skills: [],
     interests: [],
+    education: [],
     trajectory: [],
-    certifications: [],
-    stats: {
-      connections: 0,
-      projects: 0,
-      posts: 0,
-      badges: 0
-    }
+    projects: [],
+    activities: [],
   });
   const [station, setStation] = useState<PrinterStation | null>(null);
 
-  // Efeito principal para carregar dados do perfil
   useEffect(() => {
     let unsubscribeUser: (() => void) | undefined;
-    let unsubscribePosts: (() => void) | undefined;
-    let unsubscribeProjects: (() => void) | undefined;
+    let unsubscribeCertificates: (() => void) | undefined;
 
     const loadProfile = async () => {
       setLoading(true);
       setProfileNotFound(false);
-      let targetUid = '';
+      let resolvedUid = '';
 
       try {
         if (username) {
@@ -81,67 +108,83 @@ const Profile: React.FC = () => {
             setLoading(false);
             return;
           }
-          targetUid = profile.uid;
+          resolvedUid = profile.uid;
         } else if (user) {
-          targetUid = user.uid;
+          resolvedUid = user.uid;
         } else {
           setLoading(false);
           return;
         }
 
-        setTargetUid(targetUid);
-        setIsOwner(user?.uid === targetUid);
+        setTargetUid(resolvedUid);
+        const ownerFlag = user?.uid === resolvedUid;
+        setIsOwner(ownerFlag);
 
-        const userRef = doc(db, 'users', targetUid);
-        unsubscribeUser = onSnapshot(userRef, (docSnap) => {
-            if (docSnap.exists()) {
-              const data = docSnap.data();
-              const fullData = {
-                ...data,
-                skills: data.skills || [],
-                interests: data.interests || [],
-                trajectory: data.trajectory || [],
-                certifications: data.certifications || [],
-                stats: {
-                  connections: data.stats?.connections || 0,
-                  projects: data.stats?.projects || 0,
-                  posts: data.stats?.posts || 0,
-                  badges: data.stats?.badges || 12
-                }
-              };
-              setProfileData(fullData);
-
-              // Buscar dados da impressora
-              const email = (fullData as any).email;
-              if (email) {
-                PrinterService.getStationByOwnerEmail(email).then(setStation);
+        if (user && !ownerFlag) {
+          try {
+            const connId = [user.uid, resolvedUid].sort().join('_');
+            const connSnap = await getDoc(doc(db, 'connections', connId));
+            if (connSnap.exists()) {
+              const cData = connSnap.data();
+              if (cData.status === 'accepted') {
+                setConnectionStatus('connected');
+              } else if (cData.requesterId === user.uid) {
+                setConnectionStatus('pending_sent');
+              } else {
+                setConnectionStatus('pending_received');
               }
             } else {
+              setConnectionStatus('none');
+            }
+          } catch {
+            setConnectionStatus('none');
+          }
+        } else {
+          setConnectionStatus('none');
+        }
+
+        const userRef = doc(db, 'users', resolvedUid);
+        unsubscribeUser = onSnapshot(userRef, (docSnap) => {
+          if (docSnap.exists()) {
+            const data = docSnap.data();
+            const fullData = {
+              ...data,
+              uid: resolvedUid,
+              skills: Array.isArray(data.skills) ? data.skills : [],
+              interests: Array.isArray(data.interests) ? data.interests : [],
+              education: Array.isArray(data.education) ? data.education : [],
+              trajectory: Array.isArray(data.trajectory) ? data.trajectory : [],
+              projects: Array.isArray(data.projects) ? data.projects : [],
+              activities: Array.isArray(data.activities) ? data.activities : [],
+            };
+            setProfileData(fullData);
+
+            const email = (fullData as any).email;
+            if (email) {
+              PrinterService.getStationByOwnerEmail(email).then(setStation).catch(() => setStation(null));
+            } else {
+              setStation(null);
+            }
+          } else {
             setProfileNotFound(true);
           }
           setLoading(false);
         });
 
-        const postsQuery = query(
-          collection(db, 'posts'),
-          where('author.id', '==', targetUid),
-          orderBy('createdAt', 'desc')
+        // Carrega certificados válidos emitidos pelo Thoth
+        const certsRef = collection(db, 'users', resolvedUid, 'certificates');
+        unsubscribeCertificates = onSnapshot(
+          certsRef,
+          (snap) => {
+            const validCerts: ProfileCertificateRecord[] = snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as any) }))
+              .filter((c) => c.status !== 'revoked');
+            setCertificates(validCerts);
+          },
+          () => setCertificates([])
         );
-        unsubscribePosts = onSnapshot(postsQuery, (snap) => {
-          setPosts(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-        });
-
-        const projectsQuery = query(
-          collection(db, 'projects'),
-          where('ownerId', '==', targetUid),
-          orderBy('createdAt', 'desc')
-        );
-        unsubscribeProjects = onSnapshot(projectsQuery, (snap) => {
-          setProjects(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-        });
-
       } catch (error) {
-        console.error("Erro ao carregar perfil:", error);
+        console.error('Erro ao carregar perfil:', error);
         setProfileNotFound(true);
         setLoading(false);
       }
@@ -151,271 +194,637 @@ const Profile: React.FC = () => {
 
     return () => {
       if (unsubscribeUser) unsubscribeUser();
-      if (unsubscribePosts) unsubscribePosts();
-      if (unsubscribeProjects) unsubscribeProjects();
+      if (unsubscribeCertificates) unsubscribeCertificates();
     };
   }, [username, user]);
 
-  const handleSaveProfile = async (newData: any) => {
+  const privacy = useMemo(() => resolveProfilePrivacy(profileData), [profileData]);
+  const isConnected = connectionStatus === 'connected';
+  const canAccessFullProfile = canViewerAccessProfile(privacy, isOwner, isConnected);
+  const canMessage = !isOwner && (privacy.allowMessagesFrom === 'everyone' || isConnected);
+  const safeLattesUrl = sanitizeExternalUrl(profileData.lattesUrl);
+
+  const openEditor = (tab: ProfileEditTab = 'identity') => {
+    setEditInitialTab(tab);
+    setEditModalOpen(true);
+  };
+
+  const handleSaveProfile = async (newData: Record<string, any>) => {
     if (!user) return;
     try {
       await UserService.updateProfile(user.uid, newData);
-      setIsEditing(false);
-    } catch (e) {
-      console.error("Erro ao salvar perfil:", e);
+      await refreshUser();
+      setEditModalOpen(false);
+      toast.success('Perfil atualizado com sucesso!');
+    } catch (e: any) {
+      console.error('Erro ao salvar perfil:', e);
+      toast.error(e?.message || 'Não foi possível salvar as alterações do perfil.');
+      throw e;
     }
   };
 
-  if (profileNotFound) return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-6 animate-in fade-in">
-      <div className="w-20 h-20 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center text-slate-400 dark:text-slate-500">
-        <User size={40} />
-      </div>
-      <div className="text-center">
-        <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tighter">Perfil não encontrado</h3>
-        <p className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-1">O link pode estar quebrado ou o usuário não existe.</p>
-      </div>
-    </div>
-  );
+  const handleShareProfile = () => {
+    openShareToChat(
+      ChatShareService.fromProfile({
+        id: targetUid || user?.uid || 'profile',
+        ...profileData,
+        username: profileData.username || username,
+      })
+    );
+  };
 
-  if (loading) return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-6 animate-pulse">
-      <div className="w-20 h-20 bg-slate-100 dark:bg-slate-800 rounded-full border-4 border-[#006c55]/20 border-t-[#006c55] animate-spin" />
-      <div className="text-center">
-        <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tighter">Preparando Portfólio</h3>
-        <p className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-1">Sincronizando com a Rede Thoth</p>
+  const handleConnectAction = async () => {
+    if (!user || !targetUid || isOwner) return;
+    setConnectBusy(true);
+    try {
+      if (connectionStatus === 'none') {
+        const myName = userProfile?.fullName || userProfile?.name || user.displayName || 'Usuário';
+        const targetName = profileData.fullName || profileData.name || 'Usuário';
+        await ConnectionService.sendConnectionRequest(
+          user.uid,
+          {
+            id: user.uid,
+            name: myName,
+            username: userProfile?.username || '',
+            avatar: resolveUserAvatar(userProfile?.photoURL || user.photoURL, myName),
+            verified: Boolean(userProfile?.verified),
+            university: userProfile?.university || '',
+            course: userProfile?.course || '',
+          },
+          targetUid,
+          {
+            id: targetUid,
+            name: targetName,
+            username: profileData.username || '',
+            avatar: resolveUserAvatar(profileData.photoURL, targetName),
+            verified: Boolean(profileData.verified),
+            university: profileData.university || '',
+            course: profileData.course || '',
+          }
+        );
+        setConnectionStatus('pending_sent');
+        toast.success('Solicitação de conexão enviada!');
+      } else if (connectionStatus === 'pending_received') {
+        await ConnectionService.acceptConnectionRequest(user.uid, targetUid);
+        setConnectionStatus('connected');
+        toast.success('Conexão aceita!');
+      } else if (connectionStatus === 'pending_sent' || connectionStatus === 'connected') {
+        await ConnectionService.removeConnection(user.uid, targetUid, connectionStatus === 'connected');
+        setConnectionStatus('none');
+        toast.info(connectionStatus === 'connected' ? 'Conexão removida.' : 'Solicitação cancelada.');
+      }
+    } catch (err) {
+      console.error('[Profile] Erro na conexão:', err);
+      toast.error('Não foi possível atualizar a conexão.');
+    } finally {
+      setConnectBusy(false);
+    }
+  };
+
+  const handleMessageAction = async () => {
+    if (!user || !targetUid || isOwner) return;
+    try {
+      const chatId = await ChatService.getOrCreateDirectChat(user.uid, targetUid);
+      navigate('/mensagens', { state: { openChatId: chatId } });
+    } catch {
+      toast.error('Não foi possível abrir a conversa.');
+    }
+  };
+
+  if (profileNotFound) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-5 animate-in fade-in">
+        <div className="w-20 h-20 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center text-slate-400">
+          <User size={36} />
+        </div>
+        <div className="text-center">
+          <h3 className="text-lg font-semibold text-slate-900 dark:text-white tracking-tight">Perfil não encontrado</h3>
+          <p className="text-xs font-medium text-slate-400 mt-1">O link pode estar quebrado ou o usuário não existe.</p>
+        </div>
       </div>
-    </div>
-  );
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-5 animate-pulse">
+        <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-full border-4 border-[#006c55]/20 border-t-[#006c55] animate-spin" />
+        <div className="text-center">
+          <h3 className="text-base font-semibold text-slate-900 dark:text-white tracking-tight">Carregando Perfil</h3>
+          <p className="text-xs font-medium text-slate-400 mt-1">Sincronizando com a Rede Thoth</p>
+        </div>
+      </div>
+    );
+  }
+
+  const educationList: ProfileEducationItem[] = Array.isArray(profileData.education) ? profileData.education : [];
+  const projectsList: ProfileProjectItem[] = Array.isArray(profileData.projects) ? profileData.projects : [];
+  const activitiesList: ProfileActivityItem[] = Array.isArray(profileData.activities) ? profileData.activities : [];
 
   return (
-    <div className="flex flex-col gap-[30px] mt-0 animate-in fade-in duration-500 w-full">
-
-      {/* Header Actions - Hidden on mobile */}
-      <div className="hidden lg:flex justify-end gap-2">
+    <div className="flex flex-col gap-5 mt-0 pb-16 animate-in fade-in duration-500 w-full">
+      {/* Barra de Ações no Topo (entre o Utility Bar e o Perfil — visível no Celular e no PC) */}
+      <div className="flex items-center justify-end gap-2">
         {station && (
           <button
+            type="button"
             onClick={() => navigate(`/pd/${station.stationId}`)}
-            className="flex items-center gap-2 px-4 py-2 bg-emerald-500 text-white rounded-xl text-xs font-black uppercase tracking-widest hover:bg-emerald-600 transition-all shadow-lg active:scale-95"
+            className="flex items-center gap-2 px-4 py-2 bg-emerald-500 text-white rounded-xl text-xs font-semibold hover:bg-emerald-600 transition-all shadow-md active:scale-95"
           >
             <Printer size={14} /> Fazer Pedido
           </button>
         )}
+
         {isOwner ? (
           <button
-            onClick={() => setIsEditing(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-black uppercase tracking-widest hover:bg-slate-800 transition-all shadow-lg active:scale-95"
+            type="button"
+            onClick={() => openEditor('identity')}
+            className="flex items-center gap-2 px-4 py-2 bg-slate-900 dark:bg-[#006c55] text-white rounded-xl text-xs font-semibold hover:bg-slate-800 dark:hover:bg-[#005845] transition-all shadow-md active:scale-95"
           >
             <Edit3 size={14} /> Editar Perfil
           </button>
         ) : (
-          <button className="flex items-center gap-2 px-4 py-2 bg-[#006c55] text-white rounded-xl text-xs font-black uppercase tracking-widest hover:bg-[#005a46] transition-all shadow-lg active:scale-95">
-            Conectar
-          </button>
+          <>
+            <button
+              type="button"
+              disabled={connectBusy}
+              onClick={handleConnectAction}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-all shadow-md active:scale-95 disabled:opacity-50 ${
+                connectionStatus === 'connected'
+                  ? 'bg-emerald-500/15 text-[#006c55] dark:text-emerald-400 border border-[#006c55]/25'
+                  : connectionStatus === 'pending_sent'
+                    ? 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/10'
+                    : 'bg-[#006c55] text-white hover:bg-[#005a46]'
+              }`}
+            >
+              {connectionStatus === 'connected' ? (
+                <>
+                  <UserCheck size={14} /> Conectado
+                </>
+              ) : connectionStatus === 'pending_sent' ? (
+                <>
+                  <Clock size={14} /> Solicitado
+                </>
+              ) : connectionStatus === 'pending_received' ? (
+                <>
+                  <UserPlus size={14} /> Aceitar
+                </>
+              ) : (
+                <>
+                  <UserPlus size={14} /> Conectar
+                </>
+              )}
+            </button>
+            {canMessage && (
+              <button
+                type="button"
+                onClick={handleMessageAction}
+                className="p-2 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all border border-slate-200/70 dark:border-white/10 shadow-sm"
+                title="Enviar mensagem"
+              >
+                <MessageSquare size={17} strokeWidth={1.75} />
+              </button>
+            )}
+          </>
         )}
+
         <button
-          onClick={() =>
-            openShareToChat(
-              ChatShareService.fromProfile({
-                id: targetUid || user?.uid || 'profile',
-                ...profileData,
-                username: profileData.username || username,
-              })
-            )
-          }
-          className="p-2 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all border border-slate-100 dark:border-white/5 shadow-sm"
-          title="Enviar perfil no Chat"
+          type="button"
+          onClick={handleShareProfile}
+          className="p-2 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all border border-slate-200/70 dark:border-white/10 shadow-sm"
+          title="Compartilhar perfil"
         >
-          <Share2 size={18} strokeWidth={1.75} />
+          <Share2 size={17} strokeWidth={1.75} />
         </button>
-        {isOwner && (
-          <button className="p-2 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all border border-slate-100 dark:border-white/5 shadow-sm">
-            <Settings size={18} />
-          </button>
-        )}
       </div>
 
-      {/* Top Grid: Profile Card + Badges */}
-      {/* Top Section: Profile (Sidebar) + Badges (Main) */}
-      <div className="flex flex-col lg:flex-row gap-[30px] w-full">
-        <div className="w-full lg:w-[315px]">
+      {/* Bloco Superior: Cartão de Perfil + Mural de Ativos */}
+      <div className="flex flex-col lg:flex-row gap-5 w-full items-stretch">
+        <div className="w-full lg:w-[320px] shrink-0">
           <ProfileSidebar
             user={user}
             profileData={profileData}
             station={station}
+            isOwner={isOwner}
+            isConnected={isConnected}
+            privacy={privacy}
+            onEditProfile={openEditor}
           />
         </div>
-        <div className="w-full lg:w-[660px]">
-          <BadgeSystemBox userId={targetUid} isOwner={isOwner} />
+
+        <div className="w-full lg:flex-1 min-w-0">
+          {canViewerSeeProfileSection(privacy, isOwner, isConnected, 'badgesWall') ? (
+            <BadgeSystemBox userId={targetUid} isOwner={isOwner} />
+          ) : (
+            <div className={`${HOME_BOX_CLASS} h-full min-h-[260px] flex flex-col items-center justify-center text-center`}>
+              <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mb-3">
+                <Lock size={20} />
+              </div>
+              <h3 className={HOME_TITLE_CLASS}>Mural de Ativos Restrito</h3>
+              <span className={HOME_SUBTITLE_CLASS}>privacidade configurada pelo titular</span>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Navigation Tabs - Full Width */}
-      <div>
-        <ProfileTabs
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
-          stats={{
-            connections: profileData.stats?.connections || 0,
-            projects: projects.length || profileData.stats?.projects || 0,
-            posts: posts.length || profileData.stats?.posts || 0,
-            badges: profileData.stats?.badges || 12
-          }}
-        />
-      </div>
-
-      {/* Content Area */}
-      <div className="w-full">
-
-        {/* Timeline - Horizontal Feed (reusing SidebarFeed component) */}
-        {activeTab === 'timeline' && (
-          <section className="w-full min-h-[480px]">
-            <SidebarFeed
-              title="Timeline"
-              userId={username ? (profileData.uid || user?.uid) : user?.uid}
-              maxPosts={20}
-            />
-          </section>
-        )}
-
-        {activeTab === 'about' && (
-          <div className="space-y-6 animate-in slide-in-from-bottom-4">
-            <div className="liquid-glass p-8 rounded-[24px] shadow-2xl">
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="text-xl font-black text-slate-900 dark:text-white">Sobre</h2>
+      {/* Bloqueio de Privacidade para Visitantes não autorizados */}
+      {!canAccessFullProfile ? (
+        <div className={`${HOME_BOX_CLASS} py-10 text-center space-y-2.5`}>
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-[#006c55]/10 text-[#006c55] dark:text-emerald-400 flex items-center justify-center">
+            {privacy.visibility === 'connections' ? <Users size={22} /> : <Lock size={22} />}
+          </div>
+          <h3 className={HOME_TITLE_CLASS}>
+            {privacy.visibility === 'connections' ? 'Perfil restrito às conexões' : 'Este perfil é privado'}
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+            {privacy.visibility === 'connections'
+              ? 'Conecte-se com esta pessoa para visualizar sobre mim, publicações, projetos, atividades e certificados.'
+              : 'O titular deste perfil optou por manter os detalhes visíveis apenas para si.'}
+          </p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-5 w-full">
+          {/* CAIXA 1: SOBRE MIM (Acadêmico / Estilo Lattes — no topo abaixo do Perfil e Mural) */}
+          <section className={HOME_BOX_CLASS}>
+            <div className={HOME_HEADER_CLASS}>
+              <div className="min-w-0">
+                <h2 className={HOME_TITLE_CLASS}>Sobre Mim</h2>
+                <span className={HOME_SUBTITLE_CLASS}>resumo acadêmico, formação e trajetória</span>
               </div>
-              {profileData.bio ? (
-                <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">{profileData.bio}</p>
-              ) : (
-                <p className="text-sm text-slate-400 italic">Nenhuma descrição fornecida.</p>
-              )}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-8 pt-8 border-t border-slate-50 dark:border-white/5">
-                <div className="flex items-center gap-3 text-slate-600">
-                  <GraduationCap className="text-[#006c55]" size={20} />
-                  <div>
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Curso</p>
-                    <p className="text-sm font-bold">{profileData.course || '-'}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 text-slate-600">
-                  <MapPin className="text-[#006c55]" size={20} />
-                  <div>
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Localização</p>
-                    <p className="text-sm font-bold">{profileData.location || '-'}</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="liquid-glass p-8 rounded-[24px] shadow-2xl">
-              <h2 className="text-xl font-black text-slate-900 dark:text-white mb-6">Trajetória</h2>
-              <div className="space-y-8">
-                {profileData.trajectory && profileData.trajectory.length > 0 ? (
-                  profileData.trajectory.map((item: any, idx: number) => (
-                    <div key={idx} className="flex gap-4 relative group">
-                      <div className="w-10 h-10 rounded-xl bg-[#006c55]/10 text-[#006c55] flex items-center justify-center shrink-0">
-                        <Briefcase size={18} />
-                      </div>
-                      <div>
-                        <h4 className="text-sm font-black text-slate-900">{item.title}</h4>
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">{item.company} • {item.period}</span>
-                        <p className="text-xs text-slate-600 mt-1">{item.description}</p>
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-sm text-slate-400 italic">Nenhuma experiência registrada.</p>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {safeLattesUrl && (
+                  <a
+                    href={safeLattesUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-8 px-3 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-[#006c55] hover:text-[#006c55] dark:hover:text-emerald-400 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all"
+                  >
+                    <BookOpen size={12} /> Lattes <ExternalLink size={10} />
+                  </a>
+                )}
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => openEditor('about')}
+                    className="h-8 px-3 rounded-xl bg-[#006c55]/10 text-[#006c55] dark:text-emerald-400 hover:bg-[#006c55] hover:text-white text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all"
+                  >
+                    <Edit3 size={12} /> Editar
+                  </button>
                 )}
               </div>
             </div>
-          </div>
-        )}
 
-        {activeTab === 'projects' && (
-          <div className="space-y-6 animate-in slide-in-from-bottom-4">
-            <h2 className="text-xl font-black text-slate-900">Projetos</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {projects.length > 0 ? projects.map(project => (
-                <div key={project.id} className="liquid-glass rounded-[24px] overflow-hidden shadow-sm hover:shadow-2xl transition-all group">
-                  <div className="h-40 bg-slate-100 dark:bg-slate-800 relative overflow-hidden">
-                    <img src={project.coverImage || "https://images.unsplash.com/photo-1551650975-87deedd944c3"} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" alt="Cover" />
-                  </div>
-                  <div className="p-5">
-                    <h3 className="text-base font-black text-slate-900 dark:text-white mb-2 truncate">{project.title}</h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mb-4">{project.description}</p>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-1 bg-slate-50 dark:bg-slate-800/40 text-slate-600 dark:text-slate-400 rounded-md text-[9px] font-bold uppercase tracking-wider">{project.category || 'Geral'}</span>
+            <div className="space-y-5">
+              {/* Apresentação editorial limpa (estilo Home + Lattes) */}
+              {profileData.bio ? (
+                <div className="pl-3.5 border-l-2 border-[#006c55]/70 dark:border-emerald-400/60">
+                  <p className="text-[13.5px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line">
+                    {profileData.bio}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400 dark:text-slate-500 italic">
+                  {isOwner
+                    ? 'Adicione sua apresentação acadêmica, áreas de pesquisa e link do Currículo Lattes clicando em "Editar".'
+                    : 'Nenhuma apresentação registrada ainda.'}
+                </p>
+              )}
+
+              {/* Formação Acadêmica & Trajetória em linha do tempo editorial (sem caixas pesadas) */}
+              {(canViewerSeeProfileSection(privacy, isOwner, isConnected, 'courseAndUniversity') ||
+                profileData.trajectory?.length > 0) && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-1">
+                  {/* Coluna 1: Formação Acadêmica (Estilo Lattes) */}
+                  {canViewerSeeProfileSection(privacy, isOwner, isConnected, 'courseAndUniversity') && (
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-2">
+                        <GraduationCap size={14} className="text-[#006c55] dark:text-emerald-400" />
+                        <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
+                          Formação Acadêmica
+                        </h3>
+                      </div>
+
+                      <div className="relative pl-4 space-y-4 before:content-[''] before:absolute before:left-[5px] before:top-1.5 before:bottom-1.5 before:w-px before:bg-slate-200 dark:before:bg-white/10">
+                        {(profileData.course || profileData.university) && (
+                          <div className="relative">
+                            <span className="absolute -left-[15px] top-1.5 w-2.5 h-2.5 rounded-full bg-[#006c55] dark:bg-emerald-400 ring-4 ring-white/80 dark:ring-slate-900/80" />
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#006c55] dark:text-emerald-400">
+                                Formação Principal
+                              </span>
+                              {profileData.period && (
+                                <span className="text-[10.5px] text-slate-400 dark:text-slate-500">
+                                  • {profileData.period}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[13px] font-semibold text-slate-900 dark:text-white leading-snug mt-0.5">
+                              {profileData.course || 'Curso não informado'}
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
+                              <Building2 size={11} className="shrink-0 opacity-75" />
+                              <span className="truncate">{profileData.university || 'Instituição não informada'}</span>
+                            </p>
+                          </div>
+                        )}
+
+                        {educationList.map((ed) => (
+                          <div key={ed.id} className="relative">
+                            <span className="absolute -left-[15px] top-1.5 w-2.5 h-2.5 rounded-full bg-emerald-500/70 dark:bg-emerald-400/70 ring-4 ring-white/80 dark:ring-slate-900/80" />
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#006c55] dark:text-emerald-400">
+                                {ed.degree}
+                              </span>
+                              <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                                • {ed.status}{ed.period ? ` (${ed.period})` : ''}
+                              </span>
+                            </div>
+                            <p className="text-[13px] font-semibold text-slate-900 dark:text-white leading-snug mt-0.5">
+                              {ed.course}
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                              {ed.institution}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
                     </div>
+                  )}
+
+                  {/* Coluna 2: Trajetória Acadêmica e Profissional */}
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2">
+                      <Briefcase size={14} className="text-[#006c55] dark:text-emerald-400" />
+                      <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
+                        Trajetória
+                      </h3>
+                    </div>
+
+                    {profileData.trajectory?.length > 0 ? (
+                      <div className="relative pl-4 space-y-4 before:content-[''] before:absolute before:left-[5px] before:top-1.5 before:bottom-1.5 before:w-px before:bg-slate-200 dark:before:bg-white/10">
+                        {profileData.trajectory.map((item: any, idx: number) => (
+                          <div key={item.id || idx} className="relative">
+                            <span className="absolute -left-[15px] top-1.5 w-2.5 h-2.5 rounded-full bg-slate-400 dark:bg-slate-500 ring-4 ring-white/80 dark:ring-slate-900/80" />
+                            <p className="text-[13px] font-semibold text-slate-900 dark:text-white leading-snug">
+                              {item.title}
+                            </p>
+                            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                              {item.company}{item.period ? ` • ${item.period}` : ''}
+                            </p>
+                            {item.description && (
+                              <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                                {item.description}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-400 dark:text-slate-500 italic">
+                        Nenhuma experiência registrada ainda.
+                      </p>
+                    )}
                   </div>
                 </div>
-              )) : (
-                <div className="col-span-full p-8 text-center liquid-glass rounded-[24px]">
-                  <Briefcase className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
-                  <p className="text-sm text-slate-500 dark:text-slate-400">Nenhum projeto publicado ainda.</p>
+              )}
+
+              {/* Habilidades, Interesses e Localização em rodapé limpo */}
+              {(profileData.skills?.length > 0 ||
+                profileData.interests?.length > 0 ||
+                (canViewerSeeProfileSection(privacy, isOwner, isConnected, 'location') && profileData.location)) && (
+                <div className="flex flex-col gap-3 pt-1">
+                  {profileData.skills?.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500 mr-1">
+                        Habilidades
+                      </span>
+                      {profileData.skills.map((skill: string) => (
+                        <span
+                          key={skill}
+                          className="px-2.5 py-0.5 rounded-full bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 text-[11px] font-medium"
+                        >
+                          {skill}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {profileData.interests?.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500 mr-1">
+                        Interesses
+                      </span>
+                      {profileData.interests.map((interest: string) => (
+                        <span
+                          key={interest}
+                          className="px-2.5 py-0.5 rounded-full bg-slate-100/90 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-white/10 text-[11px] font-medium"
+                        >
+                          {interest}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {canViewerSeeProfileSection(privacy, isOwner, isConnected, 'location') && profileData.location && (
+                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                      <MapPin size={12} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
+                      <span className="font-medium">{profileData.location}</span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-          </div>
-        )}
+          </section>
 
-        {/* Placeholder for other tabs */}
-        {(activeTab === 'badges' || activeTab === 'activity' || activeTab === 'network') && <div className="p-12 flex flex-col items-center justify-center text-center liquid-glass rounded-[24px] animate-in fade-in">
-          <Sparkles size={32} className="text-slate-200 mb-4" />
-          <h3 className="text-lg font-black text-slate-900 mb-1">Em breve</h3>
-          <p className="text-xs text-slate-400 font-medium">Esta seção está em desenvolvimento.</p>
+          {/* CAIXA 2: TIMELINE (Publicações — controle manual sem passagem automática) */}
+          {canViewerSeeProfileSection(privacy, isOwner, isConnected, 'timeline') && (
+            <section className="w-full">
+              <SidebarFeed title="Timeline" userId={targetUid} maxPosts={20} autoPlay={false} />
+            </section>
+          )}
+
+          {/* CAIXA 3: PROJETOS */}
+          {canViewerSeeProfileSection(privacy, isOwner, isConnected, 'projects') && (
+            <section className={HOME_BOX_CLASS}>
+              <div className={HOME_HEADER_CLASS}>
+                <div className="min-w-0">
+                  <h2 className={HOME_TITLE_CLASS}>Projetos</h2>
+                  <span className={HOME_SUBTITLE_CLASS}>portfólio e trabalhos desenvolvidos</span>
+                </div>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => openEditor('projects')}
+                    className="h-8 px-3 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 shadow-sm shrink-0"
+                  >
+                    <Plus size={13} /> Novo Projeto
+                  </button>
+                )}
+              </div>
+
+              {projectsList.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {projectsList.map((project) => {
+                    const safeLink = sanitizeExternalUrl(project.link);
+                    return (
+                      <div
+                        key={project.id}
+                        className="rounded-2xl bg-white/80 dark:bg-slate-800/55 border border-slate-200/70 dark:border-white/10 overflow-hidden hover:border-[#006c55]/40 transition-all flex flex-col"
+                      >
+                        {project.coverImage && (
+                          <div className="h-32 bg-slate-100 dark:bg-slate-900 overflow-hidden">
+                            <img src={project.coverImage} alt={project.title} className="w-full h-full object-cover" />
+                          </div>
+                        )}
+                        <div className="p-4 flex-1 flex flex-col">
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 text-[10px] font-semibold">
+                              {project.category || 'Acadêmico'}
+                            </span>
+                            <span className="text-[10.5px] font-medium text-slate-400 dark:text-slate-500">{project.status}</span>
+                          </div>
+                          <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white mb-1">{project.title}</h3>
+                          {project.description && (
+                            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed flex-1">
+                              {project.description}
+                            </p>
+                          )}
+                          {safeLink && (
+                            <a
+                              href={safeLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-[#006c55] dark:text-emerald-400 hover:underline"
+                            >
+                              Acessar projeto <ExternalLink size={11} />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-7 text-center rounded-2xl border border-dashed border-slate-200/80 dark:border-white/10">
+                  <Briefcase className="w-6 h-6 text-slate-300 dark:text-slate-600 mx-auto mb-1.5" />
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Nenhum projeto publicado ainda.</p>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* CAIXA 4: ATIVIDADES */}
+          {canViewerSeeProfileSection(privacy, isOwner, isConnected, 'activities') && (
+            <section className={HOME_BOX_CLASS}>
+              <div className={HOME_HEADER_CLASS}>
+                <div className="min-w-0">
+                  <h2 className={HOME_TITLE_CLASS}>Atividades</h2>
+                  <span className={HOME_SUBTITLE_CLASS}>pesquisa, extensão, ligas e eventos</span>
+                </div>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => openEditor('activities')}
+                    className="h-8 px-3 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 shadow-sm shrink-0"
+                  >
+                    <Plus size={13} /> Nova Atividade
+                  </button>
+                )}
+              </div>
+
+              {activitiesList.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {activitiesList.map((act) => (
+                    <div
+                      key={act.id}
+                      className="p-4 rounded-2xl bg-white/80 dark:bg-slate-800/55 border border-slate-200/70 dark:border-white/10 hover:border-[#006c55]/40 transition-all space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 text-[10px] font-semibold">
+                          {ACTIVITY_TYPE_LABELS[act.type] || 'Atividade'}
+                        </span>
+                        {act.period && (
+                          <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+                            <Calendar size={10} /> {act.period}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white">{act.title}</h3>
+                      {(act.organization || act.role) && (
+                        <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          {[act.role, act.organization].filter(Boolean).join(' • ')}
+                        </p>
+                      )}
+                      {act.description && (
+                        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                          {act.description}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-7 text-center rounded-2xl border border-dashed border-slate-200/80 dark:border-white/10">
+                  <Activity className="w-6 h-6 text-slate-300 dark:text-slate-600 mx-auto mb-1.5" />
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Nenhuma atividade registrada ainda.</p>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* CAIXA 5: CERTIFICADOS (Apenas os certificados limpos, visível a terceiros conforme privacidade) */}
+          {canViewerSeeProfileSection(privacy, isOwner, isConnected, 'certificates') && (
+            <section className={HOME_BOX_CLASS}>
+              <div className={HOME_HEADER_CLASS}>
+                <div className="min-w-0">
+                  <h2 className={HOME_TITLE_CLASS}>Certificados</h2>
+                  <span className={HOME_SUBTITLE_CLASS}>emitidos oficialmente no thoth</span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => openEditor('privacy')}
+                      className="h-8 px-2.5 rounded-xl bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:border-[#006c55] hover:text-[#006c55] dark:hover:text-emerald-400 inline-flex items-center gap-1 transition-all"
+                      title="Controlar visibilidade dos certificados"
+                    >
+                      {privacy.showCertificates ? <Users size={11} /> : <Lock size={11} />}
+                      {privacy.showCertificates ? 'Públicos' : 'Ocultos'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {certificates.length > 0 ? (
+                <div className="flex gap-4 overflow-x-auto pb-1.5 no-scrollbar">
+                  {certificates.map((cert) => (
+                    <CertificatePreviewCard key={cert.id} certificate={cert} />
+                  ))}
+                </div>
+              ) : (
+                <div className="py-7 text-center rounded-2xl border border-dashed border-slate-200/80 dark:border-white/10">
+                  <Award className="w-6 h-6 text-slate-300 dark:text-slate-600 mx-auto mb-1.5" />
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Nenhum certificado emitido pelo Thoth ainda.
+                  </p>
+                </div>
+              )}
+            </section>
+          )}
         </div>
-        }
+      )}
 
-      </div>
-
-      {/* Edit Modal (Copied Reuse) */}
-      {isEditing && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden animate-in slide-in-from-bottom-4">
-            <div className="px-8 py-6 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-xl font-black text-slate-900 uppercase tracking-tighter">Editar Perfil</h3>
-              <button onClick={() => setIsEditing(false)} className="p-2 text-slate-400 hover:text-slate-600 font-bold">X</button>
-            </div>
-            <div className="p-8 space-y-6 max-h-[70vh] overflow-y-auto">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black uppercase text-slate-400">Nome</label>
-                  <input id="edit-name" type="text" className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm" defaultValue={profileData.name || profileData.fullName} />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black uppercase text-slate-400">Curso</label>
-                  <input id="edit-course" type="text" className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm" defaultValue={profileData.course} />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black uppercase text-slate-400">Universidade</label>
-                  <input id="edit-univ" type="text" className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm" defaultValue={profileData.university} />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black uppercase text-slate-400">Localização</label>
-                  <input id="edit-loc" type="text" className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm" defaultValue={profileData.location} />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-black uppercase text-slate-400">Bio</label>
-                <textarea id="edit-bio" className="w-full h-32 bg-slate-50 border border-slate-200 rounded-xl p-4 text-sm" defaultValue={profileData.bio} />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-50">
-                <button onClick={() => setIsEditing(false)} className="px-6 py-3 text-slate-600 font-bold">Cancelar</button>
-                <button onClick={() => {
-                  handleSaveProfile({
-                    name: (document.getElementById('edit-name') as HTMLInputElement).value,
-                    course: (document.getElementById('edit-course') as HTMLInputElement).value,
-                    university: (document.getElementById('edit-univ') as HTMLInputElement).value,
-                    location: (document.getElementById('edit-loc') as HTMLInputElement).value,
-                    bio: (document.getElementById('edit-bio') as HTMLTextAreaElement).value,
-                  });
-                }} className="px-8 py-3 bg-[#006c55] text-white rounded-xl font-black uppercase tracking-widest">Salvar</button>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* Modal Completo de Edição e Privacidade (com padding adequado e responsivo) */}
+      {isOwner && user && editModalOpen && (
+        <ProfileEditModal
+          isOpen={editModalOpen}
+          initialTab={editInitialTab}
+          uid={user.uid}
+          profileData={profileData}
+          onClose={() => setEditModalOpen(false)}
+          onSave={handleSaveProfile}
+          onOpenSettings={() => navigate('/configuracoes')}
+        />
       )}
     </div>
   );

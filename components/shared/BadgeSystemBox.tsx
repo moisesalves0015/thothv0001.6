@@ -139,12 +139,12 @@ const BadgeSystemBox: React.FC<BadgeSystemBoxProps> = ({ userId, isOwner = true,
   }
 
   return (
-    <div className={`w-full lg:w-[660px] h-auto liquid-glass rounded-[24px] flex flex-col p-5 shadow-2xl relative overflow-hidden select-none transition-all duration-500`}>
-      <div className="flex items-center justify-between mb-2 flex-shrink-0 pb-2">
+    <div className="w-full h-full liquid-glass rounded-[24px] flex flex-col px-3.5 sm:px-4 pt-3.5 pb-4 shadow-2xl border border-white/40 dark:border-white/10 relative overflow-hidden select-none transition-all duration-500">
+      <div className="flex items-center justify-between pb-3 flex-shrink-0">
         <div className="flex flex-col">
-          <h3 className="text-lg font-black text-slate-900 dark:text-white leading-none">Mural de Ativos</h3>
-          <span className="text-[10px] uppercase tracking-[0.2em] font-black text-[#006c55] mt-1">
-            Conquistas & Emblemas
+          <h3 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">Mural de Ativos</h3>
+          <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1">
+            conquistas e emblemas
           </span>
         </div>
         {isOwner && (

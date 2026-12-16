@@ -191,6 +191,7 @@ export interface SidebarConfig {
   title: string;
   maxPosts?: number;
   userId?: string; // Optional: filter posts by specific user
+  autoPlay?: boolean; // Optional: default true (Home); false on Profile
 }
 
 /**

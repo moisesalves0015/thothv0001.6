@@ -1,76 +1,68 @@
-
 import React from 'react';
 import {
-    User,
-    Users,
-    Award,
-    Briefcase,
-    Layers,
-    TrendingUp
+  User,
+  Award,
+  Briefcase,
+  Layers,
+  Activity,
 } from 'lucide-react';
 
 interface ProfileTabsProps {
-    activeTab: string;
-    setActiveTab: (tab: string) => void;
-    stats: {
-        connections: number;
-        projects: number;
-        posts: number;
-        badges: number;
-    };
+  activeTab: string;
+  setActiveTab: (tab: string) => void;
+  stats: {
+    projects: number;
+    activities: number;
+    posts: number;
+    badges: number;
+  };
 }
 
 const ProfileTabs: React.FC<ProfileTabsProps> = ({ activeTab, setActiveTab, stats }) => {
-    const tabs = [
-        { id: 'timeline', label: 'Timeline', icon: Layers, count: null },
-        { id: 'about', label: 'Sobre', icon: User, count: null },
-        { id: 'projects', label: 'Projetos', icon: Briefcase, count: stats.projects },
-        { id: 'badges', label: 'Emblemas', icon: Award, count: stats.badges },
-        { id: 'activity', label: 'Atividade', icon: TrendingUp, count: stats.posts },
-        { id: 'network', label: 'Rede', icon: Users, count: stats.connections }
-    ];
+  const tabs = [
+    { id: 'timeline', label: 'Timeline', icon: Layers, count: stats.posts },
+    { id: 'about', label: 'Sobre Mim', icon: User, count: null },
+    { id: 'projects', label: 'Projetos', icon: Briefcase, count: stats.projects },
+    { id: 'activity', label: 'Atividades', icon: Activity, count: stats.activities },
+    { id: 'badges', label: 'Emblemas', icon: Award, count: stats.badges },
+  ];
 
-    return (
-        <div className="w-full liquid-glass rounded-[24px] p-6 shadow-2xl mb-6 order-2 md:order-none">
-            <div className="grid grid-cols-3 md:grid-cols-6 gap-2">
-                {tabs.map((tab) => {
-                    const isActive = activeTab === tab.id;
-                    return (
-                        <button
-                            key={tab.id}
-                            onClick={() => {
-                                console.log("Tab clicked:", tab.id);
-                                setActiveTab(tab.id);
-                            }}
-                            className={`
-                                relative flex flex-col items-center justify-center py-3 px-2 rounded-xl transition-all duration-200 group liquid-btn
-                                ${isActive ? 'active shadow-lg transform scale-[1.02]' : 'hover:scale-105'}
-                            `}
-                        >
-                            <div className="flex flex-col items-center gap-1.5">
-                                <tab.icon size={20} className={`mb-1 ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-[#006c55]'}`} />
-                                <span className={`text-xs font-black uppercase tracking-tight ${isActive ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200'}`}>
-                                    {tab.label}
-                                </span>
-                            </div>
-
-                            {tab.count !== null && (
-                                <div className={`
-                                    absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-colors
-                                    ${isActive
-                                        ? 'bg-white/20 text-[#006c55] dark:text-emerald-400'
-                                        : 'bg-slate-100/80 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 group-hover:bg-[#006c55]/10 group-hover:text-[#006c55] dark:group-hover:text-emerald-400'
-                                    }
-                                `}>
-                                    {tab.count}
-                                </div>
-                            )}
-                        </button>
-                    );
-                })}
-            </div>
-        </div>
-    );
+  return (
+    <div className="w-full liquid-glass rounded-[24px] p-2.5 sm:p-3 shadow-xl">
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        {tabs.map((tab) => {
+          const isActive = activeTab === tab.id;
+          const Icon = tab.icon;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex-1 min-w-[104px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap ${
+                isActive
+                  ? 'bg-[#006c55] text-white shadow-lg shadow-[#006c55]/25'
+                  : 'text-slate-500 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Icon size={15} strokeWidth={1.9} />
+              <span>{tab.label}</span>
+              {tab.count !== null && tab.count > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none ${
+                    isActive
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 };
 
 export default ProfileTabs;
