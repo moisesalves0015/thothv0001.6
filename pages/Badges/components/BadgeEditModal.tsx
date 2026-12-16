@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../../../firebase';
 import { Badge } from '../../../types';
+import { isVideoUrl } from '../../../modules/media/media.utils';
 import { X, Save, Loader2 } from 'lucide-react';
 
 interface BadgeEditModalProps {
@@ -69,11 +70,22 @@ const BadgeEditModal: React.FC<BadgeEditModalProps> = ({ badge, onClose }) => {
                 <div className="p-8 space-y-6">
                     {/* Preview */}
                     <div className="flex items-center gap-4 p-4 bg-slate-50 dark:bg-slate-800 rounded-xl">
-                        <img
-                            src={badge.imageUrl}
-                            alt={badge.name}
-                            className="w-20 h-20 rounded-xl object-cover"
-                        />
+                        {badge.mediaType === 'video' || isVideoUrl(badge.imageUrl) ? (
+                            <video
+                                src={badge.imageUrl}
+                                autoPlay
+                                loop
+                                muted
+                                playsInline
+                                className="w-20 h-20 rounded-xl object-cover"
+                            />
+                        ) : (
+                            <img
+                                src={badge.imageUrl}
+                                alt={badge.name}
+                                className="w-20 h-20 rounded-xl object-cover"
+                            />
+                        )}
                         <div>
                             <p className="text-sm font-bold text-slate-700 dark:text-slate-300">
                                 Tamanho: {badge.width}x{badge.height}

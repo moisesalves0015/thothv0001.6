@@ -1,9 +1,20 @@
 import React, { useState, useRef } from 'react';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { db, storage } from '../../../firebase';
+import { collection, addDoc, getDocs, query, where, serverTimestamp } from 'firebase/firestore';
+import { db } from '../../../firebase';
 import { useAuth } from '../../../contexts/AuthContext';
-import { Upload, Image as ImageIcon, Loader2, Check, X } from 'lucide-react';
+import { Upload, Image as ImageIcon, Loader2, Check } from 'lucide-react';
+import { toast } from 'sonner';
+import { StorageService } from '../../../modules/storage/storage.service';
+import { findFirstFreeBadgeSlot, validateBadgeDraft } from '../../../modules/badges/badge.utils';
+import {
+    ACCEPTED_ANIMATED_MEDIA_ATTR,
+    AnimatedMediaType,
+    MAX_ANIMATED_MEDIA_MB,
+    MAX_SHORT_VIDEO_SECONDS,
+    detectMediaTypeFromFile,
+    validateAnimatedMediaFile,
+    validateShortVideoDuration,
+} from '../../../modules/media/media.utils';
 
 const CreateBadgeTab: React.FC = () => {
     const { user } = useAuth();
@@ -14,26 +25,41 @@ const CreateBadgeTab: React.FC = () => {
     const [isPublic, setIsPublic] = useState(true);
     const [imageFile, setImageFile] = useState<File | null>(null);
     const [imagePreview, setImagePreview] = useState<string>('');
+    const [mediaType, setMediaType] = useState<AnimatedMediaType>('image');
     const [uploading, setUploading] = useState(false);
     const [success, setSuccess] = useState(false);
 
-    const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file) return;
 
-        // Validate file size (max 2MB)
-        if (file.size > 2 * 1024 * 1024) {
-            alert('Imagem muito grande! Máximo 2MB');
+        const fileCheck = validateAnimatedMediaFile(file);
+        if (!fileCheck.ok) {
+            toast.error(fileCheck.error);
+            e.target.value = '';
             return;
         }
 
-        // Validate file type
-        if (!file.type.startsWith('image/')) {
-            alert('Apenas imagens são permitidas');
+        const durationCheck = await validateShortVideoDuration(file);
+        if (!durationCheck.ok) {
+            toast.error(durationCheck.error || 'Vídeo muito longo.');
+            e.target.value = '';
             return;
         }
 
+        const detectedType = detectMediaTypeFromFile(file);
         setImageFile(file);
+        setMediaType(detectedType);
+
+        if (imagePreview.startsWith('blob:')) {
+            URL.revokeObjectURL(imagePreview);
+        }
+
+        if (detectedType === 'video' || detectedType === 'gif') {
+            setImagePreview(URL.createObjectURL(file));
+            return;
+        }
+
         const reader = new FileReader();
         reader.onloadend = () => {
             setImagePreview(reader.result as string);
@@ -42,36 +68,52 @@ const CreateBadgeTab: React.FC = () => {
     };
 
     const handleCreate = async () => {
-        if (!user || !imageFile) {
-            alert('Por favor, selecione uma imagem');
-            return;
-        }
-
-        if (!name.trim()) {
-            alert('Por favor, dê um nome ao emblema');
-            return;
-        }
-
-        if (name.length < 3 || name.length > 30) {
-            alert('O nome deve ter entre 3 e 30 caracteres');
+        const draftCheck = validateBadgeDraft({
+            name,
+            width,
+            height,
+            hasMedia: Boolean(imageFile),
+            creatorId: user?.uid,
+        });
+        if (!draftCheck.ok || !user || !imageFile) {
+            toast.error(draftCheck.ok ? 'Por favor, selecione uma mídia.' : draftCheck.error);
             return;
         }
 
         setUploading(true);
 
         try {
-            // Upload image to Firebase Storage
-            const storageRef = ref(storage, `badges/${user.uid}/${Date.now()}_${imageFile.name}`);
-            await uploadBytes(storageRef, imageFile);
-            const imageUrl = await getDownloadURL(storageRef);
+            const safeName = imageFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+            const imageUrl = await StorageService.uploadFile(
+                `users/${user.uid}/badges/${Date.now()}_${safeName}`,
+                imageFile
+            );
+
+            const existingSnap = await getDocs(
+                query(collection(db, 'badges'), where('creatorId', '==', user.uid))
+            );
+            const occupied = existingSnap.docs.map((d) => {
+                const data = d.data();
+                return {
+                    x: Number(data.x) || 0,
+                    y: Number(data.y) || 0,
+                    width: Number(data.width) || 1,
+                    height: Number(data.height) || 1,
+                };
+            });
+            const freePos = findFirstFreeBadgeSlot(occupied, width, height);
 
             // Create badge document
             await addDoc(collection(db, 'badges'), {
                 name: name.trim(),
                 imageUrl,
+                mediaType,
                 width,
                 height,
+                x: freePos.x,
+                y: freePos.y,
                 creatorId: user.uid,
+                ownerId: user.uid,
                 creatorName: user.displayName || 'Usuário',
                 creatorAvatar: user.photoURL || '',
                 createdAt: serverTimestamp(),
@@ -82,19 +124,23 @@ const CreateBadgeTab: React.FC = () => {
 
             // Success!
             setSuccess(true);
+            toast.success('Emblema criado com sucesso!');
             setTimeout(() => {
-                // Reset form
+                if (imagePreview.startsWith('blob:')) {
+                    URL.revokeObjectURL(imagePreview);
+                }
                 setName('');
                 setWidth(2);
                 setHeight(2);
                 setIsPublic(true);
                 setImageFile(null);
                 setImagePreview('');
+                setMediaType('image');
                 setSuccess(false);
             }, 2000);
         } catch (error) {
             console.error('[CreateBadgeTab] Error creating badge:', error);
-            alert('Erro ao criar emblema. Tente novamente.');
+            toast.error('Erro ao criar emblema. Tente novamente.');
         } finally {
             setUploading(false);
         }
@@ -135,15 +181,15 @@ const CreateBadgeTab: React.FC = () => {
                             </p>
                         </div>
 
-                        {/* Image Upload */}
+                        {/* Image / GIF / Video Upload */}
                         <div>
                             <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">
-                                Imagem
+                                Mídia do Emblema (Imagem, GIF ou Vídeo Curto)
                             </label>
                             <input
                                 ref={fileInputRef}
                                 type="file"
-                                accept="image/*"
+                                accept={ACCEPTED_ANIMATED_MEDIA_ATTR}
                                 onChange={handleImageSelect}
                                 className="hidden"
                             />
@@ -153,7 +199,18 @@ const CreateBadgeTab: React.FC = () => {
                             >
                                 {imagePreview ? (
                                     <>
-                                        <img src={imagePreview} alt="Preview" className="w-24 h-24 object-cover rounded-xl" />
+                                        {mediaType === 'video' ? (
+                                            <video
+                                                src={imagePreview}
+                                                autoPlay
+                                                loop
+                                                muted
+                                                playsInline
+                                                className="w-24 h-24 object-cover rounded-xl"
+                                            />
+                                        ) : (
+                                            <img src={imagePreview} alt="Preview" className="w-24 h-24 object-cover rounded-xl" />
+                                        )}
                                         <p className="text-sm font-bold text-[#006c55] dark:text-emerald-400">
                                             Clique para trocar
                                         </p>
@@ -166,7 +223,7 @@ const CreateBadgeTab: React.FC = () => {
                                                 Clique para fazer upload
                                             </p>
                                             <p className="text-xs text-slate-400 dark:text-slate-500">
-                                                PNG, JPG ou GIF (máx. 2MB)
+                                                PNG, JPG, GIF ou Vídeo Curto (até {MAX_SHORT_VIDEO_SECONDS}s / {MAX_ANIMATED_MEDIA_MB}MB)
                                             </p>
                                         </div>
                                     </>
@@ -294,7 +351,7 @@ const CreateBadgeTab: React.FC = () => {
                             </h3>
                             <div className="bg-slate-50 dark:bg-slate-800 rounded-2xl p-6">
                                 <div
-                                    className="grid gap-2 mx-auto"
+                                    className="relative grid gap-2 mx-auto"
                                     style={{
                                         gridTemplateColumns: `repeat(4, 1fr)`,
                                         gridTemplateRows: `repeat(4, 1fr)`,
@@ -318,14 +375,37 @@ const CreateBadgeTab: React.FC = () => {
                                                         : 'bg-slate-200 dark:bg-slate-700'
                                                     }
                         `}
-                                                style={{
-                                                    backgroundImage: isInBadge && imagePreview ? `url(${imagePreview})` : undefined,
-                                                    backgroundSize: 'cover',
-                                                    backgroundPosition: 'center'
-                                                }}
                                             />
                                         );
                                     })}
+
+                                    {/* Unified animated/image badge overlay */}
+                                    {imagePreview && (
+                                        <div
+                                            className="absolute top-0 left-0 rounded-lg overflow-hidden shadow-md pointer-events-none"
+                                            style={{
+                                                width: `calc(${(width / 4) * 100}% - ${width < 4 ? 4 : 0}px)`,
+                                                height: `calc(${(height / 4) * 100}% - ${height < 4 ? 4 : 0}px)`,
+                                            }}
+                                        >
+                                            {mediaType === 'video' ? (
+                                                <video
+                                                    src={imagePreview}
+                                                    autoPlay
+                                                    loop
+                                                    muted
+                                                    playsInline
+                                                    className="w-full h-full object-cover"
+                                                />
+                                            ) : (
+                                                <img
+                                                    src={imagePreview}
+                                                    alt="Prévia do emblema"
+                                                    className="w-full h-full object-cover"
+                                                />
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                                 <div className="mt-4 text-center">
                                     <p className="text-sm font-bold text-slate-700 dark:text-slate-300">

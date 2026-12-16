@@ -20,7 +20,8 @@ import {
   EyeOff,
   AlertTriangle,
   KeyRound,
-  Mail
+  Mail,
+  Film
 } from 'lucide-react';
 import {
   EmailAuthProvider,
@@ -35,6 +36,16 @@ import { toast } from 'sonner';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { StorageService } from '../../modules/storage/storage.service';
+import AccountStoragePanel from './components/AccountStoragePanel';
+import {
+  ACCEPTED_ANIMATED_MEDIA_ATTR,
+  MAX_ANIMATED_MEDIA_MB,
+  MAX_SHORT_VIDEO_SECONDS,
+  isGifUrl,
+  isVideoUrl,
+  validateAnimatedMediaFile,
+  validateShortVideoDuration,
+} from '../../modules/media/media.utils';
 import { PushNotificationService } from '../../modules/notification/push.service';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
@@ -261,21 +272,37 @@ const Settings: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file || !user) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      alert("A imagem deve ter no máximo 5MB.");
+    const fileCheck = validateAnimatedMediaFile(file);
+    if (!fileCheck.ok) {
+      toast.error(fileCheck.error);
+      e.target.value = '';
+      return;
+    }
+
+    const durationCheck = await validateShortVideoDuration(file);
+    if (!durationCheck.ok) {
+      toast.error(durationCheck.error || 'Vídeo muito longo.');
+      e.target.value = '';
       return;
     }
 
     setIsUploadingBg(true);
     try {
       const timestamp = Date.now();
-      const url = await StorageService.uploadFile(`users/${user.uid}/backgrounds/${timestamp}_${file.name}`, file);
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const url = await StorageService.uploadFile(`users/${user.uid}/backgrounds/${timestamp}_${safeName}`, file);
       setAppBackground(url);
+      toast.success(
+        file.type.startsWith('video/')
+          ? 'Vídeo animado aplicado como plano de fundo!'
+          : 'Plano de fundo atualizado!'
+      );
     } catch (error) {
       console.error("Erro ao atualizar background:", error);
-      alert("Não foi possível enviar a imagem. Tente novamente.");
+      toast.error("Não foi possível enviar a mídia. Tente novamente.");
     } finally {
       setIsUploadingBg(false);
+      e.target.value = '';
     }
   };
 
@@ -327,11 +354,13 @@ const Settings: React.FC = () => {
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-4">
                     <div className="w-10 h-10 bg-slate-100 dark:bg-slate-800 rounded-xl flex items-center justify-center text-slate-400 shadow-sm">
-                      <ImageIcon size={18} />
+                      {backgroundImage && isVideoUrl(backgroundImage) ? <Film size={18} className="text-[#006c55]" /> : <ImageIcon size={18} />}
                     </div>
                     <div>
                       <p className="text-[13px] font-black text-slate-800 dark:text-slate-100">Plano de Fundo</p>
-                      <p className="text-[11px] text-slate-400 font-bold uppercase tracking-tighter">Customize o visual do Thoth</p>
+                      <p className="text-[11px] text-slate-400 font-bold uppercase tracking-tighter">
+                        Imagens, GIFs ou vídeos curtos (até {MAX_SHORT_VIDEO_SECONDS}s / {MAX_ANIMATED_MEDIA_MB}MB)
+                      </p>
                     </div>
                   </div>
                   {backgroundImage && (
@@ -341,25 +370,50 @@ const Settings: React.FC = () => {
                   )}
                 </div>
 
-                <div className="w-full">
+                <div className="w-full space-y-2.5">
                   <label className={`flex items-center justify-center gap-2 w-full py-3 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-xl cursor-pointer hover:border-[#006c55] hover:bg-slate-50 dark:hover:bg-slate-800 transition-all group ${isUploadingBg ? 'opacity-50 pointer-events-none' : ''}`}>
                     {isUploadingBg ? (
                       <>
                         <Loader2 size={16} className="animate-spin text-[#006c55]" />
-                        <span className="text-[11px] font-bold text-slate-500">Enviando imagem...</span>
+                        <span className="text-[11px] font-bold text-slate-500">Enviando mídia...</span>
                       </>
                     ) : (
                       <>
                         <Upload size={16} className="text-slate-400 group-hover:text-[#006c55] transition-colors" />
-                        <span className="text-[11px] font-bold text-slate-500 group-hover:text-[#006c55] transition-colors">Carregar Nova Imagem</span>
-                        <input type="file" accept="image/*" className="hidden" onChange={handleBgUpload} />
+                        <span className="text-[11px] font-bold text-slate-500 group-hover:text-[#006c55] transition-colors">Carregar Imagem, GIF ou Vídeo Curto</span>
+                        <input type="file" accept={ACCEPTED_ANIMATED_MEDIA_ATTR} className="hidden" onChange={handleBgUpload} />
                       </>
                     )}
                   </label>
                   {backgroundImage && (
-                    <p className="mt-2 text-[9px] text-[#006c55] font-black uppercase tracking-widest text-center flex items-center justify-center gap-1">
-                      <CheckCircle2 size={10} /> Imagem personalizada ativa
-                    </p>
+                    <div className="space-y-1.5">
+                      <div className="relative h-20 w-full rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 bg-slate-900/10">
+                        {isVideoUrl(backgroundImage) ? (
+                          <video
+                            src={backgroundImage}
+                            autoPlay
+                            loop
+                            muted
+                            playsInline
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <img
+                            src={backgroundImage}
+                            alt="Prévia do plano de fundo"
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                      </div>
+                      <p className="text-[9px] text-[#006c55] font-black uppercase tracking-widest text-center flex items-center justify-center gap-1">
+                        <CheckCircle2 size={10} />{' '}
+                        {isVideoUrl(backgroundImage)
+                          ? 'Vídeo animado ativo'
+                          : isGifUrl(backgroundImage)
+                            ? 'GIF animado ativo'
+                            : 'Imagem personalizada ativa'}
+                      </p>
+                    </div>
                   )}
                 </div>
               </div>
@@ -385,6 +439,9 @@ const Settings: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* Seção: Armazenamento da Conta (Visão nativa estilo iOS/Android + SaaS-ready) */}
+          <AccountStoragePanel />
 
           {/* Seção: Segurança */}
           <div className="glass-panel rounded-2xl p-6 bg-white/70 dark:bg-slate-900/50 border border-white/40 dark:border-white/5 shadow-xl">

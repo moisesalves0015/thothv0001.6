@@ -6,6 +6,7 @@ import { Badge } from '../../../types';
 import { Search, Loader2, Bookmark, BookmarkCheck, Sparkles, TrendingUp, Clock, Share2 } from 'lucide-react';
 import { useShareToChat } from '../../../contexts/ShareToChatContext';
 import { ChatShareService } from '../../../modules/chat/chat-share.service';
+import { isVideoUrl } from '../../../modules/media/media.utils';
 
 type SortType = 'recent' | 'popular';
 
@@ -180,11 +181,22 @@ const DiscoverBadgesTab: React.FC = () => {
                             >
                                 {/* Image */}
                                 <div className="aspect-square bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-700 relative overflow-hidden">
-                                    <img
-                                        src={badge.imageUrl}
-                                        alt={badge.name}
-                                        className="w-full h-full object-cover"
-                                    />
+                                    {badge.mediaType === 'video' || isVideoUrl(badge.imageUrl) ? (
+                                        <video
+                                            src={badge.imageUrl}
+                                            autoPlay
+                                            loop
+                                            muted
+                                            playsInline
+                                            className="w-full h-full object-cover"
+                                        />
+                                    ) : (
+                                        <img
+                                            src={badge.imageUrl}
+                                            alt={badge.name}
+                                            className="w-full h-full object-cover"
+                                        />
+                                    )}
                                     <div className="absolute top-2 right-2 px-2 py-1 bg-black/60 backdrop-blur-sm rounded-lg text-xs font-bold text-white">
                                         {badge.width}x{badge.height}
                                     </div>

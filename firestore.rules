@@ -46,14 +46,19 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if isAuthenticated();
       
-      // Dono pode editar perfil (exceto campos privilegiados role/isAdmin/verified/suspended/deleted/status); Admin tem acesso total
+      // Dono pode editar perfil (exceto campos privilegiados isAdmin/verified/suspended/deleted/status);
+      // Role só pode ser alterada pelo dono entre papéis públicos de onboarding (nunca admin/moderador).
       allow create: if isOwner(userId) &&
         !request.resource.data.keys().hasAny(['isAdmin']) &&
         (!('role' in request.resource.data) || request.resource.data.role.lower() != 'admin');
       allow delete: if isOwner(userId) || isAdmin();
       allow update: if isAdmin() || (
         isOwner(userId) &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'isAdmin', 'verified', 'suspended', 'deleted', 'deletedAt', 'deletedReason', 'deletedBy', 'status'])
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'verified', 'suspended', 'deleted', 'deletedAt', 'deletedReason', 'deletedBy', 'status']) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']) ||
+          request.resource.data.role in ['Estudante', 'Professor', 'Entidade', 'Outro']
+        )
       ) || (
         isAuthenticated() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stats'])
       );

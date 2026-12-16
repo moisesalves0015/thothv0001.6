@@ -6,6 +6,7 @@ import { Badge } from '../../../types';
 import { Edit2, Trash2, Folder, Loader2, Bookmark, BookmarkX, ArrowLeft, MoreHorizontal, X, Maximize2, Share2 } from 'lucide-react';
 import { useShareToChat } from '../../../contexts/ShareToChatContext';
 import { ChatShareService } from '../../../modules/chat/chat-share.service';
+import { isVideoUrl } from '../../../modules/media/media.utils';
 import BadgeEditModal from './BadgeEditModal';
 
 type SubTab = 'created' | 'saved';
@@ -159,11 +160,22 @@ const MyBadgesTab: React.FC = () => {
                             onClick={() => setSelectedBadge(badge)}
                             className="group relative cursor-pointer aspect-square flex items-center justify-center transition-all duration-300 hover:scale-110 hover:z-10"
                         >
-                            <img
-                                src={badge.imageUrl}
-                                alt={badge.name}
-                                className="w-full h-full object-contain filter drop-shadow-md group-hover:drop-shadow-2xl transition-all"
-                            />
+                            {badge.mediaType === 'video' || isVideoUrl(badge.imageUrl) ? (
+                                <video
+                                    src={badge.imageUrl}
+                                    autoPlay
+                                    loop
+                                    muted
+                                    playsInline
+                                    className="w-full h-full object-cover rounded-xl shadow-md group-hover:shadow-2xl transition-all"
+                                />
+                            ) : (
+                                <img
+                                    src={badge.imageUrl}
+                                    alt={badge.name}
+                                    className="w-full h-full object-contain filter drop-shadow-md group-hover:drop-shadow-2xl transition-all"
+                                />
+                            )}
                         </div>
                     ))}
                 </div>
@@ -182,11 +194,22 @@ const MyBadgesTab: React.FC = () => {
 
                         <div className="bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-900 aspect-square flex items-center justify-center p-8 relative overflow-hidden">
                             <div className="absolute inset-0 opacity-10" style={{ backgroundImage: 'radial-gradient(circle, #000 1px, transparent 1px)', backgroundSize: '10px 10px' }}></div>
-                            <img
-                                src={selectedBadge.imageUrl}
-                                alt={selectedBadge.name}
-                                className="w-full h-full object-contain drop-shadow-2xl scale-110"
-                            />
+                            {selectedBadge.mediaType === 'video' || isVideoUrl(selectedBadge.imageUrl) ? (
+                                <video
+                                    src={selectedBadge.imageUrl}
+                                    autoPlay
+                                    loop
+                                    muted
+                                    playsInline
+                                    className="w-full h-full object-cover rounded-2xl shadow-2xl"
+                                />
+                            ) : (
+                                <img
+                                    src={selectedBadge.imageUrl}
+                                    alt={selectedBadge.name}
+                                    className="w-full h-full object-contain drop-shadow-2xl scale-110"
+                                />
+                            )}
                             <div className="absolute bottom-4 right-4 px-3 py-1 bg-black/40 backdrop-blur-md rounded-full text-[10px] font-black text-white">
                                 {selectedBadge.width}x{selectedBadge.height}
                             </div>

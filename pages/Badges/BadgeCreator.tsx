@@ -19,6 +19,11 @@ import {
 } from 'lucide-react';
 import Cropper from 'react-easy-crop';
 import { useBadgeCreator } from '../../hooks/useBadgeCreator';
+import {
+  ACCEPTED_ANIMATED_MEDIA_ATTR,
+  MAX_ANIMATED_MEDIA_MB,
+  MAX_SHORT_VIDEO_SECONDS,
+} from '../../modules/media/media.utils';
 
 const BadgeCreator: React.FC = () => {
   const {
@@ -34,6 +39,7 @@ const BadgeCreator: React.FC = () => {
     category, setCategory,
     visibility, setVisibility,
     imageUrl, setImageUrl,
+    mediaType,
     width, setWidth,
     height, setHeight,
     cardNumber, setCardNumber,
@@ -83,7 +89,11 @@ const BadgeCreator: React.FC = () => {
                 aspectRatio: `${width}/${height}`
               }}
             >
-              <img src={imageUrl} className="w-full h-full object-cover" alt="Ativo" />
+              {mediaType === 'video' ? (
+                <video src={imageUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
+              ) : (
+                <img src={imageUrl} className="w-full h-full object-cover" alt="Ativo" />
+              )}
             </div>
 
             <div className="space-y-2 mb-10">
@@ -148,18 +158,24 @@ const BadgeCreator: React.FC = () => {
                   className="w-full h-64 border-2 border-dashed border-slate-200 rounded-none flex flex-col items-center justify-center cursor-pointer hover:border-[#006c55] hover:bg-[#006c55]/5 transition-all group overflow-hidden bg-slate-50/50 dark:bg-slate-800/40 dark:border-slate-700 dark:hover:border-[#006c55] dark:hover:bg-[#006c55]/10"
                 >
                   {imageUrl ? (
-                    <img src={imageUrl} className="w-full h-full object-cover" alt="Preview" />
+                    mediaType === 'video' ? (
+                      <video src={imageUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
+                    ) : (
+                      <img src={imageUrl} className="w-full h-full object-cover" alt="Preview" />
+                    )
                   ) : (
                     <>
                       <div className="w-16 h-16 bg-white rounded-2xl flex items-center justify-center text-slate-300 shadow-sm group-hover:scale-110 transition-transform mb-4 dark:bg-slate-800 dark:text-slate-400">
                         <Upload size={24} />
                       </div>
                       <p className="text-sm font-bold text-slate-400 dark:text-slate-300">Arraste ou clique para carregar</p>
-                      <p className="text-[10px] uppercase font-black text-slate-300 mt-2 dark:text-slate-500">PNG, JPG ou WEBP • Máx 5MB</p>
+                      <p className="text-[10px] uppercase font-black text-slate-300 mt-2 dark:text-slate-500">
+                        PNG, JPG, GIF ou Vídeo Curto • Até {MAX_SHORT_VIDEO_SECONDS}s / {MAX_ANIMATED_MEDIA_MB}MB
+                      </p>
                     </>
                   )}
                 </div>
-                <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleImageUpload} />
+                <input type="file" ref={fileInputRef} className="hidden" accept={ACCEPTED_ANIMATED_MEDIA_ATTR} onChange={handleImageUpload} />
               </div>
 
               <div className="space-y-6">
@@ -384,51 +400,52 @@ const BadgeCreator: React.FC = () => {
 
             <div className="relative w-full aspect-square bg-slate-100 rounded-xl overflow-hidden group dark:bg-slate-800 ring-4 ring-slate-100 dark:ring-slate-700">
               {imageUrl ? (
-                <div className="absolute inset-0">
-                  <Cropper
-                    image={imageUrl}
-                    crop={crop}
-                    zoom={zoom}
-                    rotation={rotation}
-                    aspect={width / height}
-                    onCropChange={setCrop}
-                    onCropComplete={onCropComplete}
-                    onZoomChange={setZoom}
-                    onRotationChange={setRotation}
-                    showGrid={false}
-                    classes={{
-                      containerClassName: "rounded-xl",
-                      mediaClassName: "",
-                      cropAreaClassName: "border-2 border-[#006c55]/50 shadow-[0_0_0_9999px_rgba(0,0,0,0.7)]"
-                    }}
-                  />
-
-                  {/* Custom Grid Overlay - Always 1x1 tiles */}
-                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                    {/* 
-                       The crop area in react-easy-crop is centered. 
-                       We need our grid to match exactly that area visually.
-                       This implementation relies on the fact that react-easy-crop centers the crop area.
-                       However, since we can't easily hook into the exact pixel dimension of the crop area from outside without resize observer,
-                       we rely on visual approximation or specific CSS if needed.
-                       
-                       Actually, react-easy-crop's `cropAreaClassName` allows styling the box.
-                       So we can visualize the grid INSIDE that box if we could put children in it, but we can't easily.
-                       
-                       Strategy: Use the `aspect` ratio to calculate the grid lines.
-                       The crop area is visible. The shadow covers the rest.
-                       We will overlay a CSS grid on top of the entire container, but masked to the crop area? 
-                       No, simpler: The Crop Area itself has a border.
-                       We need to draw lines *within* the crop area.
-                       
-                       Since we can't easily put DOM elements inside the crop area div controlled by the library,
-                       we will rely on the library's grid if it supported custom columns/rows, but it implies 3x3.
-                       
-                       Alternative: CSS `mask` or `background-image` on the cropAreaClassName?
-                       Yes! passing a class with ::after pseudo-element to draw grid lines.
-                     */}
+                mediaType === 'video' || mediaType === 'gif' ? (
+                  <div className="w-full h-full flex items-center justify-center bg-slate-900/80 p-4">
+                    <div
+                      className="relative overflow-hidden border-2 border-[#006c55] shadow-2xl max-w-full max-h-full"
+                      style={{
+                        aspectRatio: `${width}/${height}`,
+                        width: width >= height ? '100%' : 'auto',
+                        height: height > width ? '100%' : 'auto',
+                      }}
+                    >
+                      {mediaType === 'video' ? (
+                        <video src={imageUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
+                      ) : (
+                        <img src={imageUrl} className="w-full h-full object-cover" alt="Preview animado" />
+                      )}
+                      <div
+                        className="absolute inset-0 pointer-events-none"
+                        style={{
+                          backgroundImage:
+                            'linear-gradient(rgba(255,255,255,0.28) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.28) 1px, transparent 1px)',
+                          backgroundSize: `${100 / width}% ${100 / height}%`,
+                        }}
+                      />
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="absolute inset-0">
+                    <Cropper
+                      image={imageUrl}
+                      crop={crop}
+                      zoom={zoom}
+                      rotation={rotation}
+                      aspect={width / height}
+                      onCropChange={setCrop}
+                      onCropComplete={onCropComplete}
+                      onZoomChange={setZoom}
+                      onRotationChange={setRotation}
+                      showGrid={false}
+                      classes={{
+                        containerClassName: "rounded-xl",
+                        mediaClassName: "",
+                        cropAreaClassName: "border-2 border-[#006c55]/50 shadow-[0_0_0_9999px_rgba(0,0,0,0.7)]"
+                      }}
+                    />
+                  </div>
+                )
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center opacity-20 pointer-events-none">
                   <Sparkles size={64} />
@@ -437,7 +454,15 @@ const BadgeCreator: React.FC = () => {
               )}
             </div>
 
-            {imageUrl && (
+            {imageUrl && (mediaType === 'video' || mediaType === 'gif') && (
+              <div className="mt-4 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/40 text-center">
+                <p className="text-[10px] font-black uppercase tracking-widest text-[#006c55] dark:text-emerald-300">
+                  {mediaType === 'video' ? 'Vídeo curto animado • Movimento preservado no mural' : 'GIF animado • Movimento preservado no mural'}
+                </p>
+              </div>
+            )}
+
+            {imageUrl && mediaType === 'image' && (
               <div className="mt-6 space-y-4 animate-in fade-in slide-in-from-bottom-2">
                 <div className="space-y-2">
                   <div className="flex justify-between text-[10px] font-black uppercase text-slate-400 tracking-widest">

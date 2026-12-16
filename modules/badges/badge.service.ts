@@ -1,18 +1,23 @@
 
 import { collection, addDoc, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../firebase';
+import { isSafeBadgeMediaUrl } from './badge.utils';
 
-interface CreateBadgeData {
+export interface CreateBadgeData {
   name: string;
   description: string;
   category: string;
   visibility: string;
   imageUrl: string;
+  mediaType?: 'image' | 'gif' | 'video';
   width: number;
   height: number;
   x: number;
   y: number;
   creatorId: string;
+  creatorName?: string;
+  creatorAvatar?: string;
+  isPublic?: boolean;
   totalPaid: number;
   paymentInfo: string;
   ownerId?: string;
@@ -58,9 +63,18 @@ export class BadgeService {
    * Persistência de novo emblema
    */
   static async createBadge(data: CreateBadgeData) {
-    // We expect valid Base64 or URL from the frontend. We do NOT re-crop here.
+    if (!data.creatorId || data.creatorId === 'anonymous') {
+      throw new Error('Usuário não autenticado para criar emblema.');
+    }
+    if (!isSafeBadgeMediaUrl(data.imageUrl)) {
+      throw new Error('Mídia inválida ou muito grande para salvar no banco.');
+    }
+    const isPublic = typeof data.isPublic === 'boolean' ? data.isPublic : data.visibility === 'Público';
     return addDoc(collection(db, 'badges'), {
       ...data,
+      isPublic,
+      usageCount: 0,
+      tags: [],
       ownerId: data.creatorId, // Initially, creator is owner
       createdAt: serverTimestamp()
     });

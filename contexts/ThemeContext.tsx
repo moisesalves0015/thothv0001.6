@@ -3,6 +3,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { useAuth } from './AuthContext';
 import { db } from '../firebase';
 import { doc, updateDoc, onSnapshot } from 'firebase/firestore';
+import { isVideoUrl } from '../modules/media/media.utils';
 
 interface ThemeContextType {
   isDarkMode: boolean;
@@ -31,7 +32,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Helper to apply background to root
   const applyBackground = (url: string | null) => {
     const root = window.document.documentElement;
-    if (url) {
+    if (url && isVideoUrl(url)) {
+      root.style.setProperty('--bg-image', 'none');
+    } else if (url) {
       root.style.setProperty('--bg-image', `url("${url}")`);
     } else {
       root.style.removeProperty('--bg-image');
@@ -147,8 +150,22 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const isVideoBackground = Boolean(user && backgroundImage && isVideoUrl(backgroundImage));
+
   return (
     <ThemeContext.Provider value={{ isDarkMode, toggleTheme, backgroundImage, setAppBackground }}>
+      {isVideoBackground && backgroundImage && (
+        <video
+          key={backgroundImage}
+          src={backgroundImage}
+          autoPlay
+          loop
+          muted
+          playsInline
+          aria-hidden="true"
+          className="fixed inset-0 w-full h-full object-cover pointer-events-none select-none z-[-1]"
+        />
+      )}
       {children}
     </ThemeContext.Provider>
   );

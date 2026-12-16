@@ -46,6 +46,7 @@ export const useBadgeSystem = (userId?: string) => {
                             id: doc.id,
                             name: data.name || "Sem Nome",
                             imageUrl: data.imageUrl || "",
+                            mediaType: data.mediaType,
                             width: data.width || 1,
                             height: data.height || 1,
                             creatorId: data.creatorId,

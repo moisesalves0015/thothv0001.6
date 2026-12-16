@@ -160,6 +160,7 @@ export interface Badge {
   id: string;
   name: string;
   imageUrl: string;
+  mediaType?: 'image' | 'gif' | 'video';
   width: number; // em tiles (1-4)
   height: number; // em tiles (1-4)
   creatorId: string;

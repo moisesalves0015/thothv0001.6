@@ -26,8 +26,14 @@ const BadgesPage: React.FC = () => {
                     <p className="text-slate-500 dark:text-slate-400 text-sm font-bold uppercase tracking-widest">Gerencie sua coleção de ativos</p>
                 </div>
 
-                <div className="flex items-center gap-2">
-
+                <div className="flex items-center gap-2 ml-auto">
+                    <button
+                        onClick={() => navigate('/badges/create')}
+                        className="px-4 py-2.5 rounded-xl bg-[#006c55] hover:bg-[#005a46] text-white text-[11px] font-black uppercase tracking-widest shadow-lg shadow-[#006c55]/20 transition-all flex items-center gap-2 active:scale-95"
+                    >
+                        <Plus size={15} />
+                        Novo Emblema
+                    </button>
                 </div>
             </div>
 

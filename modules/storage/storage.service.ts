@@ -11,7 +11,8 @@ export class StorageService {
     static async uploadFile(path: string, file: File | Blob): Promise<string> {
         try {
             const storageRef = ref(storage, path);
-            await uploadBytes(storageRef, file);
+            const metadata = file.type ? { contentType: file.type } : undefined;
+            await uploadBytes(storageRef, file, metadata);
             return await getDownloadURL(storageRef);
         } catch (error) {
             console.error("StorageService.uploadFile error:", error);

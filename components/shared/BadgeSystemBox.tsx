@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Sparkles, Loader2, AlertTriangle } from 'lucide-react';
 import { useBadgeSystem } from '../../hooks/useBadgeSystem';
+import { isVideoUrl } from '../../modules/media/media.utils';
 
 interface BadgeSystemBoxProps {
   userId?: string;
@@ -96,11 +97,22 @@ const BadgeSystemBox: React.FC<BadgeSystemBoxProps> = ({ userId, isOwner = true,
                 }}
               >
                 <div className={`w-full h-full relative overflow-hidden rounded-sm bg-white dark:bg-slate-800 ${isDragging ? 'shadow-none' : 'shadow-none'}`}>
-                  <img
-                    src={slot.badge.imageUrl}
-                    className="w-full h-full object-cover pointer-events-none select-none"
-                    alt={slot.badge.name}
-                  />
+                  {slot.badge.mediaType === 'video' || isVideoUrl(slot.badge.imageUrl) ? (
+                    <video
+                      src={slot.badge.imageUrl}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      className="w-full h-full object-cover pointer-events-none select-none"
+                    />
+                  ) : (
+                    <img
+                      src={slot.badge.imageUrl}
+                      className="w-full h-full object-cover pointer-events-none select-none"
+                      alt={slot.badge.name}
+                    />
+                  )}
                 </div>
               </div>
             );

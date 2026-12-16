@@ -28,10 +28,16 @@ service firebase.storage {
       allow write: if isAuthenticated() && request.auth.uid == userId;
     }
 
-    // Regra para arquivos gerais do usuário (backgrounds, etc)
+    // Regra para arquivos gerais do usuário (backgrounds, emblemas animados, vídeos curtos, etc)
     match /users/{userId}/{allPaths=**} {
       allow read: if isAuthenticated();
-      allow write: if isAuthenticated() && request.auth.uid == userId;
+      allow write: if isAuthenticated() && request.auth.uid == userId && request.resource.size < 20 * 1024 * 1024;
+    }
+
+    // Regra para emblemas do usuário (imagens, GIFs e vídeos curtos)
+    match /badges/{userId}/{allPaths=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && request.auth.uid == userId && request.resource.size < 20 * 1024 * 1024;
     }
 
     // Regra para anexos de chat

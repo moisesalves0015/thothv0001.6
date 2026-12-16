@@ -27,6 +27,7 @@ import {
     ArrowLeft
 } from 'lucide-react';
 import { updateProfile } from 'firebase/auth';
+import { toast } from 'sonner';
 import { useAuth } from '../../contexts/AuthContext';
 import { StorageService } from '../../modules/storage/storage.service';
 import { UserService } from '../../modules/user/user.service';
@@ -116,16 +117,23 @@ const Onboarding: React.FC = () => {
         if (!user) return;
         setLoading(true);
         try {
-            let finalPhotoURL = photoURL;
+            let finalPhotoURL = photoURL && !photoURL.startsWith('blob:') ? photoURL : '';
 
             if (selectedFile) {
-                finalPhotoURL = await StorageService.uploadFile(`avatars/${user.uid}`, selectedFile);
+                const ext = (selectedFile.name.split('.').pop() || 'jpg').replace(/[^a-zA-Z0-9]/g, '');
+                finalPhotoURL = await StorageService.uploadFile(
+                    `avatars/${user.uid}/profile_${Date.now()}.${ext}`,
+                    selectedFile
+                );
                 await updateProfile(user, { photoURL: finalPhotoURL });
-                await refreshUser();
             }
 
+            const safeRole = ['Estudante', 'Professor', 'Entidade', 'Outro'].includes(role)
+                ? role
+                : 'Estudante';
+
             await UserService.updateProfile(user.uid, {
-                role,
+                role: safeRole,
                 course,
                 certificateName: certificateName.trim() || user.displayName || '',
                 photoURL: finalPhotoURL,
@@ -135,23 +143,29 @@ const Onboarding: React.FC = () => {
                 joinedAt: new Date().toISOString()
             });
 
+            await refreshUser();
             navigate('/home');
-        } catch (error) {
+        } catch (error: any) {
             console.error("Error updating profile during onboarding:", error);
-            alert("Erro ao salvar perfil. Tente novamente.");
+            toast.error(error?.message || "Erro ao salvar perfil. Tente novamente.");
         } finally {
             setLoading(false);
         }
     };
 
-
-
     const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (file) {
-            setSelectedFile(file);
-            setPhotoURL(URL.createObjectURL(file));
+        if (!file) return;
+        if (!file.type.startsWith('image/')) {
+            toast.error('Selecione uma imagem válida (JPG, PNG ou WebP).');
+            return;
         }
+        if (file.size > 10 * 1024 * 1024) {
+            toast.error('A foto de perfil deve ter no máximo 10MB.');
+            return;
+        }
+        setSelectedFile(file);
+        setPhotoURL(URL.createObjectURL(file));
     };
 
     const toggleInterest = (interest: string) => {

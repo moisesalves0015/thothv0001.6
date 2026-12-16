@@ -163,7 +163,8 @@ test('GovernanceAdmin lê logs reais de adminAuditLogs no Firestore', () => {
 
 test('Firestore Rules bloqueiam auto-escalação de privilégios em users/{userId}', () => {
   const rulesSrc = readPage('firestore.rules');
-  assert.ok(rulesSrc.includes("affectedKeys().hasAny(['role', 'isAdmin', 'verified', 'suspended'"));
+  assert.ok(rulesSrc.includes("affectedKeys().hasAny(['isAdmin', 'verified', 'suspended'"));
+  assert.ok(rulesSrc.includes("request.resource.data.role in ['Estudante', 'Professor', 'Entidade', 'Outro']"));
   assert.ok(rulesSrc.includes("!request.resource.data.keys().hasAny(['isAdmin'])"));
 });
 
