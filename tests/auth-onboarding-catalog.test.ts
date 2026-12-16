@@ -65,7 +65,20 @@ test('CRM Catálogo Acadêmico, seed @moises, caixas do Perfil sem divisórias e
   assert.ok(!profileSrc.includes('border-b border-slate-200/60'), 'Cabeçalhos das caixas do Perfil não devem ter linha divisória');
 
   const badgeBoxSrc = readRepoFile('components/shared/BadgeSystemBox.tsx');
-  assert.ok(!badgeBoxSrc.includes('border-b border-slate-200/60'), 'Mural de Ativos não deve ter linha divisória no cabeçalho');
+  assert.ok(!badgeBoxSrc.includes('border-b border-slate-200/60'), 'Mural de Emblemas não deve ter linha divisória no cabeçalho');
+  assert.ok(!badgeBoxSrc.includes('Mural de Ativos'), 'Não deve exibir termo "Mural de Ativos"');
+  assert.ok(badgeBoxSrc.includes('isMobile && isOwner && Boolean(draggingId)'), 'Linha "Limite de Quadro" só deve aparecer durante o arraste no mobile');
+
+  const homeBadgeSrc = readRepoFile('pages/Home/components/HomeBadgeWallBox.tsx');
+  assert.ok(!homeBadgeSrc.includes('Mural de Ativos'), 'HomeBadgeWallBox deve usar "Emblemas" em vez de "Mural de Ativos"');
+
+  const creatorSrc = readRepoFile('pages/Badges/BadgeCreator.tsx');
+  assert.ok(creatorSrc.includes('Fábrica de Emblemas'), 'BadgeCreator deve usar "Fábrica de Emblemas"');
+  assert.ok(!creatorSrc.includes('Fábrica de Ativos'), 'BadgeCreator não deve usar "Fábrica de Ativos"');
+
+  const onboardingSrc = readRepoFile('pages/Auth/Onboarding.tsx');
+  assert.ok(onboardingSrc.includes('bg-transparent'), 'Onboarding não deve ter fundo sólido');
+  assert.ok(onboardingSrc.includes('PointingHandCue'), 'Onboarding deve incluir tutorial animado com mãozinha apontando');
 
   const cssSrc = readRepoFile('index.css');
   assert.ok(cssSrc.includes('font-size: 16px !important;'), 'Todos os inputs/textareas/selects devem ter mínimo de 16px');

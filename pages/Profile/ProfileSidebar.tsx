@@ -18,6 +18,7 @@ import { resolveUserAvatar } from '../../modules/user/avatar.utils';
 import {
   ProfilePrivacySettings,
   canViewerSeeProfileSection,
+  resolvePublicProfileRole,
   sanitizeExternalUrl,
 } from '../../modules/user/profile.utils';
 
@@ -61,7 +62,7 @@ const ProfileSidebar: React.FC<ProfileSidebarProps> = ({
       <div className="w-full flex items-center justify-between gap-2 mb-4">
         <span className="px-3 py-1 rounded-full bg-white/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-white/10 text-[10px] font-black text-[#006c55] dark:text-emerald-400 uppercase tracking-[0.16em] inline-flex items-center gap-1.5">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-          {station ? 'Gráfica Parceira' : profileData.role || 'Estudante'}
+          {station ? 'Gráfica Parceira' : resolvePublicProfileRole(profileData)}
         </span>
 
         {isOwner && (

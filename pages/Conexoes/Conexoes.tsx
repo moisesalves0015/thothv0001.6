@@ -16,6 +16,7 @@ import KineticCard from '../../components/shared/KineticCard';
 import PlatformAdSlot from '../../components/shared/PlatformAdSlot';
 import BoxOverlayAd from '../../components/shared/BoxOverlayAd';
 import { ConnectionService } from '../../modules/connection/connection.service';
+import { saveOrbitPeopleCache } from '../../modules/connection/orbit-cache.utils';
 import { resolveUserAvatar } from '../../modules/user/avatar.utils';
 import { useProgressiveList } from '../../hooks/useProgressiveList';
 import { Author } from '../../types';
@@ -208,10 +209,24 @@ const Conexoes: React.FC = () => {
       }
 
       // Garante que contas excluídas ou suspensas NUNCA apareçam em nenhuma caixa
+      const activeConns = conns.filter(isActiveAccountAuthor);
+      const activeSuggs = suggs.filter(isActiveAccountAuthor);
       setPendingRequests(reqs.filter(isActiveAccountAuthor));
       setSentRequests(sentData.filter(isActiveAccountAuthor));
-      setConnections(conns.filter(isActiveAccountAuthor));
-      setSuggestions(suggs.filter(isActiveAccountAuthor));
+      setConnections(activeConns);
+      setSuggestions(activeSuggs);
+
+      // Atualiza cache leve da tela de carregamento com amigos + pessoas que talvez conheça
+      const orbitPool = [...activeConns, ...activeSuggs].slice(0, 6).map((person) => ({
+        id: person.id,
+        name: person.fullName || person.name || 'Estudante',
+        course: person.course || person.university || '',
+        avatar: resolveUserAvatar(person.avatar, person.fullName || person.name || 'Estudante'),
+        verified: Boolean(person.verified),
+      }));
+      if (orbitPool.length > 0) {
+        saveOrbitPeopleCache(orbitPool);
+      }
     } catch (error) {
       console.error(error);
       setErrorMsg('Não foi possível carregar suas conexões no momento.');

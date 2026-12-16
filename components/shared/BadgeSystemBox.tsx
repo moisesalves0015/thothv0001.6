@@ -62,10 +62,10 @@ const BadgeSystemBox: React.FC<BadgeSystemBoxProps> = ({ userId, isOwner = true,
           className="w-full relative bg-slate-50/50 dark:bg-slate-800/20 rounded-lg overflow-hidden shadow-inner transition-all duration-300"
           style={{ height: tileSize * (isMobile ? 16 : 8) }}
         >
-          {/* Red Line Divider for Mobile */}
-          {isMobile && (
-            <div className="absolute left-0 w-full h-[2px] bg-red-500/20 z-0 pointer-events-none flex items-center justify-center" style={{ top: `${tileSize * 8}px` }}>
-              <span className="bg-red-50 dark:bg-red-900/40 text-[8px] font-black text-red-400 px-2 uppercase tracking-widest">Limite de Quadro</span>
+          {/* Red Line Divider for Mobile — aparece somente enquanto o dono arrasta um emblema */}
+          {isMobile && isOwner && Boolean(draggingId) && (
+            <div className="absolute left-0 w-full h-[2px] bg-red-500/40 z-30 pointer-events-none flex items-center justify-center animate-in fade-in duration-150" style={{ top: `${tileSize * 8}px` }}>
+              <span className="bg-red-50 dark:bg-red-900/60 text-[8px] font-black text-red-500 dark:text-red-300 px-2 py-0.5 rounded-full uppercase tracking-widest shadow-sm">Limite de Quadro</span>
             </div>
           )}
 
@@ -142,9 +142,9 @@ const BadgeSystemBox: React.FC<BadgeSystemBoxProps> = ({ userId, isOwner = true,
     <div className="w-full h-full liquid-glass rounded-[24px] flex flex-col px-3.5 sm:px-4 pt-3.5 pb-4 shadow-2xl border border-white/40 dark:border-white/10 relative overflow-hidden select-none transition-all duration-500">
       <div className="flex items-center justify-between pb-3 flex-shrink-0">
         <div className="flex flex-col">
-          <h3 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">Mural de Ativos</h3>
+          <h3 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">Emblemas</h3>
           <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1">
-            conquistas e emblemas
+            sua coleção no mural
           </span>
         </div>
         {isOwner && (

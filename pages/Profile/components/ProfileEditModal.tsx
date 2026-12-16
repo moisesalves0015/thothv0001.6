@@ -32,6 +32,7 @@ import {
   ProfileTrajectoryItem,
   ProfileVisibility,
   resolveProfilePrivacy,
+  resolvePublicProfileRole,
   sanitizeExternalUrl,
 } from '../../../modules/user/profile.utils';
 
@@ -80,9 +81,7 @@ const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
   const [photoURL, setPhotoURL] = useState<string>(profileData?.photoURL || '');
   const currentRole = String(profileData?.role || 'Estudante');
   const isPrivilegedRole = !ALLOWED_ACADEMIC_ROLES.includes(currentRole);
-  const [academicRole, setAcademicRole] = useState<string>(
-    ALLOWED_ACADEMIC_ROLES.includes(currentRole) ? currentRole : 'Estudante'
-  );
+  const [academicRole, setAcademicRole] = useState<string>(() => resolvePublicProfileRole(profileData));
 
   // Sobre Mim & Trajetória
   const [bio, setBio] = useState<string>(profileData?.bio || '');
@@ -288,6 +287,7 @@ const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
         name: cleanName,
         fullName: cleanName,
         displayName: cleanName,
+        displayRole: ALLOWED_ACADEMIC_ROLES.includes(academicRole) ? academicRole : 'Estudante',
         certificateName: certificateName.trim() || cleanName,
         course: course.trim(),
         university: university.trim(),
@@ -510,20 +510,20 @@ const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
               />
             </div>
 
-            {!isPrivilegedRole && (
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-black uppercase tracking-wider text-slate-400">Papel Acadêmico</label>
-                <select
-                  value={academicRole}
-                  onChange={(e) => { setAcademicRole(e.target.value); markDirty(); }}
-                  className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#006c55]/30"
-                >
-                  {ALLOWED_ACADEMIC_ROLES.map((r) => (
-                    <option key={r} value={r}>{r}</option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                Status Público no Perfil
+              </label>
+              <select
+                value={academicRole}
+                onChange={(e) => { setAcademicRole(e.target.value); markDirty(); }}
+                className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#006c55]/30"
+              >
+                {ALLOWED_ACADEMIC_ROLES.map((r) => (
+                  <option key={r} value={r}>{r}</option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
       )}

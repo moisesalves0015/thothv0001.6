@@ -167,6 +167,25 @@ export function canViewerSeeProfileSection(
   }
 }
 
+export const PUBLIC_ACADEMIC_ROLES = ['Estudante', 'Professor', 'Entidade', 'Outro'] as const;
+
+/**
+ * Resolve o status acadêmico público exibido no perfil.
+ * Nunca expõe papéis internos de administração ("admin" / "moderator"),
+ * permitindo que administradores escolham livremente seu status público (Estudante, Professor, Entidade, Outro).
+ */
+export function resolvePublicProfileRole(profileData?: { displayRole?: string; role?: string } | null): string {
+  const displayRole = String(profileData?.displayRole || '').trim();
+  if ((PUBLIC_ACADEMIC_ROLES as readonly string[]).includes(displayRole)) {
+    return displayRole;
+  }
+  const role = String(profileData?.role || '').trim();
+  if ((PUBLIC_ACADEMIC_ROLES as readonly string[]).includes(role)) {
+    return role;
+  }
+  return 'Estudante';
+}
+
 export function sanitizeExternalUrl(url?: string): string {
   const clean = String(url || '').trim();
   if (!clean) return '';

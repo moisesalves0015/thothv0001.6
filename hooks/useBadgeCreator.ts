@@ -244,7 +244,7 @@ export const useBadgeCreator = () => {
 
         doc.setTextColor(255, 255, 255);
         doc.setFontSize(24);
-        doc.text("CERTIFICADO DE ATIVO DIGITAL", 105, 25, { align: 'center' });
+        doc.text("COMPROVANTE DE EMBLEMA", 105, 25, { align: 'center' });
 
         doc.setTextColor(50, 50, 50);
         doc.setFontSize(10);

@@ -77,8 +77,8 @@ const BadgeCreator: React.FC = () => {
             <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center mx-auto mb-6 shadow-xl">
               <CheckCircle2 size={40} className="text-[#006c55]" />
             </div>
-            <h2 className="text-3xl font-black text-white mb-2 uppercase tracking-tight">Ativo Registrado!</h2>
-            <p className="text-white/80 font-bold text-xs uppercase tracking-[0.2em]">{isFree ? (isAdmin ? 'Ativo Administrativo Confirmado' : 'Primeiro Ativo Grátis Vitalício') : 'Processado com Sucesso'}</p>
+            <h2 className="text-3xl font-black text-white mb-2 uppercase tracking-tight">Emblema Registrado!</h2>
+            <p className="text-white/80 font-bold text-xs uppercase tracking-[0.2em]">{isFree ? (isAdmin ? 'Emblema Administrativo Confirmado' : 'Primeiro Emblema Grátis Vitalício') : 'Processado com Sucesso'}</p>
           </div>
 
           <div className="p-12 flex flex-col items-center text-center">
@@ -133,7 +133,7 @@ const BadgeCreator: React.FC = () => {
             <ChevronLeft size={20} />
           </button>
           <div className="flex flex-col">
-            <h1 className="text-2xl font-black text-slate-900 tracking-tight leading-none dark:text-white">Fábrica de Ativos Digitais</h1>
+            <h1 className="text-2xl font-black text-slate-900 tracking-tight leading-none dark:text-white">Fábrica de Emblemas</h1>
             <p className="text-[10px] uppercase font-black text-[#006c55] tracking-widest mt-1">Passo {step} de 3 • Criação de Emblema</p>
           </div>
         </div>
@@ -228,7 +228,7 @@ const BadgeCreator: React.FC = () => {
           {step === 2 && (
             <div className="liquid-glass p-8 space-y-8 rounded-[2rem] animate-in slide-in-from-left-4 duration-500">
               <div className="space-y-2">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 dark:text-slate-300">Descrição do Ativo</label>
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 dark:text-slate-300">Descrição do Emblema</label>
                 <textarea
                   placeholder="Conte a história por trás deste emblema ou as regras para obtê-lo..."
                   value={description}
@@ -304,7 +304,7 @@ const BadgeCreator: React.FC = () => {
                 <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4 flex items-center gap-3 dark:bg-emerald-500/10 dark:border-emerald-500/20">
                   <Sparkles className="text-emerald-500" size={18} />
                   <p className="text-[11px] font-black text-emerald-600 uppercase tracking-tight">
-                    {isAdmin ? 'Acesso Administrativo: Custo Zero' : 'Primeiro Ativo Detectado: Custo Zero Aplicado!'}
+                    {isAdmin ? 'Acesso Administrativo: Custo Zero' : 'Primeiro Emblema Detectado: Custo Zero Aplicado!'}
                   </p>
                 </div>
               )}
@@ -517,7 +517,7 @@ const BadgeCreator: React.FC = () => {
             <div className="mt-8 space-y-6">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-700">
                 <div>
-                  <h4 className="text-[11px] font-black text-slate-900 uppercase dark:text-white">{name || "Novo Ativo Digital"}</h4>
+                  <h4 className="text-[11px] font-black text-slate-900 uppercase dark:text-white">{name || "Novo Emblema"}</h4>
                   <p className="text-[9px] font-bold text-slate-400 uppercase tracking-tighter dark:text-slate-300">{category} • {visibility}</p>
                 </div>
                 <div className="text-right">
@@ -552,7 +552,7 @@ const BadgeCreator: React.FC = () => {
           <div className="bg-[#006c55]/10 border border-[#006c55]/20 rounded-2xl p-6 flex items-start gap-4">
             <Info className="text-[#006c55] shrink-0 mt-0.5" size={18} />
             <p className="text-[10px] font-bold text-[#006c55] uppercase leading-relaxed tracking-tight">
-              Ao adquirir um ativo digital na Thoth, você recebe um certificado de autenticidade único. Emblemas podem ser movidos livremente em seu mural pessoal ou murais de conexões autorizadas.
+              Ao criar um emblema no Thoth, você recebe um comprovante de autenticidade único. Emblemas podem ser movidos livremente no seu mural pessoal.
             </p>
           </div>
         </div>

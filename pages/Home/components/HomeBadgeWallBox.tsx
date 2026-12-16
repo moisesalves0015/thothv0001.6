@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { ConnectionService } from '../../../modules/connection/connection.service';
+import { saveOrbitPeopleCache } from '../../../modules/connection/orbit-cache.utils';
 import BadgeSystemBox from '../../../components/shared/BadgeSystemBox';
 import { resolveUserAvatar } from '../../../modules/user/avatar.utils';
 
@@ -60,6 +61,18 @@ const HomeBadgeWallBox: React.FC = () => {
             isSelf: false,
           }));
         setFriends(mapped);
+        saveOrbitPeopleCache(
+          conns
+            .filter((c) => !c.deleted && c.status !== 'deleted' && !c.suspended)
+            .slice(0, 6)
+            .map((c) => ({
+              id: c.id,
+              name: c.fullName || c.name || 'Amigo',
+              course: c.course || c.university || '',
+              avatar: resolveUserAvatar(c.avatar, c.fullName || c.name || 'Amigo'),
+              verified: Boolean(c.verified),
+            }))
+        );
       })
       .catch(() => {
         if (active) setFriends([]);
@@ -181,10 +194,10 @@ const HomeBadgeWallBox: React.FC = () => {
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
                 <h2 className="text-[16px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none truncate group-hover:text-[#006c55] dark:group-hover:text-emerald-400 transition-colors">
-                  Mural de Ativos
+                  Emblemas
                 </h2>
                 <span className="px-2 py-0.5 rounded-full bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 text-[9.5px] font-bold uppercase tracking-wider shrink-0">
-                  {activeOwner.isSelf ? 'Meu Mural' : 'Amigo'}
+                  {activeOwner.isSelf ? 'Meus Emblemas' : 'Amigo'}
                 </span>
               </div>
               <div className="flex items-center gap-1 mt-1 min-w-0">
@@ -271,7 +284,7 @@ const HomeBadgeWallBox: React.FC = () => {
         </div>
       )}
 
-      {/* Grid real do Mural de Ativos */}
+      {/* Grid real de Emblemas */}
       <div key={activeOwner.id} className="animate-in fade-in duration-300">
         <BadgeSystemBox
           userId={activeOwner.id}

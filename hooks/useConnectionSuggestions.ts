@@ -5,6 +5,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { Author } from '../types';
 import { resolveUserAvatar } from '../modules/user/avatar.utils';
+import { saveOrbitPeopleCache } from '../modules/connection/orbit-cache.utils';
 
 export const useConnectionSuggestions = () => {
     const [suggestions, setSuggestions] = useState<Author[]>([]);
@@ -21,6 +22,17 @@ export const useConnectionSuggestions = () => {
             const list = await ConnectionService.getSuggestions(userId);
             setSuggestions(list);
             setFilteredSuggestions(list);
+            saveOrbitPeopleCache(
+                list.slice(0, 8).map((u) => ({
+                    id: u.id,
+                    name: u.name,
+                    course: u.course,
+                    university: u.university,
+                    avatar: resolveUserAvatar(u.avatar, u.name),
+                    verified: Boolean(u.verified),
+                    kind: 'suggestion' as const,
+                }))
+            );
         } catch (error) {
             console.error("Error fetching suggestions:", error);
         }
@@ -37,6 +49,17 @@ export const useConnectionSuggestions = () => {
 
             setSuggestions(list);
             setFilteredSuggestions(list);
+            saveOrbitPeopleCache(
+                list.slice(0, 8).map((u) => ({
+                    id: u.id,
+                    name: u.name,
+                    course: u.course,
+                    university: u.university,
+                    avatar: resolveUserAvatar(u.avatar, u.name),
+                    verified: Boolean(u.verified),
+                    kind: 'suggestion' as const,
+                }))
+            );
 
             if (userSnap.exists()) {
                 const data = userSnap.data();

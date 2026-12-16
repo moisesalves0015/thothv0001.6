@@ -7,6 +7,7 @@ import {
   canViewerAccessProfile,
   canViewerSeeProfileSection,
   resolveProfilePrivacy,
+  resolvePublicProfileRole,
   sanitizeExternalUrl,
 } from '../modules/user/profile.utils.ts';
 
@@ -105,4 +106,44 @@ test('Perfil Mobile + Desktop: botões Editar e Compartilhar no topo, caixas na 
   assert.ok(overlaySrc.includes('DEFAULT_COUNTDOWN_SECONDS = 10'), 'BoxOverlayAd deve usar contagem de 10 segundos');
   assert.ok(overlaySrc.includes('scale: 0.06'), 'BoxOverlayAd deve surgir crescendo lentamente a partir do centro');
   assert.ok(overlaySrc.includes("transformOrigin: '50% 50%'"), 'BoxOverlayAd deve expandir a partir do ponto central da caixa');
+});
+
+test('Certificados em terceiros, status público de Admin e AppLoadingPage orbital minimalista', () => {
+  // 1. Admin nunca exibe "admin" no perfil público e pode escolher displayRole
+  assert.equal(resolvePublicProfileRole({ role: 'admin' }), 'Estudante');
+  assert.equal(resolvePublicProfileRole({ role: 'moderator' }), 'Estudante');
+  assert.equal(resolvePublicProfileRole({ role: 'admin', displayRole: 'Professor' }), 'Professor');
+  assert.equal(resolvePublicProfileRole({ role: 'admin', displayRole: 'Entidade' }), 'Entidade');
+  assert.equal(resolvePublicProfileRole({ role: 'Estudante' }), 'Estudante');
+
+  const sidebarSrc = readRepoFile('pages/Profile/ProfileSidebar.tsx');
+  assert.ok(sidebarSrc.includes('resolvePublicProfileRole'), 'ProfileSidebar deve usar resolvePublicProfileRole');
+
+  const modalSrc = readRepoFile('pages/Profile/components/ProfileEditModal.tsx');
+  assert.ok(modalSrc.includes('Status Público no Perfil'), 'ProfileEditModal deve permitir escolher Status Público no Perfil');
+  assert.ok(modalSrc.includes('displayRole'), 'ProfileEditModal deve persistir displayRole sem alterar permissões admin');
+
+  // 2. Certificados de terceiros devem filtrar status == valid na query do Firestore
+  const profileSrc = readRepoFile('pages/Profile/Profile.tsx');
+  assert.ok(
+    profileSrc.includes("where('status', '==', 'valid')"),
+    'Listener de certificados no Profile deve filtrar status == valid para não ser bloqueado pelas Firestore Rules em perfis de terceiros'
+  );
+
+  // 3. AppLoadingPage multi-orbital com mini cards limpos só de foto real (sem iniciais e sem texto/botões), elementos abstratos e logo sem fundo
+  const loadingSrc = readRepoFile('components/AppLoadingPage.tsx');
+  assert.ok(loadingSrc.includes('readOrbitPeopleCache'), 'AppLoadingPage deve ler cache instantâneo de pessoas para órbita');
+  assert.ok(loadingSrc.includes('MiniOrbitPhotoCard'), 'AppLoadingPage deve renderizar mini cards limpos apenas com a foto');
+  assert.ok(!loadingSrc.includes('buildInitialsAvatarUrl'), 'AppLoadingPage não deve exibir avatares de iniciais antes/no lugar das fotos');
+  assert.ok(loadingSrc.includes('thoth-logo-breathe'), 'AppLoadingPage deve pulsar a logo no centro');
+  assert.ok(loadingSrc.includes('thoth-orbit-spin-inner') && loadingSrc.includes('thoth-orbit-spin-mid') && loadingSrc.includes('thoth-orbit-spin'), 'AppLoadingPage deve possuir múltiplas órbitas concêntricas');
+  assert.ok(loadingSrc.includes('--orbit-r3'), 'AppLoadingPage deve ter raios concêntricos ampliados');
+  assert.ok(!loadingSrc.includes('rounded-[26px] bg-white/85'), 'Logo central não deve ter caixa de background');
+  assert.ok(!loadingSrc.includes('Thoth University • 2024'), 'AppLoadingPage não deve manter rodapé antigo pesado');
+
+  const orbitCacheSrc = readRepoFile('modules/connection/orbit-cache.utils.ts');
+  assert.ok(orbitCacheSrc.includes('isRealOrbitPhotoUrl'), 'Cache orbital deve aceitar apenas fotos reais e ignorar iniciais');
+
+  const suggestionsHookSrc = readRepoFile('hooks/useConnectionSuggestions.ts');
+  assert.ok(suggestionsHookSrc.includes('saveOrbitPeopleCache'), 'useConnectionSuggestions deve alimentar o cache orbital com sugestões');
 });

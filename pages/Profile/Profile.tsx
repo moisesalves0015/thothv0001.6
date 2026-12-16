@@ -29,7 +29,7 @@ import { ChatShareService } from '../../modules/chat/chat-share.service';
 import BadgeSystemBox from '../../components/shared/BadgeSystemBox';
 import SidebarFeed from '../../components/shared/SidebarFeed';
 import CertificatePreviewCard, { ProfileCertificateRecord } from '../../components/shared/CertificatePreviewCard';
-import { collection, onSnapshot, doc, getDoc } from 'firebase/firestore';
+import { collection, onSnapshot, doc, getDoc, query, where } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { UserService } from '../../modules/user/user.service';
 import { ConnectionService } from '../../modules/connection/connection.service';
@@ -171,17 +171,23 @@ const Profile: React.FC = () => {
           setLoading(false);
         });
 
-        // Carrega certificados válidos emitidos pelo Thoth
-        const certsRef = collection(db, 'users', resolvedUid, 'certificates');
+        // Carrega certificados válidos emitidos pelo Thoth (filtro explícito satisfaz Firestore Rules para terceiros)
+        const certsQuery = query(
+          collection(db, 'users', resolvedUid, 'certificates'),
+          where('status', '==', 'valid')
+        );
         unsubscribeCertificates = onSnapshot(
-          certsRef,
+          certsQuery,
           (snap) => {
             const validCerts: ProfileCertificateRecord[] = snap.docs
               .map((d) => ({ id: d.id, ...(d.data() as any) }))
               .filter((c) => c.status !== 'revoked');
             setCertificates(validCerts);
           },
-          () => setCertificates([])
+          (err) => {
+            console.warn('[Profile] Aviso ao ler certificados:', err?.code || err);
+            setCertificates([]);
+          }
         );
       } catch (error) {
         console.error('Erro ao carregar perfil:', error);
@@ -420,7 +426,7 @@ const Profile: React.FC = () => {
               <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mb-3">
                 <Lock size={20} />
               </div>
-              <h3 className={HOME_TITLE_CLASS}>Mural de Ativos Restrito</h3>
+              <h3 className={HOME_TITLE_CLASS}>Emblemas Restritos</h3>
               <span className={HOME_SUBTITLE_CLASS}>privacidade configurada pelo titular</span>
             </div>
           )}

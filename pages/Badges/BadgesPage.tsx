@@ -23,7 +23,7 @@ const BadgesPage: React.FC = () => {
                     <h1 className="text-[28px] md:text-[32px] font-black text-slate-900 dark:text-white tracking-tight leading-tight flex items-center gap-2">
                         Emblemas
                     </h1>
-                    <p className="text-slate-500 dark:text-slate-400 text-sm font-bold uppercase tracking-widest">Gerencie sua coleção de ativos</p>
+                    <p className="text-slate-500 dark:text-slate-400 text-sm font-bold uppercase tracking-widest">Gerencie sua coleção de emblemas</p>
                 </div>
 
                 <div className="flex items-center gap-2 ml-auto">
