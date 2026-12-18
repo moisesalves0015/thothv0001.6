@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { HashRouter as Router, Routes, Route, Navigate, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -115,9 +116,9 @@ const AppRoutes: React.FC = () => {
   useEffect(() => {
     const hasActiveProfile = Boolean(
       userProfile &&
-        userProfile.deleted !== true &&
-        userProfile.status !== 'deleted' &&
-        (userProfile.email || userProfile.fullName || userProfile.name || userProfile.username)
+      userProfile.deleted !== true &&
+      userProfile.status !== 'deleted' &&
+      (userProfile.email || userProfile.fullName || userProfile.name || userProfile.username)
     );
     if (!user?.uid || !hasActiveProfile) return;
 
@@ -125,7 +126,7 @@ const AppRoutes: React.FC = () => {
       PushNotificationService.isSupported() &&
       PushNotificationService.getPermissionStatus() === 'granted'
     ) {
-      PushNotificationService.syncTokenSilently(user.uid).catch(() => {});
+      PushNotificationService.syncTokenSilently(user.uid).catch(() => { });
     }
 
     const seenPushIds = new Set<string>();
@@ -195,50 +196,50 @@ const AppRoutes: React.FC = () => {
     <Suspense fallback={<AppLoadingPage />}>
       <ErrorBoundary>
         <SystemAccessGuard>
-        <Routes>
-          <Route path="/" element={<Landing />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
-          <Route path="/pd/:stationId" element={<PrintShopPage />} />
-          <Route path="/printers/login" element={<PrinterLogin />} />
-          <Route path="/printers/dashboard" element={<PrinterDashboard />} />
-          <Route
-            path="/portal-ultra-secreto-thoth-crm/*"
-            element={
-              <AdminRoute allowedRoles={['admin', 'moderator']}>
-                <AdminPortal />
-              </AdminRoute>
-            }
-          />
-          <Route element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
-            <Route path="/home" element={<Home />} />
-            <Route path="/estudos" element={<Estudos />} />
-            <Route path="/disciplinas" element={<Disciplinas />} />
-            <Route path="/disciplinas/:id" element={<SubjectDetail />} />
-            <Route path="/explorar" element={<SearchPage />} />
-            <Route path="/conexoes" element={<Conexoes />} />
-            <Route path="/eventos" element={<Eventos />} />
-            <Route path="/eventos/:id" element={<EventDetail />} />
-            <Route path="/pesquisas" element={<Pesquisas />} />
-            <Route path="/vagas" element={<Vagas />} />
-            <Route path="/badges" element={<BadgesPage />} />
-            <Route path="/badges/create" element={<BadgeCreator />} />
-            <Route path="/perfil" element={<Profile />} />
-            <Route path="/comunidades" element={<Comunidades />} />
-            <Route path="/comunidades/:id" element={<CommunityDetail />} />
+          <Routes>
+            <Route path="/" element={<Landing />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/signup" element={<Signup />} />
+            <Route path="/pd/:stationId" element={<PrintShopPage />} />
+            <Route path="/printers/login" element={<PrinterLogin />} />
+            <Route path="/printers/dashboard" element={<PrinterDashboard />} />
+            <Route
+              path="/portal-ultra-secreto-thoth-crm/*"
+              element={
+                <AdminRoute allowedRoles={['admin', 'moderator']}>
+                  <AdminPortal />
+                </AdminRoute>
+              }
+            />
+            <Route element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
+              <Route path="/home" element={<Home />} />
+              <Route path="/estudos" element={<Estudos />} />
+              <Route path="/disciplinas" element={<Disciplinas />} />
+              <Route path="/disciplinas/:id" element={<SubjectDetail />} />
+              <Route path="/explorar" element={<SearchPage />} />
+              <Route path="/conexoes" element={<Conexoes />} />
+              <Route path="/eventos" element={<Eventos />} />
+              <Route path="/eventos/:id" element={<EventDetail />} />
+              <Route path="/pesquisas" element={<Pesquisas />} />
+              <Route path="/vagas" element={<Vagas />} />
+              <Route path="/badges" element={<BadgesPage />} />
+              <Route path="/badges/create" element={<BadgeCreator />} />
+              <Route path="/perfil" element={<Profile />} />
+              <Route path="/comunidades" element={<Comunidades />} />
+              <Route path="/comunidades/:id" element={<CommunityDetail />} />
 
-            {/* Rota dinâmica para perfis de usuário (ex: thoth.com/moises) */}
-            <Route path="/:username" element={<Profile />} />
+              {/* Rota dinâmica para perfis de usuário (ex: thoth.com/moises) */}
+              <Route path="/:username" element={<Profile />} />
 
-            <Route path="/mensagens" element={<Mensagens />} />
-            <Route path="/notificacoes" element={<Notificacoes />} />
-            <Route path="/onboarding" element={<Onboarding />} />
-            <Route path="/configuracoes" element={<Settings />} />
-            <Route path="/suporte" element={<Support />} />
-            <Route path="/calendario" element={<Calendario />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/home" replace />} />
-        </Routes>
+              <Route path="/mensagens" element={<Mensagens />} />
+              <Route path="/notificacoes" element={<Notificacoes />} />
+              <Route path="/onboarding" element={<Onboarding />} />
+              <Route path="/configuracoes" element={<Settings />} />
+              <Route path="/suporte" element={<Support />} />
+              <Route path="/calendario" element={<Calendario />} />
+            </Route>
+            <Route path="*" element={<Navigate to="/home" replace />} />
+          </Routes>
         </SystemAccessGuard>
       </ErrorBoundary>
     </Suspense>

@@ -178,11 +178,51 @@ const Profile: React.FC = () => {
         );
         unsubscribeCertificates = onSnapshot(
           certsQuery,
-          (snap) => {
-            const validCerts: ProfileCertificateRecord[] = snap.docs
+          async (snap) => {
+            const rawCerts: ProfileCertificateRecord[] = snap.docs
               .map((d) => ({ id: d.id, ...(d.data() as any) }))
               .filter((c) => c.status !== 'revoked');
-            setCertificates(validCerts);
+
+            // Hidrata certificados legados (ou cujo template salvo não trouxe assinaturas/logos)
+            // a partir do modelo oficial salvo no evento, preservando a edição específica do certificado
+            const hydratedCerts = await Promise.all(
+              rawCerts.map(async (cert) => {
+                const eventRefId = cert.eventId || cert.id;
+                const tpl = cert.template || {};
+                const needsEventTemplate =
+                  Boolean(eventRefId) &&
+                  (!Array.isArray(tpl.signatories) ||
+                    tpl.signatories.length === 0 ||
+                    !Array.isArray(tpl.logos));
+                if (!needsEventTemplate) return cert;
+                try {
+                  const evSnap = await getDoc(doc(db, 'events', eventRefId));
+                  if (!evSnap.exists()) return cert;
+                  const evData = evSnap.data() as any;
+                  const evTpl = evData.certificateTemplate || {};
+                  return {
+                    ...cert,
+                    template: {
+                      ...evTpl,
+                      speakersList: evTpl.speakersList ?? evData.speakersList ?? [],
+                      organizersList: evTpl.organizersList ?? evData.organizersList ?? [],
+                      ...tpl,
+                      signatories:
+                        Array.isArray(tpl.signatories) && tpl.signatories.length > 0
+                          ? tpl.signatories
+                          : evTpl.signatories || [],
+                      logos:
+                        Array.isArray(tpl.logos) && tpl.logos.length > 0
+                          ? tpl.logos
+                          : evTpl.logos || [],
+                    },
+                  };
+                } catch {
+                  return cert;
+                }
+              })
+            );
+            setCertificates(hydratedCerts);
           },
           (err) => {
             console.warn('[Profile] Aviso ao ler certificados:', err?.code || err);
@@ -804,7 +844,13 @@ const Profile: React.FC = () => {
               {certificates.length > 0 ? (
                 <div className="flex gap-4 overflow-x-auto pb-1.5 no-scrollbar">
                   {certificates.map((cert) => (
-                    <CertificatePreviewCard key={cert.id} certificate={cert} />
+                    <CertificatePreviewCard
+                      key={cert.id}
+                      certificate={{
+                        ...cert,
+                        participantPhotoURL: cert.participantPhotoURL || profileData.photoURL,
+                      }}
+                    />
                   ))}
                 </div>
               ) : (

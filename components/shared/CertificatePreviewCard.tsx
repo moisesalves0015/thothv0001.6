@@ -1,5 +1,5 @@
-import React from 'react';
-import { Download } from 'lucide-react';
+import React, { useState } from 'react';
+import { Download, Expand, X } from 'lucide-react';
 import {
   CertificateTemplateConfig,
   DEFAULT_CERTIFICATE_TEMPLATE,
@@ -8,12 +8,14 @@ import {
   generateCertificatePdfBlob,
   triggerPdfDownload,
 } from '../../modules/events/certificate.pdf';
+import CertificateDocumentView from './CertificateDocumentView';
 
 export interface ProfileCertificateRecord {
   id: string;
   eventId?: string;
   eventTitle: string;
   participantName: string;
+  participantPhotoURL?: string;
   verificationCode?: string;
   workloadHours?: number;
   pdfUrl?: string;
@@ -27,23 +29,33 @@ interface CertificatePreviewCardProps {
 }
 
 /**
- * Renderiza exclusivamente o certificado A4 gerado em código (sem caixa ou título externo),
- * pronto para visualização limpa no perfil e download direto em PDF ao clicar.
+ * Renderiza o certificado A4 100% fiel ao modelo salvo no editor do evento
+ * (assinaturas, logos, palestrantes, organizadores, cores, orientação e selo),
+ * escalado proporcionalmente para o card de perfil com visualização ampliada e download PDF.
  */
 const CertificatePreviewCard: React.FC<CertificatePreviewCardProps> = ({ certificate }) => {
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+
   const tpl: CertificateTemplateConfig = {
     ...DEFAULT_CERTIFICATE_TEMPLATE,
     ...(certificate.template || {}),
   };
 
-  const isDarkStyle = tpl.visualStyle === 'emerald_dark';
-  const accent = tpl.accentColor || '#006c55';
+  const isPortrait = tpl.orientation === 'portrait';
   const formattedDate = certificate.date
     ? new Date(`${certificate.date}T12:00:00`).toLocaleDateString('pt-BR')
     : '';
   const hours = certificate.workloadHours ?? tpl.workloadHours ?? 0;
 
-  const handleDownload = () => {
+  // Dimensões canônicas do editor A4 e escala exata para o card horizontal do perfil
+  const canonicalWidth = isPortrait ? 330 : 520;
+  const canonicalHeight = isPortrait ? Math.round((330 * 297) / 210) : Math.round((520 * 210) / 297);
+  const displayWidth = isPortrait ? 196 : 310;
+  const scale = displayWidth / canonicalWidth;
+  const displayHeight = Math.round(canonicalHeight * scale);
+
+  const handleDownload = (e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
     if (certificate.pdfUrl) {
       window.open(certificate.pdfUrl, '_blank', 'noopener,noreferrer');
       return;
@@ -52,7 +64,8 @@ const CertificatePreviewCard: React.FC<CertificatePreviewCardProps> = ({ certifi
       participantName: certificate.participantName || 'Participante',
       eventTitle: certificate.eventTitle || 'Evento Thoth',
       eventDateFormatted: formattedDate || new Date().toLocaleDateString('pt-BR'),
-      verificationCode: certificate.verificationCode || `THOTH-${certificate.id.slice(0, 6).toUpperCase()}`,
+      verificationCode:
+        certificate.verificationCode || `THOTH-${certificate.id.slice(0, 6).toUpperCase()}`,
       template: tpl,
     });
     const safeSlug = (certificate.eventTitle || 'certificado')
@@ -63,87 +76,118 @@ const CertificatePreviewCard: React.FC<CertificatePreviewCardProps> = ({ certifi
   };
 
   return (
-    <button
-      type="button"
-      onClick={handleDownload}
-      title={`Baixar certificado: ${certificate.eventTitle}`}
-      className="group relative w-[285px] sm:w-[310px] shrink-0 aspect-[297/210] rounded-xl shadow-md hover:shadow-xl hover:-translate-y-0.5 transition-all p-3.5 flex flex-col justify-between text-center overflow-hidden select-none text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006c55]"
-      style={{
-        backgroundColor: isDarkStyle ? '#0a1c18' : tpl.backgroundColor || '#ffffff',
-        backgroundImage:
-          tpl.visualStyle === 'academic_classic'
-            ? 'radial-gradient(rgba(0,108,85,0.08) 1px, transparent 1px)'
-            : 'radial-gradient(rgba(0,108,85,0.14) 1px, transparent 1px)',
-        backgroundSize: '12px 12px',
-        color: isDarkStyle ? '#f1f5f9' : tpl.textColor || '#0f172a',
-        fontFamily:
-          tpl.fontFamily === 'times'
-            ? 'Georgia, serif'
-            : tpl.fontFamily === 'courier'
-              ? 'monospace'
-              : 'Inter, sans-serif',
-      }}
-    >
-      {/* Faixa lateral dupla + Orbes decorativos */}
-      <div className="absolute inset-y-0 left-0 w-1.5" style={{ backgroundColor: accent }} />
-      <div className="absolute inset-y-0 left-1.5 w-[2px] bg-amber-400" />
-      {tpl.visualStyle !== 'academic_classic' && (
-        <>
-          <div className="pointer-events-none absolute -top-6 -left-5 w-16 h-16 rounded-full bg-emerald-400/20 blur-md" />
-          <div className="pointer-events-none absolute -bottom-7 -right-5 w-20 h-20 rounded-full bg-amber-400/20 blur-md" />
-        </>
-      )}
-
-      {/* Selo oficial THOTH */}
+    <>
       <div
-        className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full border border-amber-400 flex flex-col items-center justify-center text-white shadow-sm z-10"
-        style={{ backgroundColor: accent }}
+        role="button"
+        tabIndex={0}
+        onClick={() => setIsLightboxOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setIsLightboxOpen(true);
+          }
+        }}
+        title={`Visualizar certificado: ${certificate.eventTitle}`}
+        style={{ width: `${displayWidth}px`, height: `${displayHeight}px` }}
+        className={`group relative shrink-0 rounded-xl shadow-md hover:shadow-xl hover:-translate-y-0.5 transition-all overflow-hidden select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006c55] ${
+          isPortrait ? 'aspect-[210/297]' : 'aspect-[297/210]'
+        }`}
       >
-        <span className="text-[5.5px] font-black leading-none">THOTH</span>
-        <span className="text-[4px] opacity-85 uppercase">Oficial</span>
-      </div>
-
-      {/* Ação sutil de download no hover */}
-      <div className="absolute bottom-2 right-2 z-20 opacity-0 group-hover:opacity-100 transition-opacity px-2 py-1 rounded-lg bg-slate-900/80 text-white text-[9.5px] font-semibold inline-flex items-center gap-1 backdrop-blur-sm">
-        <Download size={10} /> PDF
-      </div>
-
-      {/* Cabeçalho institucional */}
-      <div className="relative z-10 w-full text-center pl-2 pr-7 space-y-0.5">
-        <p
-          className="text-[6.5px] font-bold uppercase tracking-widest truncate"
-          style={{ color: isDarkStyle ? '#6ee7b7' : accent }}
+        {/* Canvas A4 canônico escalado 1:1 para manter assinaturas, logos e tipografia idênticos ao editor */}
+        <div
+          style={{
+            width: `${canonicalWidth}px`,
+            height: `${canonicalHeight}px`,
+            transform: `scale(${scale})`,
+            transformOrigin: 'top left',
+          }}
         >
-          {tpl.institutionName}
-        </p>
-        <p className="text-[10.5px] font-bold tracking-tight truncate">{tpl.headerSubtitle}</p>
-        <div className="w-10 h-[2px] bg-amber-400 mx-auto rounded-full" />
+          <CertificateDocumentView
+            template={tpl}
+            participantName={certificate.participantName || 'Participante'}
+            participantPhotoURL={certificate.participantPhotoURL}
+            eventTitle={certificate.eventTitle || 'Evento Thoth'}
+            formattedDate={formattedDate}
+            verificationCode={certificate.verificationCode}
+            workloadHours={hours}
+            className="w-full h-full"
+          />
+        </div>
+
+        {/* Ações sutis no hover: Ampliar e Baixar PDF */}
+        <div className="absolute bottom-2 right-2 z-20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5">
+          <span className="px-2 py-1 rounded-lg bg-slate-900/80 text-white text-[9.5px] font-semibold inline-flex items-center gap-1 backdrop-blur-sm">
+            <Expand size={10} /> Ver
+          </span>
+          <button
+            type="button"
+            onClick={handleDownload}
+            className="px-2 py-1 rounded-lg bg-[#006c55] hover:bg-[#005a46] text-white text-[9.5px] font-semibold inline-flex items-center gap-1 shadow-md"
+          >
+            <Download size={10} /> PDF
+          </button>
+        </div>
       </div>
 
-      {/* Corpo do certificado */}
-      <div className="relative z-10 w-full text-center pl-2 space-y-0.5 my-0.5">
-        <p className="text-[7px] opacity-70 truncate">{tpl.titleText}</p>
-        <p
-          className="text-[12.5px] font-bold leading-tight truncate px-1"
-          style={{ color: isDarkStyle ? '#34d399' : accent }}
+      {/* Visualização ampliada 100% fiel + download oficial */}
+      {isLightboxOpen && (
+        <div
+          className="fixed inset-0 z-[130] bg-slate-950/65 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
+          onClick={() => setIsLightboxOpen(false)}
         >
-          {certificate.participantName}
-        </p>
-        <p className="text-[7.2px] leading-snug opacity-85 line-clamp-2 px-2">
-          {tpl.bodyPrefix} &ldquo;{certificate.eventTitle}&rdquo;
-          {formattedDate ? `, em ${formattedDate}` : ''}
-          {hours > 0 ? ` (${hours}h)` : ''}.
-        </p>
-      </div>
+          <div
+            className="w-full max-w-3xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-3xl border border-white/40 dark:border-white/10 shadow-2xl p-4 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#006c55] dark:text-emerald-400">
+                  Certificado Oficial Emitido no Thoth
+                </p>
+                <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">
+                  {certificate.eventTitle}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  className="h-9 px-3.5 rounded-full bg-[#006c55] hover:bg-[#005a46] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95"
+                >
+                  <Download size={14} />
+                  <span>Baixar PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsLightboxOpen(false)}
+                  className="w-9 h-9 rounded-full bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors"
+                  title="Fechar"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
 
-      {/* Rodapé do certificado */}
-      <div className="relative z-10 w-full pl-2 flex items-center justify-between text-[6px] opacity-70 pt-1 border-t border-current/10">
-        <span className="truncate max-w-[130px] font-mono">
-          {certificate.verificationCode || 'THOTH-VERIFICADO'}
-        </span>
-        <span className="font-bold uppercase">Emitido no Thoth</span>
-      </div>
-    </button>
+            <div className="w-full overflow-x-auto flex justify-center py-2">
+              <CertificateDocumentView
+                template={tpl}
+                participantName={certificate.participantName || 'Participante'}
+                participantPhotoURL={certificate.participantPhotoURL}
+                eventTitle={certificate.eventTitle || 'Evento Thoth'}
+                formattedDate={formattedDate}
+                verificationCode={certificate.verificationCode}
+                workloadHours={hours}
+                className={
+                  isPortrait
+                    ? 'w-full max-w-[380px] aspect-[210/297]'
+                    : 'w-full max-w-[660px] aspect-[297/210]'
+                }
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 };
 

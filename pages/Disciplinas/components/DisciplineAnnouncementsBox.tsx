@@ -232,6 +232,115 @@ const DisciplineAnnouncementsBox: React.FC<DisciplineAnnouncementsBoxProps> = ({
                 : 'Comunicados oficiais dos professores aparecerão aqui.'}
             </p>
           </div>
+        ) : isSingleMode ? (
+          <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar py-1 px-0.5">
+            {announcements.map((ann) => {
+              const isImportant = ann.priority === 'important';
+              const reactions = ((ann as any).reactions || {}) as Record<string, string[]>;
+              const understood = reactions.understood || [];
+              const isUnderstood = Boolean(user?.uid && understood.includes(user.uid));
+              return (
+                <article
+                  key={ann.id}
+                  onClick={() => setSelectedAnnouncement(ann)}
+                  className="thoth-card-surface select-none flex-shrink-0 snap-center sm:snap-start w-[min(80vw,272px)] sm:w-[272px] min-h-[178px] flex flex-col justify-between bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-[22px] p-3.5 border border-slate-200/70 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition-all cursor-pointer"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <img
+                          src={
+                            ann.authorAvatar ||
+                            `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(ann.authorName)}`
+                          }
+                          alt={ann.authorName}
+                          className="w-8 h-8 rounded-full object-cover border border-white dark:border-slate-700 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <h4 className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">
+                            {ann.authorName}
+                          </h4>
+                          <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500 tabular-nums mt-0.5">
+                            {formatDateBadge(ann.createdAt)}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full border text-[9.5px] font-semibold shrink-0 ${
+                          isImportant
+                            ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20'
+                            : 'bg-[#006c55]/10 text-[#006c55] dark:text-emerald-300 border-[#006c55]/20'
+                        }`}
+                      >
+                        {isImportant ? 'Importante' : 'Aviso'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      {ann.title && (
+                        <h5 className="text-[13.5px] font-semibold text-slate-900 dark:text-white tracking-[-0.01em] leading-snug line-clamp-1">
+                          {ann.title}
+                        </h5>
+                      )}
+                      <p className="text-[12px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2">
+                        {ann.content}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Dock flutuante único padronizado com o PostCard */}
+                  <div className="flex items-center justify-between pt-2.5 mt-2.5 border-t border-slate-100 dark:border-white/10">
+                    <div className="inline-flex items-center gap-2.5 px-3 py-1 rounded-full bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200/60 dark:border-white/10">
+                      <button
+                        type="button"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          if (!user?.uid) return;
+                          try {
+                            const updated = await DisciplineService.toggleAnnouncementReaction(
+                              ann.disciplineId,
+                              ann.id,
+                              user.uid,
+                              'understood'
+                            );
+                            setAnnouncements((prev) =>
+                              prev.map((a) => (a.id === ann.id ? ({ ...a, reactions: updated } as any) : a))
+                            );
+                          } catch {
+                            toast.error('Erro ao reagir ao aviso.');
+                          }
+                        }}
+                        className={`flex items-center gap-1.5 transition-colors ${
+                          isUnderstood
+                            ? 'text-[#006c55] dark:text-emerald-400'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-[#006c55]'
+                        }`}
+                        title="Confirmar que entendeu"
+                      >
+                        <ThumbsUp size={13.5} strokeWidth={2.1} fill={isUnderstood ? 'currentColor' : 'none'} />
+                        <span className="text-[11px] font-semibold tabular-nums">
+                          {understood.length > 0 ? understood.length : 'Ciente'}
+                        </span>
+                      </button>
+                      <span className="w-px h-3 bg-slate-200/90 dark:bg-white/10" />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDrawerAnnouncement(ann);
+                        }}
+                        className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400 transition-colors"
+                        title="Comentar aviso"
+                      >
+                        <MessageCircle size={14} strokeWidth={2.1} />
+                        <span className="text-[11px] font-semibold">Comentar</span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         ) : (
           announcements.map((ann) => {
             const isImportant = ann.priority === 'important';
@@ -341,14 +450,14 @@ const DisciplineAnnouncementsBox: React.FC<DisciplineAnnouncementsBoxProps> = ({
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder="Assunto (opcional)"
-                className="w-full h-9 px-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 text-[12.5px] font-medium text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-[#006c55] dark:focus:border-emerald-400"
+                className="w-full h-10 px-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 text-[16px] font-medium text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-[#006c55] dark:focus:border-emerald-400"
               />
 
               <textarea
                 value={newContent}
                 onChange={(e) => setNewContent(e.target.value)}
                 placeholder="Escreva o aviso para os alunos..."
-                className="w-full h-24 p-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 text-[12.5px] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 outline-none focus:border-[#006c55] dark:focus:border-emerald-400 resize-none"
+                className="w-full h-24 p-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-white/10 text-[16px] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 outline-none focus:border-[#006c55] dark:focus:border-emerald-400 resize-none"
               />
             </div>
 

@@ -12,6 +12,7 @@ import {
     orderBy,
     serverTimestamp,
     arrayUnion,
+    arrayRemove,
     getDoc,
     setDoc,
     limit
@@ -27,6 +28,7 @@ import {
     DisciplineAnnouncement,
 } from "../../types";
 import { ChatService } from "../chat/chat.service";
+import { resolveUserAvatar } from "../user/avatar.utils";
 
 export class DisciplineService {
     private static COLLECTION = "disciplines";
@@ -564,24 +566,27 @@ export class DisciplineService {
     }
 
     /**
-     * Busca os perfis dos membros de uma disciplina
+     * Busca os perfis dos membros de uma disciplina (com avatar unificado e dados para ConnectionCard)
      */
     static async getDisciplineMembers(memberIds: string[]): Promise<Author[]> {
         if (!memberIds || memberIds.length === 0) return [];
         
         const members: Author[] = [];
-        // Firestore 'in' query has a limit of 10 items, so we'll fetch in chunks or individually
-        // For simplicity and to handle more than 10, we'll fetch individually (cached by browser usually)
         for (const uid of memberIds) {
             const userRef = doc(db, "users", uid);
             const userSnap = await getDoc(userRef);
             if (userSnap.exists()) {
                 const data = userSnap.data();
+                if (data.deleted === true || data.status === 'deleted') continue;
+                const displayName = data.fullName || data.name || 'Estudante';
                 members.push({
                     id: userSnap.id,
-                    name: data.name || data.fullName,
-                    username: data.username,
-                    avatar: data.photoURL || data.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${uid}`
+                    name: displayName,
+                    username: data.username || '',
+                    avatar: resolveUserAvatar(data.photoURL || data.avatar, displayName),
+                    course: data.course || '',
+                    university: data.university || '',
+                    verified: Boolean(data.verified),
                 } as Author);
             }
         }
@@ -677,7 +682,7 @@ export class DisciplineService {
         disciplineId: string,
         payload: {
             itemId: string;
-            itemType: 'material' | 'lesson' | 'announcement';
+            itemType: 'material' | 'lesson' | 'announcement' | 'assignment' | 'evaluation' | 'faq' | 'reminder';
             authorId: string;
             authorName: string;
             authorRole?: string;
@@ -694,7 +699,59 @@ export class DisciplineService {
     }
 
     /**
-     * Nota pessoal privada do aluno em um material, aula ou aviso (fichamento/resumo sem upload de arquivo)
+     * Conta comentários por itemId na disciplina (para exibir contadores nos cards sociais)
+     */
+    static async getItemCommentCounts(disciplineId: string): Promise<Record<string, number>> {
+        try {
+            const snap = await getDocs(collection(db, this.COLLECTION, disciplineId, 'itemComments'));
+            const counts: Record<string, number> = {};
+            snap.docs.forEach((d) => {
+                const itemId = (d.data() as any)?.itemId;
+                if (itemId) counts[itemId] = (counts[itemId] || 0) + 1;
+            });
+            return counts;
+        } catch {
+            return {};
+        }
+    }
+
+    /**
+     * Reações sociais (curtir, ciente, útil, dúvida) para qualquer item da disciplina
+     */
+    static async getAllItemReactions(
+        disciplineId: string
+    ): Promise<Record<string, Record<string, string[]>>> {
+        try {
+            const snap = await getDocs(collection(db, this.COLLECTION, disciplineId, 'itemReactions'));
+            const map: Record<string, Record<string, string[]>> = {};
+            snap.docs.forEach((d) => {
+                map[d.id] = (d.data() as any)?.reactions || {};
+            });
+            return map;
+        } catch {
+            return {};
+        }
+    }
+
+    static async toggleItemReaction(
+        disciplineId: string,
+        itemId: string,
+        userId: string,
+        reactionKey: 'like' | 'acknowledged' | 'useful' | 'question'
+    ): Promise<Record<string, string[]>> {
+        const ref = doc(db, this.COLLECTION, disciplineId, 'itemReactions', itemId);
+        const snap = await getDoc(ref);
+        const current = (snap.exists() ? (snap.data() as any).reactions : {}) || {};
+        const list: string[] = Array.isArray(current[reactionKey]) ? current[reactionKey] : [];
+        const exists = list.includes(userId);
+        const updatedList = exists ? list.filter((id) => id !== userId) : [...list, userId];
+        const nextReactions = { ...current, [reactionKey]: updatedList };
+        await setDoc(ref, { reactions: nextReactions, updatedAt: Date.now() }, { merge: true });
+        return nextReactions;
+    }
+
+    /**
+     * Nota pessoal privada do aluno em qualquer item da disciplina (fichamento/resumo sem upload de arquivo)
      */
     static async getPersonalNote(
         disciplineId: string,
@@ -710,7 +767,7 @@ export class DisciplineService {
         disciplineId: string,
         userId: string,
         itemId: string,
-        itemType: 'material' | 'lesson' | 'announcement',
+        itemType: 'material' | 'lesson' | 'announcement' | 'assignment' | 'evaluation' | 'faq' | 'reminder',
         content: string
     ): Promise<void> {
         const noteRef = doc(db, this.COLLECTION, disciplineId, 'personalNotes', `${userId}_${itemId}`);
@@ -721,6 +778,42 @@ export class DisciplineService {
             content: content.trim(),
             updatedAt: Date.now(),
         }, { merge: true });
+    }
+
+    /**
+     * Atualiza metadados gerais da disciplina (nome, descrição, sala, semestre, cor tema, status)
+     */
+    static async updateDisciplineInfo(
+        disciplineId: string,
+        updates: Partial<Pick<Discipline, 'name' | 'code' | 'description' | 'room' | 'semester' | 'themeColor' | 'status' | 'schedule'>>
+    ): Promise<void> {
+        const ref = doc(db, this.COLLECTION, disciplineId);
+        await updateDoc(ref, {
+            ...updates,
+            updatedAt: serverTimestamp(),
+        });
+    }
+
+    /**
+     * Remove um item de uma subcoleção da disciplina (aulas, trabalhos, avaliações, materiais, FAQs)
+     */
+    static async deleteSubItem(
+        disciplineId: string,
+        subcollection: 'lessons' | 'assignments' | 'evaluations' | 'materials' | 'faqs',
+        itemId: string
+    ): Promise<void> {
+        await deleteDoc(doc(db, this.COLLECTION, disciplineId, subcollection, itemId));
+    }
+
+    /**
+     * Remove um membro da disciplina
+     */
+    static async removeMember(disciplineId: string, userId: string): Promise<void> {
+        const ref = doc(db, this.COLLECTION, disciplineId);
+        await updateDoc(ref, {
+            members: arrayRemove(userId),
+            updatedAt: serverTimestamp(),
+        });
     }
 
     /**

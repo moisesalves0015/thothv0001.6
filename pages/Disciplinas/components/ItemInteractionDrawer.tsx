@@ -21,10 +21,11 @@ export type PersonalStudyStatus = 'to_study' | 'reviewing' | 'mastered';
 interface ItemInteractionDrawerProps {
   disciplineId: string;
   itemId: string;
-  itemType: 'material' | 'lesson' | 'announcement';
+  itemType: 'material' | 'lesson' | 'announcement' | 'assignment' | 'evaluation' | 'faq' | 'reminder';
   itemTitle: string;
   initialTab?: 'comments' | 'note';
   isTeacher?: boolean;
+  onCommentAdded?: (itemId: string) => void;
   onClose: () => void;
 }
 
@@ -64,6 +65,7 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
   itemTitle,
   initialTab = 'comments',
   isTeacher = false,
+  onCommentAdded,
   onClose,
 }) => {
   const { user, userProfile } = useAuth();
@@ -160,6 +162,7 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
         });
         setComments((prev) => [...prev, created]);
         setCommentText('');
+        if (onCommentAdded) onCommentAdded(itemId);
         toast.success('Comentário publicado para a turma!');
       }
     } catch {
@@ -218,6 +221,14 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
                     ? 'Material · Estudo & Discussão'
                     : itemType === 'lesson'
                     ? 'Aula · Estudo & Discussão'
+                    : itemType === 'assignment'
+                    ? 'Trabalho · Discussão & Nota'
+                    : itemType === 'evaluation'
+                    ? 'Avaliação · Discussão & Estudo'
+                    : itemType === 'faq'
+                    ? 'Dúvida · Discussão da Turma'
+                    : itemType === 'reminder'
+                    ? 'Lembrete · Interação'
                     : 'Aviso · Respostas & Nota'}
                 </span>
               </div>
@@ -367,7 +378,7 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
                       ? 'Escreva um comentário para a turma...'
                       : 'Escreva uma anotação rápida privada...'
                   }
-                  className="flex-1 h-10 px-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#006c55]/30"
+                  className="flex-1 h-11 px-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#006c55]/30"
                 />
                 <button
                   type="submit"
@@ -449,7 +460,7 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
                 value={personalNote}
                 onChange={(e) => setPersonalNote(e.target.value)}
                 placeholder="Monte seu fichamento, citações-chave, perguntas para a prova ou resumo próprio..."
-                className="w-full flex-1 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white leading-relaxed outline-none focus:ring-2 focus:ring-amber-400/40 resize-none"
+                className="w-full flex-1 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white leading-relaxed outline-none focus:ring-2 focus:ring-amber-400/40 resize-none"
               />
             )}
 

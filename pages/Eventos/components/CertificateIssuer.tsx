@@ -56,6 +56,7 @@ import {
 import { processSignatureImageFile } from '../../../modules/events/signature-processor';
 import ThothModalShell from '../../../components/shared/ThothModalShell';
 import ChangeHistoryPanel from '../../../components/shared/ChangeHistoryPanel';
+import CertificateDocumentView from '../../../components/shared/CertificateDocumentView';
 import { useAuth } from '../../../contexts/AuthContext';
 import {
   ChangeHistoryEntry,
@@ -448,6 +449,7 @@ const CertificateIssuer: React.FC<CertificateIssuerProps> = ({ event, isOpen, on
             eventId: event.id,
             eventTitle: event.title,
             participantName: printedName,
+            participantPhotoURL: participant.photoURL || '',
             verificationCode: code,
             workloadHours: template.workloadHours,
             pdfUrl,
@@ -1286,8 +1288,16 @@ const CertificateIssuer: React.FC<CertificateIssuerProps> = ({ event, isOpen, on
                 </div>
 
                 <div className="w-full overflow-x-auto flex justify-center py-1">
-                  <div
-                    className={`relative rounded-xl shadow-xl p-5 flex flex-col justify-between text-center border-2 overflow-hidden transition-all shrink-0 ${
+                  <CertificateDocumentView
+                    template={template}
+                    participantName={participants[0]?.printedName || 'Maria Clara Oliveira'}
+                    participantPhotoURL={participants[0]?.photoURL}
+                    eventTitle={event.title}
+                    formattedDate={formattedEventDate}
+                    verificationCode="THOTH-AMOSTRA-0001"
+                    workloadHours={template.workloadHours}
+                    showMarginGuides={showMarginGuides}
+                    className={
                       template.orientation === 'landscape'
                         ? previewExpanded
                           ? 'w-[560px] aspect-[297/210]'
@@ -1295,242 +1305,8 @@ const CertificateIssuer: React.FC<CertificateIssuerProps> = ({ event, isOpen, on
                         : previewExpanded
                         ? 'w-[360px] aspect-[210/297]'
                         : 'w-full max-w-[280px] aspect-[210/297]'
-                    }`}
-                    style={{
-                      backgroundColor:
-                        template.visualStyle === 'emerald_dark'
-                          ? '#0a1c18'
-                          : template.backgroundColor,
-                      backgroundImage:
-                        template.visualStyle === 'academic_classic'
-                          ? 'radial-gradient(rgba(0,108,85,0.08) 1px, transparent 1px)'
-                          : 'radial-gradient(rgba(0,108,85,0.14) 1px, transparent 1px)',
-                      backgroundSize: '14px 14px',
-                      borderColor: template.accentColor,
-                      color:
-                        template.visualStyle === 'emerald_dark' ? '#f1f5f9' : template.textColor,
-                      fontFamily:
-                        template.fontFamily === 'times'
-                          ? 'Georgia, serif'
-                          : template.fontFamily === 'courier'
-                          ? 'monospace'
-                          : 'Inter, sans-serif',
-                    }}
-                  >
-                    {/* Guia visual da margem segura de impressão */}
-                    {showMarginGuides && (
-                      <div
-                        className="pointer-events-none absolute border border-dashed border-amber-500/45 rounded-lg z-20"
-                        style={{
-                          inset: `${Math.round(((template.marginMm ?? 14) / 210) * 100)}%`,
-                        }}
-                      />
-                    )}
-
-                    {/* Faixa lateral dupla + Orbes 3D decorativos */}
-                    <div
-                      className="absolute inset-y-0 left-0 w-2"
-                      style={{ backgroundColor: template.accentColor }}
-                    />
-                    <div className="absolute inset-y-0 left-2 w-0.5 bg-amber-400" />
-                    {template.visualStyle !== 'academic_classic' && (
-                      <>
-                        <div className="pointer-events-none absolute -top-8 -left-6 w-24 h-24 rounded-full bg-emerald-400/20 blur-md" />
-                        <div className="pointer-events-none absolute -bottom-10 -right-6 w-28 h-28 rounded-full bg-amber-400/20 blur-md" />
-                      </>
-                    )}
-
-                    {/* Selo 3D oficial */}
-                    <div
-                      className="absolute top-3 right-3 w-9 h-9 rounded-full border-2 border-amber-400 flex flex-col items-center justify-center text-white shadow-md z-10"
-                      style={{ backgroundColor: template.accentColor }}
-                    >
-                      <span className="text-[6.5px] font-black leading-none">THOTH</span>
-                      <span className="text-[4.5px] opacity-85 uppercase">Oficial</span>
-                    </div>
-
-                    {/* Logos Institucionais na zona superior (espelho do PDF) */}
-                    {((template.logos || []).filter((l) => l.visible !== false).length > 0) && (
-                      <div className="relative z-10 flex items-center justify-between gap-2 px-3 pt-0.5 min-h-[22px]">
-                        <div className="flex items-center gap-1.5">
-                          {(template.logos || [])
-                            .filter((l) => l.visible !== false && l.position === 'top-left')
-                            .map((l) => (
-                              <img
-                                key={l.id}
-                                src={l.dataUrl}
-                                alt={l.label}
-                                style={{ height: `${Math.round(18 * (l.scale || 1))}px` }}
-                                className="object-contain max-w-[64px]"
-                              />
-                            ))}
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          {(template.logos || [])
-                            .filter((l) => l.visible !== false && l.position === 'top-center')
-                            .map((l) => (
-                              <img
-                                key={l.id}
-                                src={l.dataUrl}
-                                alt={l.label}
-                                style={{ height: `${Math.round(18 * (l.scale || 1))}px` }}
-                                className="object-contain max-w-[64px]"
-                              />
-                            ))}
-                        </div>
-                        <div className="flex items-center gap-1.5 pr-9">
-                          {(template.logos || [])
-                            .filter((l) => l.visible !== false && l.position === 'top-right')
-                            .map((l) => (
-                              <img
-                                key={l.id}
-                                src={l.dataUrl}
-                                alt={l.label}
-                                style={{ height: `${Math.round(18 * (l.scale || 1))}px` }}
-                                className="object-contain max-w-[64px]"
-                              />
-                            ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="relative z-10 space-y-0.5 pl-2">
-                      <p
-                        className="text-[8.5px] font-bold uppercase tracking-widest"
-                        style={{
-                          color:
-                            template.visualStyle === 'emerald_dark'
-                              ? '#6ee7b7'
-                              : template.accentColor,
-                        }}
-                      >
-                        {template.institutionName}
-                      </p>
-                      <p className="text-sm font-bold tracking-tight">{template.headerSubtitle}</p>
-                      <div className="w-16 h-0.5 bg-amber-400 mx-auto rounded-full" />
-                    </div>
-
-                    <div className="relative z-10 space-y-1 my-1 pl-2">
-                      <p className="text-[9.5px] opacity-70">{template.titleText}</p>
-                      {template.showParticipantPhoto && (
-                        <div className="flex justify-center py-0.5">
-                          {participants[0]?.photoURL ? (
-                            <img
-                              src={participants[0].photoURL}
-                              alt="Foto do participante"
-                              className="w-9 h-9 rounded-full object-cover border-2 shadow-sm"
-                              style={{ borderColor: template.accentColor }}
-                            />
-                          ) : (
-                            <div
-                              className="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center border-2"
-                              style={{ borderColor: template.accentColor }}
-                            >
-                              <User size={14} className="opacity-60" />
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      {template.showParticipantName !== false && (
-                        <p
-                          className="text-base font-bold leading-tight"
-                          style={{
-                            color:
-                              template.visualStyle === 'emerald_dark'
-                                ? '#34d399'
-                                : template.accentColor,
-                          }}
-                        >
-                          {participants[0]?.printedName || 'Maria Clara Oliveira'}
-                        </p>
-                      )}
-                      <p className="text-[9.5px] leading-relaxed opacity-85 px-2">
-                        {template.bodyPrefix} &ldquo;{event.title}&rdquo;
-                        {template.showDate ? `, em ${formattedEventDate}` : ''}
-                        {template.showWorkload && template.workloadHours > 0
-                          ? `, com carga horária declarada de ${template.workloadHours}h`
-                          : ''}
-                        .
-                      </p>
-                    </div>
-
-                    {/* Bloco Palestrantes / Organização com Fotos Opcionais */}
-                    {((template.showSpeakers !== false && (template.speakersList || []).length > 0) ||
-                      (template.showOrganizers !== false && (template.organizersList || []).length > 0)) && (
-                      <div
-                        className={`relative z-10 ml-2 px-2 py-1.5 rounded-lg border text-[8px] flex flex-wrap items-center justify-center gap-1.5 ${
-                          template.visualStyle === 'emerald_dark'
-                            ? 'bg-emerald-950/70 border-emerald-700/60 text-emerald-100'
-                            : 'bg-emerald-50/85 border-emerald-200/80 text-slate-700'
-                        }`}
-                      >
-                        {[
-                          ...(template.showSpeakers !== false ? template.speakersList || [] : []),
-                          ...(template.showOrganizers !== false ? template.organizersList || [] : []),
-                        ]
-                          .slice(0, 4)
-                          .map((person) => (
-                            <span
-                              key={person.id}
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white/80 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 border border-slate-200/70"
-                            >
-                              {template.showMemberPhotos !== false && person.avatar && (
-                                <img
-                                  src={person.avatar}
-                                  alt={person.name}
-                                  className="w-3.5 h-3.5 rounded-full object-cover"
-                                />
-                              )}
-                              <strong>{person.name}</strong>
-                              {person.role && <span className="opacity-70">({person.role})</span>}
-                            </span>
-                          ))}
-                      </div>
-                    )}
-
-                    {/* Assinaturas Reais + Link de Incentivo THOTH */}
-                    <div className="relative z-10 space-y-1 pl-2">
-                      <div className="flex items-end justify-center gap-4">
-                        {(template.signatories || [])
-                          .filter((s) => s.enabled && s.name.trim())
-                          .slice(0, 3)
-                          .map((sig) => (
-                            <div key={sig.id} className="flex flex-col items-center min-w-[72px]">
-                              {sig.signatureDataUrl && (
-                                <img
-                                  src={sig.signatureDataUrl}
-                                  alt={sig.name}
-                                  className="h-7 max-w-[82px] object-contain -mb-1"
-                                />
-                              )}
-                              <div className="w-20 h-px bg-slate-400/70 mb-0.5" />
-                              <p className="text-[8.5px] font-bold leading-tight">{sig.name}</p>
-                              {sig.role && <p className="text-[7px] opacity-70 leading-tight">{sig.role}</p>}
-                            </div>
-                          ))}
-                      </div>
-                      <div className="flex items-center justify-between gap-2 pt-1 text-[7px] opacity-70">
-                        {template.showVerificationCode ? (
-                          <span className="font-mono">THOTH-AMOSTRA-0001</span>
-                        ) : (
-                          <span />
-                        )}
-                        {template.showPlatformLink !== false && (
-                          <span
-                            className="font-bold"
-                            style={{
-                              color:
-                                template.visualStyle === 'emerald_dark'
-                                  ? '#34d399'
-                                  : template.accentColor,
-                            }}
-                          >
-                            Participe do THOTH →
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+                    }
+                  />
                 </div>
               </div>
             </div>

@@ -83,8 +83,8 @@ test('ItemInteractionDrawer e SubjectDetail: organização secundária rica do a
   assert.ok(drawerSrc.includes('QUICK_TAGS'));
 
   const subjectSrc = readSrc('pages/Disciplinas/SubjectDetail.tsx');
-  assert.ok(subjectSrc.includes('Comentar aula'));
-  assert.ok(subjectSrc.includes('Fichamento'));
+  assert.ok(subjectSrc.includes('DisciplineSocialCard'));
+  assert.ok(subjectSrc.toLowerCase().includes('fichamento'));
 });
 
 test('UnifiedScheduler: carrossel de dias centralizado em hoje no mobile e grid preservado no desktop', () => {

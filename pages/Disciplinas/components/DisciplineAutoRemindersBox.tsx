@@ -13,10 +13,14 @@ import {
   X,
   ArrowUpRight,
   Clock,
+  CheckCircle2,
+  ThumbsUp,
 } from 'lucide-react';
 import { Discipline, DisciplineAutoReminder } from '../../../types';
 import { DisciplineService } from '../../../modules/discipline/discipline.service';
 import { useMobileExpandFocus } from '../../../hooks/useMobileExpandFocus';
+import { useAuth } from '../../../contexts/AuthContext';
+import { toast } from 'sonner';
 
 interface DisciplineAutoRemindersBoxProps {
   /** Lista completa de disciplinas (modo página geral agregada) */
@@ -80,9 +84,11 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
   className,
 }) => {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const isSingleMode = Boolean(discipline);
 
   const [items, setItems] = useState<DisciplineAutoReminder[]>([]);
+  const [reactionsMap, setReactionsMap] = useState<Record<string, Record<string, string[]>>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'all' | DisciplineAutoReminder['category']>('all');
@@ -114,6 +120,12 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
         ? await DisciplineService.getAutoReminders(discipline)
         : await DisciplineService.getAggregatedAutoReminders(targetList);
       setItems(data);
+
+      if (isSingleMode && discipline) {
+        DisciplineService.getAllItemReactions(discipline.id)
+          .then(setReactionsMap)
+          .catch(() => {});
+      }
     } catch (error) {
       console.error('[DisciplineAutoRemindersBox] Error loading:', error);
     } finally {
@@ -141,6 +153,44 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
     return items.filter((item) => item.category === categoryFilter);
   }, [items, categoryFilter]);
 
+  const handleToggleReminderReaction = async (
+    e: React.MouseEvent,
+    item: DisciplineAutoReminder,
+    key: 'acknowledged' | 'useful'
+  ) => {
+    e.stopPropagation();
+    if (!user?.uid) return;
+    const reactionDocId = `rem_${item.id}`;
+    // Optimistic update
+    setReactionsMap((prev) => {
+      const current = prev[reactionDocId] || {};
+      const list = Array.isArray(current[key]) ? current[key] : [];
+      const exists = list.includes(user.uid);
+      return {
+        ...prev,
+        [reactionDocId]: {
+          ...current,
+          [key]: exists ? list.filter((id) => id !== user.uid) : [...list, user.uid],
+        },
+      };
+    });
+    try {
+      const updated = await DisciplineService.toggleItemReaction(
+        item.disciplineId,
+        reactionDocId,
+        user.uid,
+        key
+      );
+      setReactionsMap((prev) => ({ ...prev, [reactionDocId]: updated }));
+      if (key === 'acknowledged') {
+        const isNowAck = (updated.acknowledged || []).includes(user.uid);
+        if (isNowAck) toast.success('Marcado como ciente!');
+      }
+    } catch {
+      toast.error('Não foi possível salvar sua reação.');
+    }
+  };
+
   const { containerRef, mobileExpandedStyle } = useMobileExpandFocus<HTMLDivElement>(
     Boolean(selectedItem),
     { expandedHeight: 'min(74dvh, 560px)' }
@@ -151,7 +201,7 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
       ref={containerRef}
       style={mobileExpandedStyle}
       className={`w-full flex flex-col liquid-glass rounded-[24px] overflow-hidden shadow-2xl relative border border-white/40 dark:border-white/10 transition-[height] duration-300 ease-out ${
-        className || 'h-[320px]'
+        className || (isSingleMode ? 'min-h-[255px]' : 'h-[320px]')
       }`}
     >
       {/* Header Padronizado estilo Home */}
@@ -255,6 +305,84 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
               Mudanças em aulas, entregas, provas e materiais aparecem aqui automaticamente.
             </p>
           </div>
+        ) : isSingleMode ? (
+          <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar py-2 px-0.5">
+            {filteredItems.map((item) => {
+              const meta = CATEGORY_META[item.category] || CATEGORY_META.update;
+              const r = reactionsMap[`rem_${item.id}`] || {};
+              const ackList = r.acknowledged || [];
+              const usefulList = r.useful || [];
+              const isAck = Boolean(user?.uid && ackList.includes(user.uid));
+              const isUseful = Boolean(user?.uid && usefulList.includes(user.uid));
+              return (
+                <article
+                  key={item.id}
+                  onClick={() => setSelectedItem(item)}
+                  className="thoth-card-surface select-none flex-shrink-0 snap-center sm:snap-start w-[min(80vw,272px)] sm:w-[272px] min-h-[172px] flex flex-col justify-between bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-[22px] p-3.5 border border-slate-200/70 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition-all cursor-pointer"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-7 h-7 rounded-full bg-slate-100 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 text-[#006c55] dark:text-emerald-400 flex items-center justify-center shrink-0">
+                          <Bell size={13} strokeWidth={1.85} />
+                        </div>
+                        <span className="text-[10.5px] font-medium text-slate-400 dark:text-slate-500 tabular-nums truncate">
+                          {formatRelative(item.createdAt)}
+                        </span>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full border text-[9.5px] font-semibold shrink-0 ${meta.pill}`}>
+                        {meta.label}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <h4 className="text-[13.5px] font-semibold text-slate-900 dark:text-white tracking-[-0.01em] leading-snug line-clamp-1">
+                        {item.title}
+                      </h4>
+                      <p className="text-[12px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2">
+                        {item.message}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Dock flutuante único padronizado com o PostCard */}
+                  <div className="flex items-center justify-between pt-2.5 mt-2.5 border-t border-slate-100 dark:border-white/10">
+                    <div className="inline-flex items-center gap-2.5 px-3 py-1 rounded-full bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200/60 dark:border-white/10">
+                      <button
+                        type="button"
+                        onClick={(e) => handleToggleReminderReaction(e, item, 'acknowledged')}
+                        className={`flex items-center gap-1.5 transition-colors ${
+                          isAck
+                            ? 'text-[#006c55] dark:text-emerald-400'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400'
+                        }`}
+                        title="Confirmar que está ciente"
+                      >
+                        <CheckCircle2 size={14} strokeWidth={2.1} />
+                        <span className="text-[11px] font-semibold tabular-nums">
+                          {ackList.length > 0 ? ackList.length : 'Ciente'}
+                        </span>
+                      </button>
+                      <span className="w-px h-3 bg-slate-200/90 dark:bg-white/10" />
+                      <button
+                        type="button"
+                        onClick={(e) => handleToggleReminderReaction(e, item, 'useful')}
+                        className={`flex items-center gap-1.5 transition-colors ${
+                          isUseful
+                            ? 'text-[#006c55] dark:text-emerald-400'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400'
+                        }`}
+                        title="Marcar como útil"
+                      >
+                        <ThumbsUp size={13.5} strokeWidth={2.1} fill={isUseful ? 'currentColor' : 'none'} />
+                        <span className="text-[11px] font-semibold tabular-nums">{usefulList.length}</span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         ) : (
           <div className="divide-y divide-slate-200/70 dark:divide-white/10">
             {filteredItems.map((item) => {
@@ -284,15 +412,70 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
                       {item.message}
                     </p>
 
-                    <div className="flex items-center gap-1.5 mt-1.5">
-                      <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full border text-[9px] font-medium ${meta.pill}`}>
-                        {meta.label}
-                      </span>
-                      {!isSingleMode && item.disciplineCode && (
-                        <span className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wide">
-                          {item.disciplineCode}
+                    <div className="flex items-center justify-between gap-2 mt-1.5 flex-wrap">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full border text-[9px] font-medium ${meta.pill}`}>
+                          {meta.label}
                         </span>
-                      )}
+                        {!isSingleMode && item.disciplineCode && (
+                          <span className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wide">
+                            {item.disciplineCode}
+                          </span>
+                        )}
+                      </div>
+
+                      {(() => {
+                        const r = reactionsMap[`rem_${item.id}`] || {};
+                        const ackList = r.acknowledged || [];
+                        const usefulList = r.useful || [];
+                        const isAck = Boolean(user?.uid && ackList.includes(user.uid));
+                        const isUseful = Boolean(user?.uid && usefulList.includes(user.uid));
+                        return (
+                          <div className="flex items-center gap-1">
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => handleToggleReminderReaction(e, item, 'acknowledged')}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  handleToggleReminderReaction(e as any, item, 'acknowledged');
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9.5px] font-semibold transition-all ${
+                                isAck
+                                  ? 'bg-[#006c55] text-white border-[#006c55] shadow-sm'
+                                  : 'bg-white/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-white/10 hover:border-[#006c55]/50 hover:text-[#006c55]'
+                              }`}
+                              title="Confirmar que está ciente"
+                            >
+                              <CheckCircle2 size={10} />
+                              <span>Ciente</span>
+                              {ackList.length > 0 && <span className="tabular-nums">{ackList.length}</span>}
+                            </span>
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => handleToggleReminderReaction(e, item, 'useful')}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  handleToggleReminderReaction(e as any, item, 'useful');
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[9.5px] font-semibold transition-all ${
+                                isUseful
+                                  ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-400/50'
+                                  : 'bg-white/80 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 border-slate-200/80 dark:border-white/10 hover:text-sky-600'
+                              }`}
+                              title="Marcar como útil"
+                            >
+                              <ThumbsUp size={10} />
+                              {usefulList.length > 0 && <span className="tabular-nums">{usefulList.length}</span>}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 </button>
@@ -355,6 +538,44 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
               <div className="p-3 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/70 dark:border-white/10 text-[12.5px] text-slate-700 dark:text-slate-200 leading-relaxed">
                 {selectedItem.message}
               </div>
+
+              {/* Ações sociais no detalhe do lembrete: Ciente + Útil */}
+              {(() => {
+                const r = reactionsMap[`rem_${selectedItem.id}`] || {};
+                const ackList = r.acknowledged || [];
+                const usefulList = r.useful || [];
+                const isAck = Boolean(user?.uid && ackList.includes(user.uid));
+                const isUseful = Boolean(user?.uid && usefulList.includes(user.uid));
+                return (
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={(e) => handleToggleReminderReaction(e, selectedItem, 'acknowledged')}
+                      className={`flex-1 h-9 px-3 rounded-xl border text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
+                        isAck
+                          ? 'bg-[#006c55] text-white border-[#006c55] shadow-sm'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/10 hover:border-[#006c55]'
+                      }`}
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>{isAck ? 'Ciente confirmado' : 'Marcar Ciente'}</span>
+                      {ackList.length > 0 && <span className="tabular-nums">({ackList.length})</span>}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => handleToggleReminderReaction(e, selectedItem, 'useful')}
+                      className={`h-9 px-3 rounded-xl border text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
+                        isUseful
+                          ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-400/50'
+                          : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-sky-400'
+                      }`}
+                    >
+                      <ThumbsUp size={14} />
+                      <span>{usefulList.length > 0 ? usefulList.length : 'Útil'}</span>
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
 
             {!isSingleMode && (

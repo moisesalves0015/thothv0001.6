@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ChevronLeft,
@@ -17,6 +17,7 @@ import {
   Angry,
   PlayCircle,
   CheckCircle,
+  CheckCircle2,
   Paperclip,
   Users,
   BookOpen,
@@ -27,6 +28,9 @@ import {
   HelpCircle,
   Globe,
   Lock,
+  Heart,
+  ThumbsUp,
+  Settings2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DisciplineService } from '../../modules/discipline/discipline.service';
@@ -38,6 +42,7 @@ import {
 } from '../../modules/discipline/discipline-interaction.utils';
 import { ChatService } from '../../modules/chat/chat.service';
 import { useAuth } from '../../contexts/AuthContext';
+import { resolveUserAvatar } from '../../modules/user/avatar.utils';
 import {
   Discipline,
   Author,
@@ -48,6 +53,8 @@ import {
   ChatMessage,
 } from '../../types';
 import AppLoadingPage from '../../components/AppLoadingPage';
+import ConnectionCard from '../../components/shared/ConnectionCard';
+import DisciplineSocialCard from './components/DisciplineSocialCard';
 import RoadmapManager from './components/RoadmapManager';
 import UnifiedScheduler from './components/UnifiedScheduler';
 import CRMView from './components/CRMView';
@@ -58,20 +65,52 @@ import ItemInteractionDrawer from './components/ItemInteractionDrawer';
 const SubjectDetail: React.FC = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, userProfile } = useAuth();
   const [activeFaq, setActiveFaq] = useState<number | null>(null);
   const [chatMsg, setChatMsg] = useState('');
   const [feedback, setFeedback] = useState<MoodType | null>(null);
   const [moodVotes, setMoodVotes] = useState<MoodVoteRecord[]>([]);
   const [autoRemindersRefreshKey, setAutoRemindersRefreshKey] = useState(0);
 
-  // Interação em Aulas / Materiais (Comentários + Nota Pessoal Privada)
+  // Interações Sociais (Curtidas, Ciente, Útil e Contagem de Comentários em TODOS os cards)
+  const [itemReactions, setItemReactions] = useState<Record<string, Record<string, string[]>>>({});
+  const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
+
+  // Refs para navegação horizontal suave padronizada em todas as caixas
+  const lessonsScrollRef = useRef<HTMLDivElement>(null);
+  const assignmentsScrollRef = useRef<HTMLDivElement>(null);
+  const membersScrollRef = useRef<HTMLDivElement>(null);
+  const materialsScrollRef = useRef<HTMLDivElement>(null);
+  const evaluationsScrollRef = useRef<HTMLDivElement>(null);
+  const faqsScrollRef = useRef<HTMLDivElement>(null);
+  const [replyingFaqId, setReplyingFaqId] = useState<string | null>(null);
+
+  const scrollHorizontal = (ref: React.RefObject<HTMLDivElement | null>, dir: 'left' | 'right') => {
+    if (!ref.current) return;
+    ref.current.scrollBy({ left: dir === 'left' ? -295 : 295, behavior: 'smooth' });
+  };
+
+  // Interação em Aulas / Materiais / Trabalhos / Avaliações / FAQs (Comentários + Nota Pessoal Privada)
   const [activeInteraction, setActiveInteraction] = useState<{
     itemId: string;
-    itemType: 'material' | 'lesson';
+    itemType: 'material' | 'lesson' | 'announcement' | 'assignment' | 'evaluation' | 'faq' | 'reminder';
     itemTitle: string;
     initialTab: 'comments' | 'note';
   } | null>(null);
+
+  const currentUserAuthor = useMemo<Author | undefined>(() => {
+    if (!user) return undefined;
+    const name = userProfile?.fullName || userProfile?.name || user.displayName || 'Estudante';
+    return {
+      id: user.uid,
+      name,
+      username: userProfile?.username || '',
+      avatar: resolveUserAvatar(userProfile?.photoURL || user.photoURL, name),
+      course: userProfile?.course || '',
+      university: userProfile?.university || '',
+      verified: Boolean(userProfile?.verified),
+    };
+  }, [user, userProfile]);
 
   // FAQ Interativo (Aluno pergunta / Professor responde e define visibilidade)
   const [isAskingFaq, setIsAskingFaq] = useState(false);
@@ -138,6 +177,14 @@ const SubjectDetail: React.FC = () => {
               }
             })
             .catch(err => console.warn('Could not fetch mood votes:', err));
+
+          DisciplineService.getAllItemReactions(id)
+            .then(setItemReactions)
+            .catch(() => {});
+
+          DisciplineService.getItemCommentCounts(id)
+            .then(setCommentCounts)
+            .catch(() => {});
         }
       } catch (error) {
         console.error('Error fetching subject details:', error);
@@ -258,6 +305,35 @@ const SubjectDetail: React.FC = () => {
     } catch {
       toast.error('Erro ao salvar resposta.');
     }
+  };
+
+  const handleToggleItemReaction = async (
+    itemId: string,
+    key: 'like' | 'acknowledged' | 'useful' | 'question'
+  ) => {
+    if (!id || !user?.uid) return;
+    setItemReactions((prev) => {
+      const current = prev[itemId] || {};
+      const list = Array.isArray(current[key]) ? current[key] : [];
+      const exists = list.includes(user.uid);
+      return {
+        ...prev,
+        [itemId]: {
+          ...current,
+          [key]: exists ? list.filter((u) => u !== user.uid) : [...list, user.uid],
+        },
+      };
+    });
+    try {
+      const updated = await DisciplineService.toggleItemReaction(id, itemId, user.uid, key);
+      setItemReactions((prev) => ({ ...prev, [itemId]: updated }));
+    } catch {
+      toast.error('Não foi possível salvar sua reação.');
+    }
+  };
+
+  const handleCommentAdded = (itemId: string) => {
+    setCommentCounts((prev) => ({ ...prev, [itemId]: (prev[itemId] || 0) + 1 }));
   };
 
   const moodStats = calculateMoodDistribution(moodVotes);
@@ -382,6 +458,20 @@ const SubjectDetail: React.FC = () => {
                   <MessageCircle size={13} strokeWidth={1.85} />
                   <span>Abrir Grupo no Chat</span>
                 </button>
+
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInitialManagerTab('lesson');
+                      setIsManagementOpen(true);
+                    }}
+                    className="h-9 px-3.5 rounded-full bg-white/85 dark:bg-slate-800/90 hover:bg-slate-900 hover:text-white dark:hover:bg-white dark:hover:text-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-white/10 text-[11.5px] font-semibold flex items-center gap-1.5 shadow-sm transition-all active:scale-95"
+                  >
+                    <Settings2 size={13} strokeWidth={1.85} />
+                    <span>Gerenciar Disciplina</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -522,7 +612,7 @@ const SubjectDetail: React.FC = () => {
                   onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
                   type="text"
                   placeholder="Enviar mensagem para a turma..."
-                  className="flex-1 h-9 px-3 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/70 dark:border-white/10 focus:outline-none focus:border-[#006c55] dark:focus:border-emerald-400 text-[12.5px] text-slate-900 dark:text-white placeholder:text-slate-400"
+                  className="flex-1 h-10 px-3 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/70 dark:border-white/10 focus:outline-none focus:border-[#006c55] dark:focus:border-emerald-400 text-[16px] text-slate-900 dark:text-white placeholder:text-slate-400"
                 />
                 <button
                   type="button"
@@ -538,215 +628,295 @@ const SubjectDetail: React.FC = () => {
             {/* CRONOGRAMA INDIVIDUAL DA DISCIPLINA */}
             <UnifiedScheduler filterDisciplineId={id} />
 
-            {/* ROTEIRO DE AULAS */}
-            <div className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl">
-              <div className="px-3.5 pt-3 pb-2 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between">
-                <div className="flex flex-col">
+            {/* ROTEIRO DE AULAS — CARROSSEL SOCIAL PADRONIZADO (ESTILO HOME) */}
+            <section className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl">
+              <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2">
+                <div className="flex flex-col min-w-0">
                   <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
                     Roteiro de Aulas
                   </h2>
                   <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1">
-                    plano de ensino
+                    plano de ensino · {lessons.length} {lessons.length === 1 ? 'aula' : 'aulas'}
                   </span>
                 </div>
-                {canManage && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInitialManagerTab('lesson');
-                      setIsManagementOpen(true);
-                    }}
-                    className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-95"
-                    title="Adicionar aula"
-                  >
-                    <Plus size={16} strokeWidth={1.75} />
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {lessons.length > 1 && (
+                    <div className="hidden sm:flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => scrollHorizontal(lessonsScrollRef, 'left')}
+                        className="w-7 h-7 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center transition-all"
+                        title="Anterior"
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => scrollHorizontal(lessonsScrollRef, 'right')}
+                        className="w-7 h-7 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center transition-all"
+                        title="Próxima"
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInitialManagerTab('lesson');
+                        setIsManagementOpen(true);
+                      }}
+                      className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-95"
+                      title="Adicionar aula"
+                    >
+                      <Plus size={16} strokeWidth={1.75} />
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="p-3 space-y-2">
+              <div
+                ref={lessonsScrollRef}
+                className="px-3.5 pb-4 pt-1 flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar"
+              >
                 {lessons.length > 0 ? (
-                  lessons.map((lesson) => (
-                    <div
-                      key={lesson.id}
-                      className="group p-3 bg-white/90 dark:bg-slate-900/80 hover:bg-white dark:hover:bg-slate-800 border border-slate-200/70 dark:border-white/10 rounded-2xl transition-all space-y-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                              lesson.watched
-                                ? 'bg-[#006c55] dark:bg-emerald-500 text-white dark:text-slate-950'
-                                : 'bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {lesson.watched ? <CheckCircle size={16} strokeWidth={1.75} /> : <PlayCircle size={16} strokeWidth={1.75} />}
-                          </div>
-                          <div className="min-w-0">
-                            <h4 className="text-[13px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
-                              {lesson.title}
-                            </h4>
-                            <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                              {lesson.date}
-                            </p>
-                          </div>
-                        </div>
-                        <ChevronRight size={15} strokeWidth={1.75} className="text-slate-400 group-hover:text-[#006c55] dark:group-hover:text-emerald-400 transition-colors shrink-0" />
-                      </div>
-
-                      {/* Barra de participação e organização pessoal refinada (estilo Home) */}
-                      <div className="pt-2 border-t border-slate-100/80 dark:border-white/[0.06] flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setActiveInteraction({
-                              itemId: lesson.id,
-                              itemType: 'lesson',
-                              itemTitle: lesson.title,
-                              initialTab: 'comments',
-                            })
-                          }
-                          className="flex-1 h-8 px-3 rounded-full bg-white/80 dark:bg-white/[0.04] hover:bg-[#006c55]/10 dark:hover:bg-emerald-500/15 border border-slate-200/75 dark:border-white/10 hover:border-[#006c55]/40 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-300 text-[11px] font-medium inline-flex items-center justify-center gap-1.5 transition-all"
-                        >
-                          <MessageCircle size={12} strokeWidth={1.85} />
-                          <span>Comentar aula</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setActiveInteraction({
-                              itemId: lesson.id,
-                              itemType: 'lesson',
-                              itemTitle: lesson.title,
-                              initialTab: 'note',
-                            })
-                          }
-                          className="flex-1 h-8 px-3 rounded-full bg-white/80 dark:bg-white/[0.04] hover:bg-[#006c55]/10 dark:hover:bg-emerald-500/15 border border-slate-200/75 dark:border-white/10 hover:border-[#006c55]/40 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-300 text-[11px] font-medium inline-flex items-center justify-center gap-1.5 transition-all"
-                        >
-                          <StickyNote size={12} strokeWidth={1.85} />
-                          <span>Minha nota</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))
+                  lessons.map((lesson, idx) => {
+                    const r = itemReactions[lesson.id] || {};
+                    const likes = r.like || [];
+                    const acks = r.acknowledged || [];
+                    return (
+                      <DisciplineSocialCard
+                        key={lesson.id}
+                        size="wide"
+                        leading={
+                          <img
+                            src={resolveUserAvatar(subject.teacherAvatar, subject.teacherName || 'Prof')}
+                            alt={subject.teacherName}
+                            className="w-8 h-8 rounded-full object-cover border border-white dark:border-slate-700"
+                          />
+                        }
+                        metaTop={subject.teacherName || 'Professor'}
+                        metaSub={`Aula ${String(idx + 1).padStart(2, '0')} · ${lesson.date || 'A definir'}`}
+                        statusLabel={lesson.watched ? 'Concluída' : 'Roteiro'}
+                        statusTone={lesson.watched ? 'emerald' : 'neutral'}
+                        title={lesson.title}
+                        likeCount={likes.length}
+                        isLiked={Boolean(user?.uid && likes.includes(user.uid))}
+                        onLike={() => handleToggleItemReaction(lesson.id, 'like')}
+                        ackCount={acks.length}
+                        isAck={Boolean(user?.uid && acks.includes(user.uid))}
+                        onAck={() => handleToggleItemReaction(lesson.id, 'acknowledged')}
+                        commentCount={commentCounts[lesson.id] || 0}
+                        onComment={() =>
+                          setActiveInteraction({
+                            itemId: lesson.id,
+                            itemType: 'lesson',
+                            itemTitle: lesson.title,
+                            initialTab: 'comments',
+                          })
+                        }
+                        onNote={() =>
+                          setActiveInteraction({
+                            itemId: lesson.id,
+                            itemType: 'lesson',
+                            itemTitle: lesson.title,
+                            initialTab: 'note',
+                          })
+                        }
+                        noteLabel="Minha nota desta aula"
+                      />
+                    );
+                  })
                 ) : (
-                  <div className="py-8 text-center text-[11.5px] font-medium text-slate-400 dark:text-slate-500">
+                  <div className="w-full py-8 text-center text-[11.5px] font-medium text-slate-400 dark:text-slate-500">
                     Nenhuma aula registrada ainda.
                   </div>
                 )}
               </div>
-            </div>
+            </section>
 
-            {/* ENTREGAS DE TRABALHO */}
-            <div className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl">
-              <div className="px-3.5 pt-3 pb-2 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between">
-                <div className="flex flex-col">
+            {/* ENTREGAS DE TRABALHO — CARROSSEL SOCIAL PADRONIZADO (ESTILO HOME) */}
+            <section className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl">
+              <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2">
+                <div className="flex flex-col min-w-0">
                   <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
                     Entregas de Trabalho
                   </h2>
                   <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1">
-                    trabalhos e projetos
+                    trabalhos e projetos · {assignments.length}
                   </span>
                 </div>
-                {canManage && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInitialManagerTab('assignment');
-                      setIsManagementOpen(true);
-                    }}
-                    className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-95"
-                    title="Adicionar trabalho"
-                  >
-                    <Plus size={16} strokeWidth={1.75} />
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {assignments.length > 1 && (
+                    <div className="hidden sm:flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => scrollHorizontal(assignmentsScrollRef, 'left')}
+                        className="w-7 h-7 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center transition-all"
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => scrollHorizontal(assignmentsScrollRef, 'right')}
+                        className="w-7 h-7 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center transition-all"
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInitialManagerTab('assignment');
+                        setIsManagementOpen(true);
+                      }}
+                      className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-95"
+                      title="Adicionar trabalho"
+                    >
+                      <Plus size={16} strokeWidth={1.75} />
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="p-3 space-y-2">
+              <div
+                ref={assignmentsScrollRef}
+                className="px-3.5 pb-4 pt-1 flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar"
+              >
                 {assignments.length > 0 ? (
-                  assignments.map((assignment) => (
-                    <div
-                      key={assignment.id}
-                      className="p-3.5 bg-white/90 dark:bg-slate-900/80 border border-slate-200/70 dark:border-white/10 rounded-2xl transition-all"
-                    >
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/70 dark:border-emerald-400/25 flex items-center justify-center text-[#006c55] dark:text-emerald-400 shrink-0">
-                            <Target size={16} strokeWidth={1.75} />
+                  assignments.map((assignment) => {
+                    const r = itemReactions[assignment.id] || {};
+                    const likes = r.like || [];
+                    const acks = r.acknowledged || [];
+                    const formattedDue = assignment.dueDate
+                      ? assignment.dueDate.split('-').reverse().join('/')
+                      : 'Sem prazo';
+                    const metaSub = [
+                      `Prazo ${formattedDue}${assignment.dueTime ? ` às ${assignment.dueTime}` : ''}`,
+                      Number(assignment.points) > 0 ? `${assignment.points} pts` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+
+                    return (
+                      <DisciplineSocialCard
+                        key={assignment.id}
+                        size="wide"
+                        leading={
+                          <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-[#006c55] dark:text-emerald-400">
+                            <Target size={15} strokeWidth={1.85} />
                           </div>
-                          <div className="min-w-0">
-                            <h4 className="text-[13px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
-                              {assignment.title}
-                            </h4>
-                            <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                              Prazo: {assignment.dueDate ? assignment.dueDate.split('-').reverse().join('/') : '--/--'} às {assignment.dueTime || '--:--'}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold rounded-full border border-amber-200/70 dark:border-amber-400/25 shrink-0">
-                          {assignment.status}
-                        </span>
-                      </div>
-                      {assignment.description && (
-                        <p className="text-[12px] text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
-                          {assignment.description}
-                        </p>
-                      )}
-                    </div>
-                  ))
+                        }
+                        metaTop="Entrega de Trabalho"
+                        metaSub={metaSub}
+                        statusLabel={assignment.status || 'Aberto'}
+                        statusTone={assignment.status === 'Entregue' ? 'emerald' : 'amber'}
+                        title={assignment.title}
+                        description={assignment.description}
+                        likeCount={likes.length}
+                        isLiked={Boolean(user?.uid && likes.includes(user.uid))}
+                        onLike={() => handleToggleItemReaction(assignment.id, 'like')}
+                        ackCount={acks.length}
+                        isAck={Boolean(user?.uid && acks.includes(user.uid))}
+                        onAck={() => handleToggleItemReaction(assignment.id, 'acknowledged')}
+                        commentCount={commentCounts[assignment.id] || 0}
+                        onComment={() =>
+                          setActiveInteraction({
+                            itemId: assignment.id,
+                            itemType: 'assignment',
+                            itemTitle: assignment.title,
+                            initialTab: 'comments',
+                          })
+                        }
+                        onNote={() =>
+                          setActiveInteraction({
+                            itemId: assignment.id,
+                            itemType: 'assignment',
+                            itemTitle: assignment.title,
+                            initialTab: 'note',
+                          })
+                        }
+                        noteLabel="Minhas anotações para este trabalho"
+                      />
+                    );
+                  })
                 ) : (
-                  <div className="py-8 text-center text-[11.5px] font-medium text-slate-400 dark:text-slate-500">
+                  <div className="w-full py-8 text-center text-[11.5px] font-medium text-slate-400 dark:text-slate-500">
                     Nenhum trabalho pendente.
                   </div>
                 )}
               </div>
-            </div>
+            </section>
 
-            {/* ALUNOS MATRICULADOS */}
+            {/* PARTICIPANTES — CARROSSEL COM O MESMO CONNECTIONCARD DA REDE */}
             <div className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl">
-              <div className="px-3.5 pt-3 pb-2 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between">
+              <div className="px-3.5 pt-3 pb-2 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2">
                 <div className="flex flex-col">
                   <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
                     Participantes
                   </h2>
                   <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1 tabular-nums">
-                    {members.length} integrantes
+                    {members.length} integrantes · conecte-se com a turma
                   </span>
                 </div>
-                {canManage && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInitialManagerTab('member');
-                      setIsManagementOpen(true);
-                    }}
-                    className="h-8 px-3 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold flex items-center gap-1.5 transition-all active:scale-95"
-                  >
-                    <UserPlus size={13} strokeWidth={1.75} />
-                    <span>Convidar</span>
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {members.length > 2 && (
+                    <div className="hidden sm:flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => scrollHorizontal(membersScrollRef, 'left')}
+                        className="w-7 h-7 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center transition-all"
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => scrollHorizontal(membersScrollRef, 'right')}
+                        className="w-7 h-7 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center transition-all"
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInitialManagerTab('member');
+                        setIsManagementOpen(true);
+                      }}
+                      className="h-8 px-3 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold flex items-center gap-1.5 transition-all active:scale-95"
+                    >
+                      <UserPlus size={13} strokeWidth={1.75} />
+                      <span>Convidar</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="flex items-center gap-3 overflow-x-auto p-3.5 no-scrollbar">
-                {members.map((student) => (
-                  <button
-                    type="button"
-                    key={student.id}
-                    onClick={() => student.username && navigate(`/${student.username}`)}
-                    className="flex flex-col items-center gap-1.5 shrink-0 group"
-                  >
-                    <img
-                      src={student.avatar}
-                      className="w-11 h-11 rounded-full object-cover border border-slate-200/80 dark:border-white/15 group-hover:scale-105 transition-transform"
-                      alt={student.name}
-                    />
-                    <span className="text-[10.5px] font-medium text-slate-700 dark:text-slate-200 truncate w-14 text-center">
-                      {(student.name || 'Aluno').split(' ')[0]}
-                    </span>
-                  </button>
-                ))}
+              <div
+                ref={membersScrollRef}
+                className="flex items-stretch gap-3.5 overflow-x-auto p-3.5 snap-x no-scrollbar"
+              >
+                {members.length > 0 ? (
+                  members.map((student) => (
+                    <div key={student.id} className="snap-start shrink-0">
+                      <ConnectionCard
+                        author={student}
+                        currentUid={user?.uid}
+                        currentUserData={currentUserAuthor}
+                        showRemoveOption={false}
+                      />
+                    </div>
+                  ))
+                ) : (
+                  <p className="w-full py-6 text-center text-[11.5px] font-medium text-slate-400 dark:text-slate-500">
+                    Nenhum participante matriculado ainda.
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -757,7 +927,7 @@ const SubjectDetail: React.FC = () => {
             <DisciplineAutoRemindersBox
               key={`auto-${autoRemindersRefreshKey}`}
               discipline={subject}
-              className="h-[320px]"
+              className="min-h-[255px]"
             />
 
             {/* AVISOS INDIVIDUALIZADOS DESTA DISCIPLINA */}
@@ -765,157 +935,221 @@ const SubjectDetail: React.FC = () => {
               discipline={subject}
               canCreate={canManage}
               onAnnouncementCreated={() => setAutoRemindersRefreshKey((k) => k + 1)}
-              className="h-[320px]"
+              className="min-h-[255px]"
             />
 
-            {/* MATERIAIS */}
-            <div className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl">
-              <div className="px-3 pt-3 pb-2 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between">
-                <div className="flex flex-col">
+            {/* MATERIAIS — CARROSSEL SOCIAL PADRONIZADO */}
+            <section className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl">
+              <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2">
+                <div className="flex flex-col min-w-0">
                   <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
                     Materiais
                   </h2>
                   <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1">
-                    arquivos da turma
+                    arquivos da turma · {materials.length}
                   </span>
                 </div>
-                {canManage && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInitialManagerTab('material');
-                      setIsManagementOpen(true);
-                    }}
-                    className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-95"
-                  >
-                    <Plus size={16} strokeWidth={1.75} />
-                  </button>
-                )}
-              </div>
-              <div className="p-3 space-y-2">
-                {materials.length > 0 ? (
-                  materials.map((file) => (
-                    <div
-                      key={file.id}
-                      className="p-2.5 bg-white/90 dark:bg-slate-900/80 border border-slate-200/70 dark:border-white/10 rounded-xl group transition-all hover:border-[#006c55]/40 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-8 h-8 bg-slate-100 dark:bg-white/10 rounded-lg flex items-center justify-center text-[#006c55] dark:text-emerald-400 shrink-0">
-                            {file.type === 'Slides' ? <Paperclip size={14} strokeWidth={1.75} /> : <FileText size={14} strokeWidth={1.75} />}
-                          </div>
-                          <div className="min-w-0">
-                            <h4 className="text-[12px] font-semibold text-slate-900 dark:text-white truncate leading-tight">
-                              {file.name}
-                            </h4>
-                            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                              {file.type} · {file.date}
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => window.open(file.url, '_blank')}
-                          className="w-7 h-7 rounded-full text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition-colors shrink-0"
-                          title="Baixar arquivo"
-                        >
-                          <Download size={14} strokeWidth={1.75} />
-                        </button>
-                      </div>
-
-                      <div className="pt-1.5 border-t border-slate-100/80 dark:border-white/[0.06] flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setActiveInteraction({
-                              itemId: file.id,
-                              itemType: 'material',
-                              itemTitle: file.name,
-                              initialTab: 'comments',
-                            })
-                          }
-                          className="flex-1 h-7 px-2.5 rounded-full bg-white/80 dark:bg-white/[0.04] hover:bg-[#006c55]/10 dark:hover:bg-emerald-500/15 border border-slate-200/75 dark:border-white/10 hover:border-[#006c55]/40 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-300 text-[10.5px] font-medium inline-flex items-center justify-center gap-1 transition-all"
-                        >
-                          <MessageCircle size={11} strokeWidth={1.85} />
-                          <span>Comentar</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setActiveInteraction({
-                              itemId: file.id,
-                              itemType: 'material',
-                              itemTitle: file.name,
-                              initialTab: 'note',
-                            })
-                          }
-                          className="flex-1 h-7 px-2.5 rounded-full bg-white/80 dark:bg-white/[0.04] hover:bg-[#006c55]/10 dark:hover:bg-emerald-500/15 border border-slate-200/75 dark:border-white/10 hover:border-[#006c55]/40 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-300 text-[10.5px] font-medium inline-flex items-center justify-center gap-1 transition-all"
-                        >
-                          <StickyNote size={11} strokeWidth={1.85} />
-                          <span>Fichamento</span>
-                        </button>
-                      </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {materials.length > 1 && (
+                    <div className="hidden sm:flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => scrollHorizontal(materialsScrollRef, 'left')}
+                        className="w-7 h-7 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center transition-all"
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => scrollHorizontal(materialsScrollRef, 'right')}
+                        className="w-7 h-7 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center transition-all"
+                      >
+                        <ChevronRight size={14} />
+                      </button>
                     </div>
-                  ))
+                  )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInitialManagerTab('material');
+                        setIsManagementOpen(true);
+                      }}
+                      className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-95"
+                      title="Adicionar material"
+                    >
+                      <Plus size={16} strokeWidth={1.75} />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div
+                ref={materialsScrollRef}
+                className="px-3.5 pb-4 pt-1 flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar"
+              >
+                {materials.length > 0 ? (
+                  materials.map((file) => {
+                    const r = itemReactions[file.id] || {};
+                    const likes = r.like || [];
+                    return (
+                      <DisciplineSocialCard
+                        key={file.id}
+                        size="compact"
+                        leading={
+                          <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-[#006c55] dark:text-emerald-400">
+                            {file.type === 'Slides' ? (
+                              <Paperclip size={14} strokeWidth={1.85} />
+                            ) : (
+                              <FileText size={14} strokeWidth={1.85} />
+                            )}
+                          </div>
+                        }
+                        metaTop={file.type || 'Arquivo'}
+                        metaSub={file.date || 'Disponível'}
+                        topRightAction={
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              window.open(file.url, '_blank');
+                            }}
+                            className="w-7 h-7 rounded-full bg-slate-100/80 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 text-slate-500 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-colors"
+                            title="Baixar arquivo"
+                          >
+                            <Download size={13} strokeWidth={1.85} />
+                          </button>
+                        }
+                        title={file.name}
+                        likeCount={likes.length}
+                        isLiked={Boolean(user?.uid && likes.includes(user.uid))}
+                        onLike={() => handleToggleItemReaction(file.id, 'like')}
+                        commentCount={commentCounts[file.id] || 0}
+                        onComment={() =>
+                          setActiveInteraction({
+                            itemId: file.id,
+                            itemType: 'material',
+                            itemTitle: file.name,
+                            initialTab: 'comments',
+                          })
+                        }
+                        onNote={() =>
+                          setActiveInteraction({
+                            itemId: file.id,
+                            itemType: 'material',
+                            itemTitle: file.name,
+                            initialTab: 'note',
+                          })
+                        }
+                        noteLabel="Abrir fichamento privado"
+                      />
+                    );
+                  })
                 ) : (
-                  <p className="py-6 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                  <p className="w-full py-6 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
                     Nenhum material disponível.
                   </p>
                 )}
               </div>
-            </div>
+            </section>
 
-            {/* AVALIAÇÕES */}
-            <div className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl">
-              <div className="px-3 pt-3 pb-2 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between">
-                <div className="flex flex-col">
+            {/* AVALIAÇÕES — CARROSSEL SOCIAL PADRONIZADO */}
+            <section className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl">
+              <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2">
+                <div className="flex flex-col min-w-0">
                   <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
                     Avaliações
                   </h2>
                   <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1">
-                    próximas datas
+                    próximas datas · {evaluations.length}
                   </span>
                 </div>
-                {canManage && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInitialManagerTab('evaluation');
-                      setIsManagementOpen(true);
-                    }}
-                    className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-95"
-                  >
-                    <Plus size={16} strokeWidth={1.75} />
-                  </button>
-                )}
-              </div>
-              <div className="p-3 space-y-2">
-                {evaluations.length > 0 ? (
-                  evaluations.map((evalItem) => (
-                    <div
-                      key={evalItem.id}
-                      className="p-2.5 bg-white/90 dark:bg-slate-900/80 border border-slate-200/70 dark:border-white/10 rounded-xl flex justify-between items-center gap-2"
-                    >
-                      <div className="min-w-0">
-                        <h4 className="text-[12px] font-semibold text-slate-900 dark:text-white truncate">
-                          {evalItem.title}
-                        </h4>
-                        <p className="text-[10.5px] font-medium text-[#006c55] dark:text-emerald-400 mt-0.5 tabular-nums">
-                          {evalItem.date}
-                        </p>
-                      </div>
-                      <span className="px-2 py-0.5 bg-slate-100 dark:bg-white/10 rounded-full text-[9.5px] font-semibold text-slate-600 dark:text-slate-300 shrink-0">
-                        {evalItem.status}
-                      </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  {evaluations.length > 1 && (
+                    <div className="hidden sm:flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => scrollHorizontal(evaluationsScrollRef, 'left')}
+                        className="w-7 h-7 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center transition-all"
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => scrollHorizontal(evaluationsScrollRef, 'right')}
+                        className="w-7 h-7 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center transition-all"
+                      >
+                        <ChevronRight size={14} />
+                      </button>
                     </div>
-                  ))
+                  )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInitialManagerTab('evaluation');
+                        setIsManagementOpen(true);
+                      }}
+                      className="w-8 h-8 rounded-full bg-white/75 dark:bg-slate-800/75 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-all active:scale-95"
+                      title="Adicionar avaliação"
+                    >
+                      <Plus size={16} strokeWidth={1.75} />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div
+                ref={evaluationsScrollRef}
+                className="px-3.5 pb-4 pt-1 flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar"
+              >
+                {evaluations.length > 0 ? (
+                  evaluations.map((evalItem) => {
+                    const r = itemReactions[evalItem.id] || {};
+                    const acks = r.acknowledged || [];
+                    return (
+                      <DisciplineSocialCard
+                        key={evalItem.id}
+                        size="compact"
+                        leading={
+                          <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-[#006c55] dark:text-emerald-400">
+                            <CalendarIcon size={14} strokeWidth={1.85} />
+                          </div>
+                        }
+                        metaTop="Avaliação"
+                        metaSub={evalItem.date || 'Data a definir'}
+                        statusLabel={evalItem.status || 'Agendada'}
+                        statusTone={evalItem.status === 'Concluída' ? 'emerald' : 'neutral'}
+                        title={evalItem.title}
+                        ackCount={acks.length}
+                        isAck={Boolean(user?.uid && acks.includes(user.uid))}
+                        onAck={() => handleToggleItemReaction(evalItem.id, 'acknowledged')}
+                        commentCount={commentCounts[evalItem.id] || 0}
+                        onComment={() =>
+                          setActiveInteraction({
+                            itemId: evalItem.id,
+                            itemType: 'evaluation',
+                            itemTitle: evalItem.title,
+                            initialTab: 'comments',
+                          })
+                        }
+                        onNote={() =>
+                          setActiveInteraction({
+                            itemId: evalItem.id,
+                            itemType: 'evaluation',
+                            itemTitle: evalItem.title,
+                            initialTab: 'note',
+                          })
+                        }
+                        noteLabel="Plano de estudo privado"
+                      />
+                    );
+                  })
                 ) : (
-                  <p className="py-6 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                  <p className="w-full py-6 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
                     Sem avaliações agendadas.
                   </p>
                 )}
               </div>
-            </div>
+            </section>
 
             {/* FEEDBACK SEMANAL (Aluno responde | Professor visualiza dados e %) */}
             <div className="liquid-glass rounded-[24px] p-3.5 border border-white/40 dark:border-white/10 shadow-2xl">
@@ -1007,10 +1241,10 @@ const SubjectDetail: React.FC = () => {
               )}
             </div>
 
-            {/* FAQ / DÚVIDAS INTERATIVO */}
-            <div className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl">
-              <div className="px-3 pt-3 pb-2 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2">
-                <div className="flex flex-col">
+            {/* FAQ / DÚVIDAS — CARROSSEL SOCIAL PADRONIZADO */}
+            <section className="liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl">
+              <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2">
+                <div className="flex flex-col min-w-0">
                   <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
                     Dúvidas
                   </h2>
@@ -1018,12 +1252,12 @@ const SubjectDetail: React.FC = () => {
                     perguntas frequentes
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {!canManage && (
                     <button
                       type="button"
                       onClick={() => setIsAskingFaq((v) => !v)}
-                      className="h-7 px-2.5 rounded-full bg-[#006c55] hover:bg-[#005845] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 transition-all active:scale-95"
+                      className="h-8 px-3 rounded-full bg-[#006c55] hover:bg-[#005845] text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-all active:scale-95"
                     >
                       <HelpCircle size={12} />
                       <span>Perguntar</span>
@@ -1048,27 +1282,27 @@ const SubjectDetail: React.FC = () => {
               {isAskingFaq && !canManage && (
                 <form
                   onSubmit={handleAskFaq}
-                  className="p-3 bg-emerald-50/60 dark:bg-emerald-500/10 border-b border-slate-200/60 dark:border-white/10 space-y-2"
+                  className="mx-3.5 mb-3 p-3 rounded-2xl bg-white/85 dark:bg-slate-900/80 border border-slate-200/70 dark:border-white/10 space-y-2"
                 >
                   <textarea
                     rows={2}
                     value={newFaqQuestion}
                     onChange={(e) => setNewFaqQuestion(e.target.value)}
                     placeholder="Escreva sua dúvida para o professor..."
-                    className="w-full p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#006c55]/30 resize-none"
+                    className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#006c55]/30 resize-none"
                   />
                   <div className="flex items-center justify-end gap-1.5">
                     <button
                       type="button"
                       onClick={() => setIsAskingFaq(false)}
-                      className="h-7 px-2.5 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+                      className="h-8 px-3 rounded-full text-[11px] font-semibold text-slate-500 hover:text-slate-800"
                     >
                       Cancelar
                     </button>
                     <button
                       type="submit"
                       disabled={!newFaqQuestion.trim() || submittingFaq}
-                      className="h-7 px-3 rounded-lg bg-[#006c55] text-white text-[11px] font-semibold disabled:opacity-45"
+                      className="h-8 px-3.5 rounded-full bg-[#006c55] text-white text-[11px] font-semibold disabled:opacity-45"
                     >
                       Enviar dúvida
                     </button>
@@ -1076,113 +1310,135 @@ const SubjectDetail: React.FC = () => {
                 </form>
               )}
 
-              <div className="p-3 space-y-1.5">
+              <div
+                ref={faqsScrollRef}
+                className="px-3.5 pb-4 pt-1 flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar"
+              >
                 {(() => {
                   const visibleFaqs = filterVisibleFaqs(faqs as any[], user?.uid, canManage);
                   if (visibleFaqs.length === 0) {
                     return (
-                      <p className="py-6 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                      <p className="w-full py-6 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
                         Nenhuma dúvida registrada.
                       </p>
                     );
                   }
-                  return visibleFaqs.map((item: any, idx: number) => {
+                  return visibleFaqs.map((item: any) => {
                     const isPending = item.status === 'pending' || !item.answer;
-                    const draft = faqAnswerDrafts[item.id] || {
-                      answer: item.answer || '',
-                      isPublic: item.isPublic !== false,
-                    };
+                    const r = itemReactions[item.id] || {};
+                    const useful = r.useful || [];
                     return (
-                      <div
+                      <DisciplineSocialCard
                         key={item.id}
-                        className="border border-slate-200/70 dark:border-white/10 rounded-xl overflow-hidden bg-white/90 dark:bg-slate-900/80"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setActiveFaq(activeFaq === idx ? null : idx)}
-                          className="w-full flex items-center justify-between gap-2 p-2.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/5"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <span className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 leading-snug block">
-                              {item.question}
-                            </span>
-                            {isPending && (
-                              <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[9px] font-bold uppercase">
-                                Aguardando resposta
-                              </span>
-                            )}
-                            {!isPending && item.isPublic === false && (
-                              <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 text-[9px] font-semibold">
-                                <Lock size={9} /> Privada
-                              </span>
-                            )}
+                        size="compact"
+                        leading={
+                          <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-[#006c55] dark:text-emerald-400">
+                            <HelpCircle size={14} strokeWidth={1.85} />
                           </div>
-                          {activeFaq === idx ? (
-                            <ChevronUp size={14} strokeWidth={1.75} className="text-slate-400 shrink-0" />
-                          ) : (
-                            <ChevronDown size={14} strokeWidth={1.75} className="text-slate-400 shrink-0" />
-                          )}
-                        </button>
-                        {activeFaq === idx && (
-                          <div className="px-2.5 pb-2.5 text-[11.5px] text-slate-600 dark:text-slate-300 leading-relaxed border-t border-slate-100 dark:border-white/5 pt-2 space-y-2">
-                            {item.answer ? (
-                              <p>{item.answer}</p>
-                            ) : (
-                              <p className="italic text-slate-400">
-                                {canManage
-                                  ? `Pergunta enviada por ${item.askedByName || 'Aluno'}. Responda abaixo:`
-                                  : 'Sua dúvida foi enviada e aguarda resposta do professor.'}
-                              </p>
-                            )}
-
-                            {canManage && (
-                              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                                <textarea
-                                  rows={2}
-                                  value={draft.answer}
-                                  onChange={(e) =>
-                                    setFaqAnswerDrafts((prev) => ({
-                                      ...prev,
-                                      [item.id]: { ...draft, answer: e.target.value },
-                                    }))
-                                  }
-                                  placeholder="Responder dúvida do aluno..."
-                                  className="w-full p-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-[11.5px] text-slate-900 dark:text-white outline-none resize-none"
-                                />
-                                <div className="flex items-center justify-between gap-2">
-                                  <label className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={draft.isPublic}
-                                      onChange={(e) =>
-                                        setFaqAnswerDrafts((prev) => ({
-                                          ...prev,
-                                          [item.id]: { ...draft, isPublic: e.target.checked },
-                                        }))
-                                      }
-                                      className="rounded accent-[#006c55]"
-                                    />
-                                    <Globe size={11} />
-                                    Visível para todos
-                                  </label>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAnswerFaq(item.id)}
-                                    className="h-7 px-2.5 rounded-lg bg-[#006c55] text-white text-[10.5px] font-semibold hover:bg-[#005845]"
-                                  >
-                                    Salvar resposta
-                                  </button>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                        }
+                        metaTop={item.askedByName || 'Dúvida da Turma'}
+                        metaSub={item.isPublic === false ? 'Privada' : 'Pública para a turma'}
+                        statusLabel={isPending ? 'Pendente' : 'Respondida'}
+                        statusTone={isPending ? 'amber' : 'emerald'}
+                        title={item.question}
+                        description={
+                          item.answer ||
+                          (canManage
+                            ? 'Toque abaixo para responder e escolher se fica visível para a turma.'
+                            : 'Sua dúvida foi enviada e aguarda resposta do professor.')
+                        }
+                        extraContent={
+                          canManage ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReplyingFaqId(replyingFaqId === item.id ? null : item.id);
+                              }}
+                              className="mt-1 text-[11px] font-semibold text-[#006c55] dark:text-emerald-400 hover:underline"
+                            >
+                              {replyingFaqId === item.id
+                                ? 'Fechar resposta'
+                                : item.answer
+                                ? 'Editar resposta'
+                                : 'Responder aluno'}
+                            </button>
+                          ) : undefined
+                        }
+                        usefulCount={useful.length}
+                        isUseful={Boolean(user?.uid && useful.includes(user.uid))}
+                        onUseful={() => handleToggleItemReaction(item.id, 'useful')}
+                        commentCount={commentCounts[item.id] || 0}
+                        onComment={() =>
+                          setActiveInteraction({
+                            itemId: item.id,
+                            itemType: 'faq',
+                            itemTitle: item.question,
+                            initialTab: 'comments',
+                          })
+                        }
+                      />
                     );
                   });
                 })()}
               </div>
-            </div>
+
+              {/* Editor rápido de resposta do professor (fora do card para manter altura uniforme) */}
+              {canManage && replyingFaqId && (() => {
+                const targetFaq: any = faqs.find((f) => f.id === replyingFaqId);
+                if (!targetFaq) return null;
+                const draft = faqAnswerDrafts[targetFaq.id] || {
+                  answer: targetFaq.answer || '',
+                  isPublic: targetFaq.isPublic !== false,
+                };
+                return (
+                  <div className="mx-3.5 mb-3.5 p-3 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/75 dark:border-white/10 space-y-2">
+                    <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 line-clamp-1">
+                      Respondendo: {targetFaq.question}
+                    </p>
+                    <textarea
+                      rows={2}
+                      value={draft.answer}
+                      onChange={(e) =>
+                        setFaqAnswerDrafts((prev) => ({
+                          ...prev,
+                          [targetFaq.id]: { ...draft, answer: e.target.value },
+                        }))
+                      }
+                      placeholder="Escreva a resposta oficial..."
+                      className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none resize-none"
+                    />
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={draft.isPublic}
+                          onChange={(e) =>
+                            setFaqAnswerDrafts((prev) => ({
+                              ...prev,
+                              [targetFaq.id]: { ...draft, isPublic: e.target.checked },
+                            }))
+                          }
+                          className="rounded accent-[#006c55]"
+                        />
+                        <Globe size={11} />
+                        Visível para todos
+                      </label>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await handleAnswerFaq(targetFaq.id);
+                          setReplyingFaqId(null);
+                        }}
+                        className="h-8 px-3.5 rounded-full bg-[#006c55] text-white text-[11px] font-semibold hover:bg-[#005845]"
+                      >
+                        Salvar resposta
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+            </section>
           </div>
         </div>
       )}
@@ -1192,10 +1448,17 @@ const SubjectDetail: React.FC = () => {
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
       `}</style>
 
-      {/* MODAL DE GERENCIAMENTO */}
+      {/* MODAL DE GERENCIAMENTO RESPONSIVO */}
       {isManagementOpen && (
         <RoadmapManager
           disciplineId={id!}
+          subject={subject}
+          lessons={lessons}
+          assignments={assignments}
+          evaluations={evaluations}
+          materials={materials}
+          faqs={faqs}
+          members={members}
           initialTab={initialManagerTab}
           onClose={() => setIsManagementOpen(false)}
           onSuccess={() => window.location.reload()}
@@ -1211,6 +1474,7 @@ const SubjectDetail: React.FC = () => {
           itemTitle={activeInteraction.itemTitle}
           initialTab={activeInteraction.initialTab}
           isTeacher={canManage}
+          onCommentAdded={handleCommentAdded}
           onClose={() => setActiveInteraction(null)}
         />
       )}
