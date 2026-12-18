@@ -14,19 +14,29 @@ import {
   ArrowUpRight,
   Clock,
   CheckCircle2,
-  ThumbsUp,
+  Lightbulb,
 } from 'lucide-react';
 import { Discipline, DisciplineAutoReminder } from '../../../types';
 import { DisciplineService } from '../../../modules/discipline/discipline.service';
 import { useMobileExpandFocus } from '../../../hooks/useMobileExpandFocus';
 import { useAuth } from '../../../contexts/AuthContext';
 import { toast } from 'sonner';
+import DisciplineCarousel from './DisciplineCarousel';
+import DisciplineSocialCard from './DisciplineSocialCard';
+import {
+  buildParticipationSummary,
+  DISCIPLINE_UI,
+  PersonalNoteSummary,
+} from './discipline-ui.tokens';
 
 interface DisciplineAutoRemindersBoxProps {
   /** Lista completa de disciplinas (modo página geral agregada) */
   disciplines?: Discipline[];
   /** Disciplina única (modo página individual da disciplina) */
   discipline?: Discipline | null;
+  personalNotesMap?: Record<string, PersonalNoteSummary>;
+  onOpenNote?: (item: DisciplineAutoReminder) => void;
+  variant?: 'main' | 'sidebar';
   className?: string;
 }
 
@@ -81,6 +91,9 @@ function formatRelative(ts: number): string {
 const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
   disciplines,
   discipline,
+  personalNotesMap = {},
+  onOpenNote,
+  variant = 'sidebar',
   className,
 }) => {
   const navigate = useNavigate();
@@ -89,6 +102,7 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
 
   const [items, setItems] = useState<DisciplineAutoReminder[]>([]);
   const [reactionsMap, setReactionsMap] = useState<Record<string, Record<string, string[]>>>({});
+  const [pendingKeys, setPendingKeys] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'all' | DisciplineAutoReminder['category']>('all');
@@ -154,26 +168,27 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
   }, [items, categoryFilter]);
 
   const handleToggleReminderReaction = async (
-    e: React.MouseEvent,
+    e: React.MouseEvent | null,
     item: DisciplineAutoReminder,
     key: 'acknowledged' | 'useful'
   ) => {
-    e.stopPropagation();
+    e?.stopPropagation();
     if (!user?.uid) return;
     const reactionDocId = `rem_${item.id}`;
-    // Optimistic update
-    setReactionsMap((prev) => {
-      const current = prev[reactionDocId] || {};
-      const list = Array.isArray(current[key]) ? current[key] : [];
-      const exists = list.includes(user.uid);
-      return {
-        ...prev,
-        [reactionDocId]: {
-          ...current,
-          [key]: exists ? list.filter((id) => id !== user.uid) : [...list, user.uid],
-        },
-      };
-    });
+    const lockKey = `${reactionDocId}:${key}`;
+    if (pendingKeys[lockKey]) return;
+
+    const prevDoc = reactionsMap[reactionDocId] || {};
+    const prevList = Array.isArray(prevDoc[key]) ? prevDoc[key] : [];
+    const exists = prevList.includes(user.uid);
+    const optimisticDoc = {
+      ...prevDoc,
+      [key]: exists ? prevList.filter((id) => id !== user.uid) : [...prevList, user.uid],
+    };
+
+    setPendingKeys((p) => ({ ...p, [lockKey]: true }));
+    setReactionsMap((prev) => ({ ...prev, [reactionDocId]: optimisticDoc }));
+
     try {
       const updated = await DisciplineService.toggleItemReaction(
         item.disciplineId,
@@ -182,12 +197,16 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
         key
       );
       setReactionsMap((prev) => ({ ...prev, [reactionDocId]: updated }));
-      if (key === 'acknowledged') {
-        const isNowAck = (updated.acknowledged || []).includes(user.uid);
-        if (isNowAck) toast.success('Marcado como ciente!');
-      }
     } catch {
+      // Rollback visual em caso de falha no Firebase
+      setReactionsMap((prev) => ({ ...prev, [reactionDocId]: prevDoc }));
       toast.error('Não foi possível salvar sua reação.');
+    } finally {
+      setPendingKeys((p) => {
+        const next = { ...p };
+        delete next[lockKey];
+        return next;
+      });
     }
   };
 
@@ -195,6 +214,183 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
     Boolean(selectedItem),
     { expandedHeight: 'min(74dvh, 560px)' }
   );
+
+  // Modo individual na página de disciplina: usa DisciplineCarousel + DisciplineSocialCard
+  if (isSingleMode) {
+    return (
+      <div className={`relative ${className || ''}`}>
+        <DisciplineCarousel
+          title="Lembretes"
+          subtitle="alterações desta disciplina"
+          count={filteredItems.length}
+          loading={loading}
+          itemCount={filteredItems.length}
+          variant={variant}
+          emptyIcon={<Bell size={18} strokeWidth={1.7} />}
+          emptyTitle="Sem alterações recentes"
+          emptyDescription="Mudanças em aulas, entregas, provas e materiais aparecem aqui automaticamente."
+          headerRightExtra={
+            <button
+              type="button"
+              onClick={() => fetchItems(true)}
+              disabled={refreshing}
+              aria-label="Atualizar lembretes"
+              title="Atualizar lembretes"
+              className={`w-9 h-9 rounded-full bg-white/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 border border-slate-200/75 dark:border-white/10 flex items-center justify-center transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
+            >
+              <RefreshCw size={14} strokeWidth={1.9} className={refreshing ? 'animate-spin' : ''} />
+            </button>
+          }
+        >
+          {filteredItems.map((item) => {
+            const meta = CATEGORY_META[item.category] || CATEGORY_META.update;
+            const reactionDocId = `rem_${item.id}`;
+            const r = reactionsMap[reactionDocId] || {};
+            const ackList = r.acknowledged || [];
+            const personal = personalNotesMap[reactionDocId];
+
+            return (
+              <DisciplineSocialCard
+                key={item.id}
+                variant={variant}
+                leading={
+                  <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 text-[#006c55] dark:text-emerald-400 flex items-center justify-center">
+                    <Bell size={14} strokeWidth={1.9} />
+                  </div>
+                }
+                metaTop={meta.label}
+                metaSub={formatRelative(item.createdAt)}
+                statusLabel={meta.label}
+                statusTone={
+                  item.category === 'assignment'
+                    ? 'amber'
+                    : item.category === 'evaluation'
+                    ? 'rose'
+                    : item.category === 'lesson'
+                    ? 'emerald'
+                    : 'neutral'
+                }
+                title={item.title}
+                description={item.message}
+                participationSummary={buildParticipationSummary({
+                  currentUid: user?.uid,
+                  acks: ackList,
+                })}
+                personalStatus={personal?.studyStatus}
+                hasPersonalNote={Boolean(personal?.hasNote)}
+                onOpenDetails={() => setSelectedItem(item)}
+                actions={{
+                  acknowledge: {
+                    mode: 'ack',
+                    label: 'Ciente',
+                    count: ackList.length,
+                    active: Boolean(user?.uid && ackList.includes(user.uid)),
+                    loading: Boolean(pendingKeys[`${reactionDocId}:acknowledged`]),
+                    onClick: () => handleToggleReminderReaction(null, item, 'acknowledged'),
+                  },
+                  note: onOpenNote
+                    ? {
+                        hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
+                        label: 'Minha organização sobre este lembrete',
+                        onClick: () => onOpenNote(item),
+                      }
+                    : undefined,
+                }}
+              />
+            );
+          })}
+        </DisciplineCarousel>
+
+        <AnimatePresence>
+          {selectedItem && (
+            <div
+              className="fixed inset-0 z-[115] bg-slate-950/50 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+              onClick={() => setSelectedItem(null)}
+            >
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 16 }}
+                className="w-full sm:max-w-md bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-t-[28px] sm:rounded-[28px] border border-white/50 dark:border-white/10 shadow-2xl p-5 space-y-3.5"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/70 dark:border-white/10">
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-semibold ${
+                      (CATEGORY_META[selectedItem.category] || CATEGORY_META.update).pill
+                    }`}
+                  >
+                    {(CATEGORY_META[selectedItem.category] || CATEGORY_META.update).label}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Fechar lembrete"
+                    onClick={() => setSelectedItem(null)}
+                    className="w-9 h-9 rounded-full bg-slate-100 dark:bg-white/10 text-slate-500 flex items-center justify-center"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#006c55] dark:text-emerald-400">
+                    {selectedItem.disciplineName}
+                  </p>
+                  <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white leading-snug mt-0.5">
+                    {selectedItem.title}
+                  </h3>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-white/10 text-[12.5px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                  {selectedItem.message}
+                </div>
+
+                {(() => {
+                  const reactionDocId = `rem_${selectedItem.id}`;
+                  const r = reactionsMap[reactionDocId] || {};
+                  const ackList = r.acknowledged || [];
+                  const isAck = Boolean(user?.uid && ackList.includes(user.uid));
+                  return (
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        aria-pressed={isAck}
+                        onClick={(e) => handleToggleReminderReaction(e, selectedItem, 'acknowledged')}
+                        className={`flex-1 min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
+                          isAck
+                            ? 'bg-[#006c55] text-white border-[#006c55]'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/10 hover:border-[#006c55]'
+                        }`}
+                      >
+                        <CheckCircle2 size={14} />
+                        <span>{isAck ? 'Ciente confirmado' : 'Marcar Ciente'}</span>
+                        {ackList.length > 0 && <span className="tabular-nums">({ackList.length})</span>}
+                      </button>
+                      {onOpenNote && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = selectedItem;
+                            setSelectedItem(null);
+                            onOpenNote(target);
+                          }}
+                          className="min-h-[38px] px-3.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          Minha nota
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -470,7 +666,7 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
                               }`}
                               title="Marcar como útil"
                             >
-                              <ThumbsUp size={10} />
+                              <Lightbulb size={10} />
                               {usefulList.length > 0 && <span className="tabular-nums">{usefulList.length}</span>}
                             </span>
                           </div>
@@ -570,7 +766,7 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
                           : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-sky-400'
                       }`}
                     >
-                      <ThumbsUp size={14} />
+                      <Lightbulb size={14} />
                       <span>{usefulList.length > 0 ? usefulList.length : 'Útil'}</span>
                     </button>
                   </div>

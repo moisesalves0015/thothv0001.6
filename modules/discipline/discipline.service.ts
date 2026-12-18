@@ -751,7 +751,7 @@ export class DisciplineService {
     }
 
     /**
-     * Nota pessoal privada do aluno em qualquer item da disciplina (fichamento/resumo sem upload de arquivo)
+     * Nota pessoal privada do aluno em qualquer item da disciplina (fichamento/resumo + status de estudo)
      */
     static async getPersonalNote(
         disciplineId: string,
@@ -763,21 +763,118 @@ export class DisciplineService {
         return snap.exists() ? String((snap.data() as any).content || '') : '';
     }
 
+    static async getPersonalNoteRecord(
+        disciplineId: string,
+        userId: string,
+        itemId: string
+    ): Promise<{
+        content: string;
+        studyStatus?: 'to_study' | 'reviewing' | 'mastered';
+        updatedAt?: number;
+    }> {
+        const noteRef = doc(db, this.COLLECTION, disciplineId, 'personalNotes', `${userId}_${itemId}`);
+        const snap = await getDoc(noteRef);
+        if (!snap.exists()) return { content: '' };
+        const data = snap.data() as any;
+        return {
+            content: String(data.content || ''),
+            studyStatus: data.studyStatus,
+            updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : undefined,
+        };
+    }
+
+    static async getAllPersonalNotesForUser(
+        disciplineId: string,
+        userId: string
+    ): Promise<
+        Record<
+            string,
+            {
+                content: string;
+                hasNote: boolean;
+                studyStatus?: 'to_study' | 'reviewing' | 'mastered';
+                updatedAt?: number;
+            }
+        >
+    > {
+        const result: Record<
+            string,
+            {
+                content: string;
+                hasNote: boolean;
+                studyStatus?: 'to_study' | 'reviewing' | 'mastered';
+                updatedAt?: number;
+            }
+        > = {};
+
+        try {
+            const q = query(
+                collection(db, this.COLLECTION, disciplineId, 'personalNotes'),
+                where('userId', '==', userId)
+            );
+            const snap = await getDocs(q);
+            snap.docs.forEach((d) => {
+                const data = d.data() as any;
+                const itemId = String(data.itemId || '');
+                if (!itemId) return;
+                const content = String(data.content || '');
+                result[itemId] = {
+                    content,
+                    hasNote: content.trim().length > 0,
+                    studyStatus: data.studyStatus,
+                    updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : undefined,
+                };
+            });
+        } catch {
+            // Fallback silencioso para localStorage quando offline
+        }
+
+        // Mescla registros legados de status salvos apenas no localStorage
+        if (typeof window !== 'undefined' && window.localStorage) {
+            const prefix = `thoth_study_status_${disciplineId}_${userId}_`;
+            for (let i = 0; i < window.localStorage.length; i++) {
+                const key = window.localStorage.key(i);
+                if (!key || !key.startsWith(prefix)) continue;
+                const itemId = key.slice(prefix.length);
+                const val = window.localStorage.getItem(key) as
+                    | 'to_study'
+                    | 'reviewing'
+                    | 'mastered'
+                    | null;
+                if (!val) continue;
+                if (!result[itemId]) {
+                    result[itemId] = { content: '', hasNote: false, studyStatus: val };
+                } else if (!result[itemId].studyStatus) {
+                    result[itemId].studyStatus = val;
+                }
+            }
+        }
+
+        return result;
+    }
+
     static async savePersonalNote(
         disciplineId: string,
         userId: string,
         itemId: string,
         itemType: 'material' | 'lesson' | 'announcement' | 'assignment' | 'evaluation' | 'faq' | 'reminder',
-        content: string
-    ): Promise<void> {
+        content: string,
+        studyStatus?: 'to_study' | 'reviewing' | 'mastered'
+    ): Promise<number> {
+        const now = Date.now();
         const noteRef = doc(db, this.COLLECTION, disciplineId, 'personalNotes', `${userId}_${itemId}`);
-        await setDoc(noteRef, {
+        const payload: Record<string, any> = {
             userId,
             itemId,
             itemType,
             content: content.trim(),
-            updatedAt: Date.now(),
-        }, { merge: true });
+            updatedAt: now,
+        };
+        if (studyStatus) {
+            payload.studyStatus = studyStatus;
+        }
+        await setDoc(noteRef, payload, { merge: true });
+        return now;
     }
 
     /**
@@ -817,13 +914,13 @@ export class DisciplineService {
     }
 
     /**
-     * Reações rápidas em avisos da disciplina (entendi, importante, duvida)
+     * Reações rápidas em avisos da disciplina (mantém compatibilidade com registros legados understood/important/question + like)
      */
     static async toggleAnnouncementReaction(
         disciplineId: string,
         announcementId: string,
         userId: string,
-        reactionKey: 'understood' | 'important' | 'question'
+        reactionKey: 'like' | 'understood' | 'important' | 'question'
     ): Promise<Record<string, string[]>> {
         const annRef = doc(db, this.COLLECTION, disciplineId, 'announcements', announcementId);
         const snap = await getDoc(annRef);

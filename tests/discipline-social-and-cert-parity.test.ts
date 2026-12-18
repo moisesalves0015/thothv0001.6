@@ -39,23 +39,40 @@ test('Disciplina Social: cards estilo rede social, ConnectionCard em Participant
   assert.ok(subjectSrc.includes("itemType: 'faq'"), 'Dúvidas frequentes devem suportar reação Útil e comentários');
   assert.ok(subjectSrc.includes('text-[16px]'), 'Inputs e textareas de SubjectDetail devem ter no mínimo 16px');
 
+  const tokensSrc = readRepoFile('pages/Disciplinas/components/discipline-ui.tokens.ts');
+  assert.ok(tokensSrc.includes('CARD_WIDTH_MAIN'), 'Tokens devem definir largura única previsível CARD_WIDTH_MAIN');
+  assert.ok(tokensSrc.includes('min-w-[36px] min-h-[36px]'), 'Tokens devem garantir área clicável mínima de 36x36px');
+  assert.ok(tokensSrc.includes('rounded-[22px]'), 'Superfície de card deve manter o mesmo raio editorial do PostCard');
+  assert.ok(tokensSrc.includes('snap-x snap-mandatory'), 'Carrossel padronizado deve aplicar snap horizontal');
+
   const socialCardSrc = readRepoFile('pages/Disciplinas/components/DisciplineSocialCard.tsx');
-  assert.ok(socialCardSrc.includes('bg-slate-100/80 dark:bg-slate-900/70'), 'DisciplineSocialCard deve espelhar o dock flutuante em pílula do PostCard da Home');
-  assert.ok(socialCardSrc.includes('rounded-[22px]'), 'DisciplineSocialCard deve manter o mesmo raio e superfície editorial do PostCard');
+  assert.ok(socialCardSrc.includes('DisciplineCardActions'), 'DisciplineSocialCard deve delegar ações ao componente DisciplineCardActions');
+  assert.ok(socialCardSrc.includes('PersonalStudyBadge'), 'DisciplineSocialCard deve exibir status pessoal privado via PersonalStudyBadge');
+
+  const actionsSrc = readRepoFile('pages/Disciplinas/components/DisciplineCardActions.tsx');
+  assert.ok(actionsSrc.includes('bg-slate-100/80 dark:bg-slate-900/70'), 'DisciplineCardActions deve espelhar o dock flutuante em pílula do PostCard da Home');
+  assert.ok(actionsSrc.includes('Heart') && actionsSrc.includes('CheckCircle2') && actionsSrc.includes('Lightbulb') && actionsSrc.includes('MessageCircle') && actionsSrc.includes('Bookmark'), 'Taxonomia de ícones deve separar Heart (Curtir), CheckCircle2 (Ciente), Lightbulb (Útil), MessageCircle (Comentar) e Bookmark (Nota)');
+
+  const carouselSrc = readRepoFile('pages/Disciplinas/components/DisciplineCarousel.tsx');
+  assert.ok(carouselSrc.includes('canScrollLeft') && carouselSrc.includes('canScrollRight'), 'DisciplineCarousel deve desabilitar setas no início e fim do scroll');
+  assert.ok(carouselSrc.includes('ArrowRight') && carouselSrc.includes('ArrowLeft'), 'DisciplineCarousel deve suportar navegação por teclado');
 
   const remindersSrc = readRepoFile('pages/Disciplinas/components/DisciplineAutoRemindersBox.tsx');
   assert.ok(remindersSrc.includes('Ciente'), 'Lembretes da disciplina devem ter botão Ciente');
-  assert.ok(remindersSrc.includes("handleToggleReminderReaction(e, item, 'acknowledged')"), 'Lembretes devem persistir confirmação Ciente');
-  assert.ok(remindersSrc.includes("handleToggleReminderReaction(e, item, 'useful')"), 'Lembretes devem suportar reação Útil');
-  assert.ok(remindersSrc.includes('snap-x snap-mandatory'), 'Lembretes dentro da disciplina devem deslizar em carrossel horizontal padronizado');
+  assert.ok(remindersSrc.includes('DisciplineSocialCard') && remindersSrc.includes('DisciplineCarousel'), 'Lembretes na disciplina devem usar DisciplineSocialCard + DisciplineCarousel');
 
   const announcementsSrc = readRepoFile('pages/Disciplinas/components/DisciplineAnnouncementsBox.tsx');
-  assert.ok(announcementsSrc.includes('snap-x snap-mandatory'), 'Avisos dentro da disciplina devem deslizar em carrossel horizontal padronizado');
+  assert.ok(announcementsSrc.includes('DisciplineSocialCard') && announcementsSrc.includes('DisciplineCarousel'), 'Avisos na disciplina devem usar o mesmo sistema de card social');
   assert.ok(announcementsSrc.includes('text-[16px]'), 'Inputs do criador de avisos devem ter 16px para evitar auto-zoom mobile');
 
   const drawerSrc = readRepoFile('pages/Disciplinas/components/ItemInteractionDrawer.tsx');
   assert.ok(drawerSrc.includes('text-[16px]'), 'Inputs e textarea do ItemInteractionDrawer devem ter no mínimo 16px');
-  assert.ok(drawerSrc.includes('onCommentAdded'), 'ItemInteractionDrawer deve notificar novo comentário para atualizar contadores');
+  assert.ok(drawerSrc.includes('onCommentAdded') && drawerSrc.includes('onNoteSaved'), 'ItemInteractionDrawer deve notificar comentários e notas salvas sem reload');
+  assert.ok(drawerSrc.includes("e.key === 'Escape'"), 'ItemInteractionDrawer deve fechar com Escape');
+  assert.ok(drawerSrc.includes('Minha organização'), 'ItemInteractionDrawer deve expor a aba Minha organização');
+
+  const cssSrc = readRepoFile('index.css');
+  assert.ok(cssSrc.includes('prefers-reduced-motion: reduce'), 'index.css deve suportar prefers-reduced-motion');
 });
 
 test('Gerenciador da Disciplina (RoadmapManager): responsivo com ThothModalShell, 8 abas e inputs 16px', () => {

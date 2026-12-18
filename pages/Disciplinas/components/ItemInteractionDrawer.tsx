@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   MessageCircle,
@@ -11,21 +11,30 @@ import {
   CheckCircle2,
   BookOpen,
   Tag,
+  AlertCircle,
+  Clock,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DisciplineService } from '../../../modules/discipline/discipline.service';
 import { useAuth } from '../../../contexts/AuthContext';
+import {
+  DISCIPLINE_UI,
+  DisciplineItemType,
+  PersonalNoteSummary,
+  PersonalStudyStatus,
+} from './discipline-ui.tokens';
 
-export type PersonalStudyStatus = 'to_study' | 'reviewing' | 'mastered';
+export type { PersonalStudyStatus };
 
 interface ItemInteractionDrawerProps {
   disciplineId: string;
   itemId: string;
-  itemType: 'material' | 'lesson' | 'announcement' | 'assignment' | 'evaluation' | 'faq' | 'reminder';
+  itemType: DisciplineItemType;
   itemTitle: string;
   initialTab?: 'comments' | 'note';
   isTeacher?: boolean;
   onCommentAdded?: (itemId: string) => void;
+  onNoteSaved?: (itemId: string, summary: PersonalNoteSummary) => void;
   onClose: () => void;
 }
 
@@ -47,16 +56,37 @@ const STUDY_STATUS_OPTIONS: Array<{
   {
     id: 'mastered',
     label: 'Dominado',
-    activeClass: 'bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 border-emerald-400/50',
+    activeClass: 'bg-[#006c55]/15 text-[#006c55] dark:text-emerald-300 border-[#006c55]/40',
   },
 ];
 
 const QUICK_TAGS = ['#Fichamento', '#Resumo', '#CaiNaProva', '#Dúvida'];
 
+const ITEM_TYPE_LABEL: Record<DisciplineItemType, string> = {
+  material: 'Material · Discussão e Organização',
+  lesson: 'Aula · Discussão e Organização',
+  assignment: 'Trabalho · Discussão e Organização',
+  evaluation: 'Avaliação · Discussão e Estudo',
+  faq: 'Dúvida · Discussão da Turma',
+  reminder: 'Lembrete · Organização',
+  announcement: 'Aviso Oficial · Respostas e Organização',
+};
+
+const formatDateTime = (ts?: number): string => {
+  if (!ts) return '';
+  return new Date(ts).toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
 /**
- * Espaço rico de Estudo & Discussão do aluno dentro da disciplina:
- * - Comentários da Turma com opção de publicar para todos ou guardar só na nota privada
- * - Minha Organização Privada (fichamento, tags rápidas e status pessoal de estudo)
+ * Drawer contextual de Discussão da Turma e Minha Organização Privada:
+ * - Bottom sheet no mobile (com handle visual) e modal no desktop
+ * - Acessibilidade completa: foco inicial, retorno do foco ao fechar, Escape e bloqueio de scroll do fundo
+ * - Persistência remota (Firestore) de nota + status de estudo com espelho local e aviso de alterações não salvas
  */
 const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
   disciplineId,
@@ -66,9 +96,13 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
   initialTab = 'comments',
   isTeacher = false,
   onCommentAdded,
+  onNoteSaved,
   onClose,
 }) => {
   const { user, userProfile } = useAuth();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
   const [tab, setTab] = useState<'comments' | 'note'>(initialTab);
   const [comments, setComments] = useState<
     Array<{
@@ -83,10 +117,14 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
   const [commentText, setCommentText] = useState('');
   const [composerVisibility, setComposerVisibility] = useState<'public' | 'private'>('public');
   const [loadingComments, setLoadingComments] = useState(true);
+  const [commentsError, setCommentsError] = useState<string | null>(null);
   const [sendingComment, setSendingComment] = useState(false);
 
   const [personalNote, setPersonalNote] = useState('');
+  const [savedNoteSnapshot, setSavedNoteSnapshot] = useState('');
   const [studyStatus, setStudyStatus] = useState<PersonalStudyStatus>('to_study');
+  const [savedStatusSnapshot, setSavedStatusSnapshot] = useState<PersonalStudyStatus>('to_study');
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | undefined>(undefined);
   const [loadingNote, setLoadingNote] = useState(true);
   const [savingNote, setSavingNote] = useState(false);
 
@@ -94,29 +132,95 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
     ? `thoth_study_status_${disciplineId}_${user.uid}_${itemId}`
     : '';
 
+  const isNoteDirty =
+    !loadingNote &&
+    (personalNote.trim() !== savedNoteSnapshot.trim() || studyStatus !== savedStatusSnapshot);
+
+  const requestClose = () => {
+    if (isNoteDirty) {
+      const confirmed = window.confirm(
+        'Você tem alterações não salvas em Minha organização. Deseja sair sem salvar?'
+      );
+      if (!confirmed) return;
+    }
+    onClose();
+  };
+
+  const handleSwitchTab = (nextTab: 'comments' | 'note') => {
+    if (tab === 'note' && nextTab === 'comments' && isNoteDirty) {
+      const confirmed = window.confirm(
+        'Você tem alterações não salvas na sua organização. Deseja alternar para a discussão sem salvar agora?'
+      );
+      if (!confirmed) return;
+    }
+    setTab(nextTab);
+  };
+
+  // Gerenciamento de foco, bloqueio de scroll do fundo e fechamento por Escape
+  useEffect(() => {
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const focusTimer = window.setTimeout(() => {
+      dialogRef.current?.focus();
+    }, 20);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        requestClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+      previousFocusRef.current?.focus?.();
+    };
+  }, [isNoteDirty]);
+
   useEffect(() => {
     let mounted = true;
     setLoadingComments(true);
+    setCommentsError(null);
+
     DisciplineService.getItemComments(disciplineId, itemId)
       .then((data) => {
         if (mounted) setComments(data);
       })
-      .catch(() => {})
+      .catch(() => {
+        if (mounted) setCommentsError('Não foi possível carregar os comentários agora.');
+      })
       .finally(() => {
         if (mounted) setLoadingComments(false);
       });
 
     if (user?.uid) {
       setLoadingNote(true);
-      if (statusStorageKey) {
-        const savedStatus = localStorage.getItem(statusStorageKey) as PersonalStudyStatus | null;
-        if (savedStatus) setStudyStatus(savedStatus);
-      }
-      DisciplineService.getPersonalNote(disciplineId, user.uid, itemId)
-        .then((content) => {
-          if (mounted) setPersonalNote(content);
+      const localFallbackStatus = statusStorageKey
+        ? (localStorage.getItem(statusStorageKey) as PersonalStudyStatus | null)
+        : null;
+
+      DisciplineService.getPersonalNoteRecord(disciplineId, user.uid, itemId)
+        .then((record) => {
+          if (!mounted) return;
+          const resolvedStatus = record.studyStatus || localFallbackStatus || 'to_study';
+          setPersonalNote(record.content);
+          setSavedNoteSnapshot(record.content);
+          setStudyStatus(resolvedStatus);
+          setSavedStatusSnapshot(resolvedStatus);
+          setLastUpdatedAt(record.updatedAt);
         })
-        .catch(() => {})
+        .catch(() => {
+          if (!mounted) return;
+          if (localFallbackStatus) {
+            setStudyStatus(localFallbackStatus);
+            setSavedStatusSnapshot(localFallbackStatus);
+          }
+        })
         .finally(() => {
           if (mounted) setLoadingNote(false);
         });
@@ -138,17 +242,28 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
         const mergedNote = personalNote
           ? `${personalNote}\n\n• ${commentText.trim()}`
           : commentText.trim();
-        await DisciplineService.savePersonalNote(
+        const updatedAt = await DisciplineService.savePersonalNote(
           disciplineId,
           user.uid,
           itemId,
           itemType,
-          mergedNote
+          mergedNote,
+          studyStatus
         );
+        if (statusStorageKey) localStorage.setItem(statusStorageKey, studyStatus);
         setPersonalNote(mergedNote);
+        setSavedNoteSnapshot(mergedNote);
+        setSavedStatusSnapshot(studyStatus);
+        setLastUpdatedAt(updatedAt);
         setCommentText('');
+        onNoteSaved?.(itemId, {
+          content: mergedNote,
+          hasNote: mergedNote.trim().length > 0,
+          studyStatus,
+          updatedAt,
+        });
         setTab('note');
-        toast.success('Adicionado à sua Nota Privada!');
+        toast.success('Anotação guardada na sua organização privada.');
       } else {
         const authorName =
           userProfile?.fullName || userProfile?.name || user.displayName || 'Estudante';
@@ -162,8 +277,7 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
         });
         setComments((prev) => [...prev, created]);
         setCommentText('');
-        if (onCommentAdded) onCommentAdded(itemId);
-        toast.success('Comentário publicado para a turma!');
+        onCommentAdded?.(itemId);
       }
     } catch {
       toast.error('Não foi possível salvar sua mensagem.');
@@ -176,19 +290,29 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
     if (!user || savingNote) return;
     setSavingNote(true);
     try {
-      await DisciplineService.savePersonalNote(
+      const updatedAt = await DisciplineService.savePersonalNote(
         disciplineId,
         user.uid,
         itemId,
         itemType,
-        personalNote
+        personalNote,
+        studyStatus
       );
       if (statusStorageKey) {
         localStorage.setItem(statusStorageKey, studyStatus);
       }
-      toast.success('Sua organização pessoal foi salva!');
+      setSavedNoteSnapshot(personalNote);
+      setSavedStatusSnapshot(studyStatus);
+      setLastUpdatedAt(updatedAt);
+      onNoteSaved?.(itemId, {
+        content: personalNote.trim(),
+        hasNote: personalNote.trim().length > 0,
+        studyStatus,
+        updatedAt,
+      });
+      toast.success('Sua organização pessoal foi salva.');
     } catch {
-      toast.error('Erro ao salvar sua nota pessoal.');
+      toast.error('Erro ao salvar sua organização pessoal.');
     } finally {
       setSavingNote(false);
     }
@@ -200,169 +324,191 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[120] bg-slate-950/50 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200"
-      onClick={onClose}
+      className="fixed inset-0 z-[120] bg-slate-950/55 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200"
+      onClick={requestClose}
     >
       <div
-        className="w-full sm:max-w-xl max-h-[88dvh] bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-t-[28px] sm:rounded-[28px] border border-white/60 dark:border-white/10 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.35)] flex flex-col overflow-hidden"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="drawer-item-title"
+        tabIndex={-1}
+        className="w-full sm:max-w-xl max-h-[90dvh] bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-t-[28px] sm:rounded-[28px] border border-white/60 dark:border-white/10 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.35)] flex flex-col overflow-hidden outline-none"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header rico com destaque visual */}
-        <div className="px-5 py-4 bg-gradient-to-r from-[#006c55]/12 via-emerald-500/8 to-transparent border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+        {/* Handle visual de bottom-sheet no mobile */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
+          <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+        </div>
+
+        {/* Header */}
+        <div className="px-5 py-3.5 bg-gradient-to-r from-[#006c55]/10 via-emerald-500/5 to-transparent border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-[#006c55] text-white flex items-center justify-center shadow-md shadow-[#006c55]/25 shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-[#006c55] text-white flex items-center justify-center shadow-sm shrink-0">
               {tab === 'comments' ? <MessageCircle size={18} /> : <StickyNote size={18} />}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <BookOpen size={11} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
-                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#006c55] dark:text-emerald-400">
-                  {itemType === 'material'
-                    ? 'Material · Estudo & Discussão'
-                    : itemType === 'lesson'
-                    ? 'Aula · Estudo & Discussão'
-                    : itemType === 'assignment'
-                    ? 'Trabalho · Discussão & Nota'
-                    : itemType === 'evaluation'
-                    ? 'Avaliação · Discussão & Estudo'
-                    : itemType === 'faq'
-                    ? 'Dúvida · Discussão da Turma'
-                    : itemType === 'reminder'
-                    ? 'Lembrete · Interação'
-                    : 'Aviso · Respostas & Nota'}
+                <BookOpen size={11} className="text-[#006c55] dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#006c55] dark:text-emerald-400 truncate">
+                  {ITEM_TYPE_LABEL[itemType]}
                 </span>
               </div>
-              <h3 className="text-[15px] font-bold text-slate-900 dark:text-white truncate leading-snug">
+              <h3
+                id="drawer-item-title"
+                className="text-[15px] font-bold text-slate-900 dark:text-white truncate leading-snug"
+              >
                 {itemTitle}
               </h3>
             </div>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Fechar painel"
-            className="w-8 h-8 rounded-full bg-white/80 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white border border-slate-200/70 dark:border-slate-700 flex items-center justify-center shrink-0 transition-colors"
+            className={`w-9 h-9 rounded-full bg-white/80 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white border border-slate-200/70 dark:border-slate-700 flex items-center justify-center shrink-0 transition-colors ${DISCIPLINE_UI.FOCUS_RING}`}
           >
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
 
-        {/* Tabs convidativas */}
-        <div className="px-5 pt-3 pb-2.5 flex items-center gap-2 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60">
+        {/* Abas: Discussão da turma | Minha organização */}
+        <div
+          role="tablist"
+          aria-label="Seções do conteúdo"
+          className="px-5 pt-3 pb-2.5 flex items-center gap-2 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 shrink-0"
+        >
           <button
             type="button"
-            onClick={() => setTab('comments')}
-            className={`flex-1 h-10 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all ${
+            role="tab"
+            aria-selected={tab === 'comments'}
+            onClick={() => handleSwitchTab('comments')}
+            className={`flex-1 min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all ${DISCIPLINE_UI.FOCUS_RING} ${
               tab === 'comments'
-                ? 'bg-[#006c55] text-white shadow-md shadow-[#006c55]/20'
+                ? 'bg-[#006c55] text-white shadow-sm'
                 : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700 hover:border-[#006c55]/40'
             }`}
           >
-            <MessageCircle size={14} />
-            <span>Discussão da Turma ({comments.length})</span>
+            <MessageCircle size={14} aria-hidden="true" />
+            <span>Discussão da turma ({comments.length})</span>
           </button>
           <button
             type="button"
-            onClick={() => setTab('note')}
-            className={`flex-1 h-10 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all ${
+            role="tab"
+            aria-selected={tab === 'note'}
+            onClick={() => handleSwitchTab('note')}
+            className={`flex-1 min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all ${DISCIPLINE_UI.FOCUS_RING} ${
               tab === 'note'
-                ? 'bg-amber-500 text-white shadow-md shadow-amber-500/20'
-                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700 hover:border-amber-400/50'
+                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm'
+                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700 hover:border-slate-400'
             }`}
           >
-            <StickyNote size={14} />
-            <span>Minha Nota & Fichamento</span>
+            <Lock size={13} aria-hidden="true" />
+            <span>Minha organização</span>
           </button>
         </div>
 
-        {/* Body */}
+        {/* Corpo */}
         {tab === 'comments' ? (
           <div className="flex-1 flex flex-col min-h-0">
             <div className="flex-1 overflow-y-auto p-5 space-y-3">
               {loadingComments ? (
-                <div className="py-12 flex justify-center text-slate-400">
+                <div className="py-12 flex justify-center text-slate-400" aria-busy="true">
                   <Loader2 size={22} className="animate-spin" />
+                </div>
+              ) : commentsError ? (
+                <div className="py-8 px-4 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20 text-center space-y-1.5">
+                  <AlertCircle size={22} className="mx-auto text-rose-500" />
+                  <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">
+                    {commentsError}
+                  </p>
                 </div>
               ) : comments.length === 0 ? (
                 <div className="py-10 px-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 text-center">
                   <MessageCircle
-                    size={28}
+                    size={26}
                     className="mx-auto text-[#006c55]/60 dark:text-emerald-400/60 mb-2"
                   />
                   <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                    Comece a conversa sobre este conteúdo
+                    Inicie a discussão da turma
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-xs mx-auto">
-                    Compartilhe uma dúvida, ponto de vista com a turma ou escolha salvar apenas para você.
+                    Tire uma dúvida sobre este conteúdo com os colegas ou alterne para salvar uma nota privada.
                   </p>
                 </div>
               ) : (
-                comments.map((c) => (
-                  <div
-                    key={c.id}
-                    className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded-full bg-[#006c55]/15 text-[#006c55] dark:text-emerald-300 text-[10px] font-bold flex items-center justify-center">
-                          {(c.authorName || 'A').slice(0, 1).toUpperCase()}
-                        </div>
-                        <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                          {c.authorName}
-                        </span>
-                        {c.authorRole === 'Professor' && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-[#006c55]/15 text-[#006c55] dark:text-emerald-300 text-[9px] font-bold uppercase">
-                            Professor
+                comments.map((c) => {
+                  const isMine = c.authorId === user?.uid;
+                  return (
+                    <div
+                      key={c.id}
+                      className={`p-3.5 rounded-2xl border space-y-1.5 ${
+                        isMine
+                          ? 'bg-[#006c55]/[0.06] dark:bg-emerald-500/10 border-[#006c55]/20 dark:border-emerald-400/20'
+                          : 'bg-slate-50/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-7 h-7 rounded-full bg-[#006c55]/15 text-[#006c55] dark:text-emerald-300 text-[11px] font-bold flex items-center justify-center shrink-0">
+                            {(c.authorName || 'A').slice(0, 1).toUpperCase()}
+                          </div>
+                          <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                            {c.authorName}
                           </span>
-                        )}
+                          {c.authorRole === 'Professor' && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#006c55]/15 text-[#006c55] dark:text-emerald-300 text-[9px] font-bold uppercase shrink-0">
+                              Professor
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
+                          {formatDateTime(c.createdAt)}
+                        </span>
                       </div>
-                      <span className="text-[10px] text-slate-400 tabular-nums">
-                        {new Date(c.createdAt).toLocaleDateString('pt-BR', {
-                          day: '2-digit',
-                          month: 'short',
-                        })}
-                      </span>
+                      <p className="text-[12.5px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap pl-9">
+                        {c.text}
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap pl-8">
-                      {c.text}
-                    </p>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 
-            {/* Composer com seletor Público (Turma) vs Privado (Só para mim) */}
+            {/* Composer fixado no rodapé */}
             <form
               onSubmit={handleSendComment}
-              className="p-4 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-2.5"
+              className="p-4 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 space-y-2.5 shrink-0"
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
-                  Visibilidade:
+                  Destino da mensagem:
                 </span>
                 <div className="inline-flex rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-0.5">
                   <button
                     type="button"
+                    aria-pressed={composerVisibility === 'public'}
                     onClick={() => setComposerVisibility('public')}
-                    className={`px-2.5 py-1 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 transition-all ${
+                    className={`min-h-[30px] px-2.5 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 transition-all ${
                       composerVisibility === 'public'
                         ? 'bg-[#006c55] text-white'
                         : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                     }`}
                   >
-                    <Globe size={11} />
+                    <Globe size={11} aria-hidden="true" />
                     Para a Turma
                   </button>
                   <button
                     type="button"
+                    aria-pressed={composerVisibility === 'private'}
                     onClick={() => setComposerVisibility('private')}
-                    className={`px-2.5 py-1 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 transition-all ${
+                    className={`min-h-[30px] px-2.5 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 transition-all ${
                       composerVisibility === 'private'
-                        ? 'bg-amber-500 text-white'
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
                         : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                     }`}
                   >
-                    <Lock size={11} />
+                    <Lock size={11} aria-hidden="true" />
                     Só para mim
                   </button>
                 </div>
@@ -375,17 +521,17 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
                   onChange={(e) => setCommentText(e.target.value)}
                   placeholder={
                     composerVisibility === 'public'
-                      ? 'Escreva um comentário para a turma...'
-                      : 'Escreva uma anotação rápida privada...'
+                      ? `Comentar sobre "${itemTitle.slice(0, 32)}"...`
+                      : 'Adicionar anotação rápida só para você...'
                   }
                   className="flex-1 h-11 px-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#006c55]/30"
                 />
                 <button
                   type="submit"
                   disabled={!commentText.trim() || sendingComment}
-                  className={`h-10 px-4 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 transition-colors ${
+                  className={`h-11 px-4 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 transition-colors shrink-0 ${DISCIPLINE_UI.FOCUS_RING} ${
                     composerVisibility === 'private'
-                      ? 'bg-amber-500 hover:bg-amber-600'
+                      ? 'bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900'
                       : 'bg-[#006c55] hover:bg-[#005845]'
                   }`}
                 >
@@ -401,32 +547,34 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-4">
-            {/* Banner privacidade */}
-            <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/20 text-[11.5px] text-amber-800 dark:text-amber-300">
-              <Lock size={14} className="shrink-0" />
+            {/* Aviso visual de privacidade */}
+            <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 text-[11.5px] text-slate-700 dark:text-slate-200">
+              <Lock size={14} className="text-[#006c55] dark:text-emerald-400 shrink-0" aria-hidden="true" />
               <span>
-                <strong>Sua edição pessoal:</strong> fichamento, status de estudo e anotações visíveis apenas para você.
+                <strong>Espaço privado:</strong> seu status de estudo e fichamento ficam visíveis apenas para você.
               </span>
             </div>
 
             {/* Status pessoal de estudo */}
             <div className="space-y-1.5">
               <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                <BookOpen size={12} /> Meu status neste conteúdo
+                <BookOpen size={12} aria-hidden="true" /> Meu status neste conteúdo
               </span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Status pessoal de estudo">
                 {STUDY_STATUS_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
+                    role="radio"
+                    aria-checked={studyStatus === opt.id}
                     onClick={() => setStudyStatus(opt.id)}
-                    className={`h-9 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${
+                    className={`min-h-[38px] rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${DISCIPLINE_UI.FOCUS_RING} ${
                       studyStatus === opt.id
                         ? opt.activeClass
-                        : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                        : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-slate-300'
                     }`}
                   >
-                    {studyStatus === opt.id && <CheckCircle2 size={12} />}
+                    {studyStatus === opt.id && <CheckCircle2 size={12} aria-hidden="true" />}
                     {opt.label}
                   </button>
                 ))}
@@ -436,14 +584,14 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
             {/* Tags rápidas */}
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[10.5px] font-semibold text-slate-400 inline-flex items-center gap-1 mr-1">
-                <Tag size={11} /> Inserir tag:
+                <Tag size={11} aria-hidden="true" /> Tags:
               </span>
               {QUICK_TAGS.map((tag) => (
                 <button
                   key={tag}
                   type="button"
                   onClick={() => handleInsertTag(tag)}
-                  className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-[#006c55]/15 hover:text-[#006c55] dark:hover:text-emerald-300 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 transition-colors"
+                  className={`min-h-[30px] px-2.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-[#006c55]/15 hover:text-[#006c55] dark:hover:text-emerald-300 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 transition-colors ${DISCIPLINE_UI.FOCUS_RING}`}
                 >
                   {tag}
                 </button>
@@ -460,16 +608,26 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
                 value={personalNote}
                 onChange={(e) => setPersonalNote(e.target.value)}
                 placeholder="Monte seu fichamento, citações-chave, perguntas para a prova ou resumo próprio..."
-                className="w-full flex-1 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white leading-relaxed outline-none focus:ring-2 focus:ring-amber-400/40 resize-none"
+                className="w-full flex-1 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white leading-relaxed outline-none focus:ring-2 focus:ring-[#006c55]/30 resize-none"
               />
             )}
 
-            <div className="flex justify-end">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <span className="text-[10.5px] text-slate-400 inline-flex items-center gap-1 tabular-nums">
+                {lastUpdatedAt ? (
+                  <>
+                    <Clock size={11} aria-hidden="true" />
+                    Atualizado em {formatDateTime(lastUpdatedAt)}
+                  </>
+                ) : (
+                  'Ainda não salvo'
+                )}
+              </span>
               <button
                 type="button"
                 onClick={handleSaveNote}
                 disabled={savingNote || loadingNote}
-                className="h-10 px-5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-sm disabled:opacity-50 transition-colors"
+                className={`h-10 px-5 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center gap-2 shadow-sm disabled:opacity-50 transition-colors ${DISCIPLINE_UI.FOCUS_RING}`}
               >
                 {savingNote ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                 <span>Salvar Minha Organização</span>

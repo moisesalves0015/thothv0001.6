@@ -1,0 +1,115 @@
+/**
+ * Tokens visuais e taxonomia oficial da página de Disciplina do Thoth.
+ * Garante largura previsível, área clicável acessível (>= 36px),
+ * padronização de ícones e coerência entre modo claro e escuro.
+ */
+
+export type PersonalStudyStatus = 'to_study' | 'reviewing' | 'mastered';
+
+export type DisciplineItemType =
+  | 'material'
+  | 'lesson'
+  | 'announcement'
+  | 'assignment'
+  | 'evaluation'
+  | 'faq'
+  | 'reminder';
+
+export interface PersonalNoteSummary {
+  content: string;
+  hasNote: boolean;
+  studyStatus?: PersonalStudyStatus;
+  updatedAt?: number;
+}
+
+export const DISCIPLINE_UI = {
+  /** Largura única e previsível para cards do feed principal (mobile: 100vw - 32px até 320px; desktop: 320px) */
+  CARD_WIDTH_MAIN: 'w-[min(calc(100vw-32px),320px)] sm:w-[320px]',
+  /** Largura adaptada exclusivamente para a coluna lateral estreita no desktop (315px) */
+  CARD_WIDTH_SIDEBAR: 'w-[min(calc(100vw-32px),300px)] sm:w-[300px] lg:w-[276px]',
+  /** Altura mínima consistente para alinhar fileiras horizontais */
+  CARD_MIN_HEIGHT: 'min-h-[214px]',
+  /** Superfície editorial padrão herdada do PostCard da Home */
+  CARD_SURFACE:
+    'thoth-card-surface select-none flex-shrink-0 snap-center sm:snap-start flex flex-col justify-between bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-[22px] p-4 border border-slate-200/70 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition-all duration-200',
+  /** Container de seção padrão */
+  SECTION_SHELL:
+    'liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl',
+  /** Espaçamento padrão do viewport horizontal */
+  CAROUSEL_TRACK:
+    'px-4 pb-4 pt-1.5 flex items-stretch gap-3.5 overflow-x-auto snap-x snap-mandatory no-scrollbar touch-pan-x touch-pan-y',
+  /** Padrão de ícones de interação */
+  ICON_SIZE: 14,
+  ICON_STROKE: 1.9,
+  /** Área clicável mínima de 36x36px para acessibilidade e toque mobile */
+  TOUCH_TARGET: 'min-w-[36px] min-h-[36px]',
+  /** Foco visível acessível */
+  FOCUS_RING:
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006c55] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-1 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-900',
+} as const;
+
+export const PERSONAL_STATUS_META: Record<
+  PersonalStudyStatus,
+  {
+    label: string;
+    shortLabel: string;
+    badgeClass: string;
+    dotClass: string;
+  }
+> = {
+  to_study: {
+    label: 'A estudar',
+    shortLabel: 'A estudar',
+    badgeClass:
+      'bg-sky-500/10 dark:bg-sky-400/15 text-sky-700 dark:text-sky-300 border-sky-500/25 dark:border-sky-400/30',
+    dotClass: 'bg-sky-500',
+  },
+  reviewing: {
+    label: 'Revisando',
+    shortLabel: 'Revisando',
+    badgeClass:
+      'bg-amber-500/10 dark:bg-amber-400/15 text-amber-700 dark:text-amber-300 border-amber-500/25 dark:border-amber-400/30',
+    dotClass: 'bg-amber-500',
+  },
+  mastered: {
+    label: 'Dominado',
+    shortLabel: 'Dominado',
+    badgeClass:
+      'bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 border-[#006c55]/25 dark:border-emerald-400/30',
+    dotClass: 'bg-[#006c55] dark:bg-emerald-400',
+  },
+};
+
+/**
+ * Formata resumo social conciso para comunicar participação coletiva real sem poluir o card.
+ */
+export function buildParticipationSummary(params: {
+  currentUid?: string;
+  likes?: string[];
+  acks?: string[];
+  useful?: string[];
+  commentCount?: number;
+}): string {
+  const { currentUid, likes = [], acks = [], useful = [], commentCount = 0 } = params;
+  const uniquePeople = new Set<string>([...likes, ...acks, ...useful]);
+  const parts: string[] = [];
+
+  if (uniquePeople.size > 0) {
+    const includesMe = Boolean(currentUid && uniquePeople.has(currentUid));
+    if (includesMe && uniquePeople.size === 1) {
+      parts.push('Você interagiu');
+    } else if (includesMe && uniquePeople.size > 1) {
+      parts.push(`Você e mais ${uniquePeople.size - 1}`);
+    } else if (uniquePeople.size === 1) {
+      parts.push('1 pessoa interagiu');
+    } else {
+      parts.push(`${uniquePeople.size} pessoas interagiram`);
+    }
+  }
+
+  if (commentCount > 0) {
+    parts.push(`${commentCount} ${commentCount === 1 ? 'comentário' : 'comentários'}`);
+  }
+
+  return parts.join(' · ');
+}

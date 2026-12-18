@@ -1,48 +1,46 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { ChevronRight } from 'lucide-react';
 import {
-  Heart,
-  MessageCircle,
-  CheckCircle2,
-  Bookmark,
-  ThumbsUp,
-} from 'lucide-react';
+  DISCIPLINE_UI,
+  PersonalStudyStatus,
+} from './discipline-ui.tokens';
+import PersonalStudyBadge from './PersonalStudyBadge';
+import DisciplineCardActions, { DisciplineCardActionsConfig } from './DisciplineCardActions';
 
 export interface DisciplineSocialCardProps {
-  /** Largura padronizada do card no carrossel */
-  size?: 'wide' | 'compact';
-  /** Cabeçalho superior esquerdo: avatar ou ícone minimalista */
+  /** Contexto do carrossel: feed principal (320px) ou lateral estreita (276px no desktop) */
+  variant?: 'main' | 'sidebar';
+  /** Destaque sutil para comunicados oficiais do professor sem quebrar o sistema de cards */
+  officialAccent?: 'none' | 'emerald' | 'amber';
+  /** Cabeçalho superior esquerdo: avatar ou ícone de tipo */
   leading?: React.ReactNode;
-  /** Linha de metadados superior (ex: "Aula 01 · 18/12" ou "Entrega · Prazo 20/12") */
+  /** Autor ou categoria */
   metaTop: string;
-  /** Subtítulo secundário opcional no cabeçalho (ex: nome do professor ou pontuação) */
+  /** Data, prazo ou contexto secundário */
   metaSub?: string;
-  /** Selo discreto e padronizado no canto superior direito */
+  /** Selo único discreto no canto superior direito */
   statusLabel?: string;
   statusTone?: 'neutral' | 'emerald' | 'amber' | 'rose';
-  /** Título principal do card */
-  title: string;
-  /** Descrição ou conteúdo opcional */
-  description?: string;
-  /** Conteúdo extra opcional (ex: resposta da FAQ ou ação de download) */
-  extraContent?: React.ReactNode;
-  /** Ação opcional no canto superior direito ao lado do selo (ex: botão de download) */
+  /** Ação contextual no canto superior direito (ex: baixar arquivo) */
   topRightAction?: React.ReactNode;
-  /** Métricas e ações da barra inferior (espelhada no dock flutuante do PostCard da Home) */
-  likeCount?: number;
-  isLiked?: boolean;
-  onLike?: () => void;
-  ackCount?: number;
-  isAck?: boolean;
-  onAck?: () => void;
-  usefulCount?: number;
-  isUseful?: boolean;
-  onUseful?: () => void;
-  commentCount?: number;
-  onComment?: () => void;
-  onNote?: () => void;
-  noteLabel?: string;
-  onClickCard?: () => void;
+  /** Título principal (máximo 2 linhas) */
+  title: string;
+  /** Descrição opcional (máximo 3 linhas) */
+  description?: string;
+  /** Linha secundária de destaque (ex: prazo, data de prova ou pontuação) */
+  highlightMeta?: string;
+  /** Conteúdo extra contextual opcional (ex: botão responder do professor na FAQ) */
+  extraContent?: React.ReactNode;
+  /** Resumo de participação coletiva (ex: "Você e mais 4 · 2 comentários") */
+  participationSummary?: string;
+  /** Estado pessoal PRIVADO do estudante neste item */
+  personalStatus?: PersonalStudyStatus;
+  hasPersonalNote?: boolean;
+  /** Ações padronizadas na ordem: Curtir, Ciente/Útil, Comentar, Nota */
+  actions: DisciplineCardActionsConfig;
+  /** Affordance clara para abrir detalhes completos quando houver descrição longa */
+  onOpenDetails?: () => void;
+  detailsLabel?: string;
 }
 
 const STATUS_TONE_CLASS: Record<NonNullable<DisciplineSocialCardProps['statusTone']>, string> = {
@@ -57,156 +55,61 @@ const STATUS_TONE_CLASS: Record<NonNullable<DisciplineSocialCardProps['statusTon
 };
 
 /**
- * Card social padronizado da página de Disciplina.
- * Herda fielmente a estética editorial da Home e do PostCard:
- * - Superfície limpa em vidro/branco (`rounded-[22px]`, borda sutil)
- * - Hierarquia tipográfica calma e uniforme
- * - Selo único discreto no topo
- * - Dock flutuante único em pílula no rodapé com divisórias finas (igual ao PostCard)
+ * Componente base único para todos os conteúdos da página de Disciplina:
+ * Aulas, Materiais, Trabalhos, Avaliações, Avisos, Dúvidas e Lembretes.
+ *
+ * Estrutura fixa em 5 zonas:
+ * 1. Cabeçalho editorial do item
+ * 2. Corpo (título, descrição, metadados e "Ver detalhes")
+ * 3. Resumo de participação coletiva
+ * 4. Área pessoal privada (status de estudo + nota salva)
+ * 5. Barra de ações social padronizada no rodapé
  */
 const DisciplineSocialCard: React.FC<DisciplineSocialCardProps> = ({
-  size = 'wide',
+  variant = 'main',
+  officialAccent = 'none',
   leading,
   metaTop,
   metaSub,
   statusLabel,
   statusTone = 'neutral',
+  topRightAction,
   title,
   description,
+  highlightMeta,
   extraContent,
-  topRightAction,
-  likeCount = 0,
-  isLiked = false,
-  onLike,
-  ackCount = 0,
-  isAck = false,
-  onAck,
-  usefulCount = 0,
-  isUseful = false,
-  onUseful,
-  commentCount = 0,
-  onComment,
-  onNote,
-  noteLabel = 'Minha nota / fichamento',
-  onClickCard,
+  participationSummary,
+  personalStatus,
+  hasPersonalNote = false,
+  actions,
+  onOpenDetails,
+  detailsLabel = 'Ver detalhes',
 }) => {
   const widthClass =
-    size === 'wide'
-      ? 'w-[min(82vw,305px)] sm:w-[305px] min-h-[196px]'
-      : 'w-[min(80vw,272px)] sm:w-[272px] min-h-[178px]';
+    variant === 'sidebar' ? DISCIPLINE_UI.CARD_WIDTH_SIDEBAR : DISCIPLINE_UI.CARD_WIDTH_MAIN;
 
-  const dockItems: React.ReactNode[] = [];
-
-  if (onLike) {
-    dockItems.push(
-      <motion.button
-        key="like"
-        type="button"
-        whileHover={{ scale: 1.08 }}
-        whileTap={{ scale: 0.88 }}
-        onClick={(e) => {
-          e.stopPropagation();
-          onLike();
-        }}
-        className={`flex items-center gap-1.5 transition-colors ${
-          isLiked ? 'text-rose-500' : 'text-slate-500 dark:text-slate-400 hover:text-rose-500'
-        }`}
-        title="Curtir"
-      >
-        <Heart size={14} strokeWidth={2.1} fill={isLiked ? 'currentColor' : 'none'} />
-        <span className="text-[11px] font-semibold tabular-nums">{likeCount}</span>
-      </motion.button>
-    );
-  }
-
-  if (onUseful) {
-    dockItems.push(
-      <motion.button
-        key="useful"
-        type="button"
-        whileHover={{ scale: 1.08 }}
-        whileTap={{ scale: 0.88 }}
-        onClick={(e) => {
-          e.stopPropagation();
-          onUseful();
-        }}
-        className={`flex items-center gap-1.5 transition-colors ${
-          isUseful
-            ? 'text-[#006c55] dark:text-emerald-400'
-            : 'text-slate-500 dark:text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400'
-        }`}
-        title="Marcar como útil"
-      >
-        <ThumbsUp size={13.5} strokeWidth={2.1} fill={isUseful ? 'currentColor' : 'none'} />
-        <span className="text-[11px] font-semibold tabular-nums">{usefulCount}</span>
-      </motion.button>
-    );
-  }
-
-  if (onAck) {
-    dockItems.push(
-      <motion.button
-        key="ack"
-        type="button"
-        whileHover={{ scale: 1.08 }}
-        whileTap={{ scale: 0.88 }}
-        onClick={(e) => {
-          e.stopPropagation();
-          onAck();
-        }}
-        className={`flex items-center gap-1.5 transition-colors ${
-          isAck
-            ? 'text-[#006c55] dark:text-emerald-400'
-            : 'text-slate-500 dark:text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400'
-        }`}
-        title={isAck ? 'Ciente confirmado' : 'Confirmar ciente'}
-      >
-        <CheckCircle2 size={14} strokeWidth={2.1} />
-        <span className="text-[11px] font-semibold tabular-nums">
-          {ackCount > 0 ? ackCount : 'Ciente'}
-        </span>
-      </motion.button>
-    );
-  }
-
-  if (onComment) {
-    dockItems.push(
-      <motion.button
-        key="comment"
-        type="button"
-        whileHover={{ scale: 1.08 }}
-        whileTap={{ scale: 0.88 }}
-        onClick={(e) => {
-          e.stopPropagation();
-          onComment();
-        }}
-        className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-[#006c55] dark:hover:text-emerald-400 transition-colors"
-        title="Comentar"
-      >
-        <MessageCircle size={14} strokeWidth={2.1} />
-        <span className="text-[11px] font-semibold tabular-nums">{commentCount}</span>
-      </motion.button>
-    );
-  }
+  const accentBorderClass =
+    officialAccent === 'amber'
+      ? 'border-l-[3px] border-l-amber-500 dark:border-l-amber-400'
+      : officialAccent === 'emerald'
+      ? 'border-l-[3px] border-l-[#006c55] dark:border-l-emerald-400'
+      : '';
 
   return (
     <article
-      onClick={onClickCard}
-      className={`thoth-card-surface select-none flex-shrink-0 snap-center sm:snap-start flex flex-col justify-between bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-[22px] p-3.5 border border-slate-200/70 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition-all duration-300 ${widthClass} ${
-        onClickCard ? 'cursor-pointer' : ''
-      }`}
+      className={`${DISCIPLINE_UI.CARD_SURFACE} ${widthClass} ${DISCIPLINE_UI.CARD_MIN_HEIGHT} ${accentBorderClass}`}
     >
-      {/* Topo editorial (espelho do PostCard) */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
+      {/* 1. CABEÇALHO DO ITEM */}
+      <div className="space-y-3 flex-1 flex flex-col">
+        <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {leading && <div className="shrink-0">{leading}</div>}
             <div className="min-w-0 flex-1">
-              <p className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">
+              <p className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">
                 {metaTop}
               </p>
               {metaSub && (
-                <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate mt-0.5 tabular-nums">
+                <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
                   {metaSub}
                 </p>
               )}
@@ -216,7 +119,7 @@ const DisciplineSocialCard: React.FC<DisciplineSocialCardProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             {statusLabel && (
               <span
-                className={`px-2 py-0.5 rounded-full border text-[9.5px] font-semibold tracking-tight ${STATUS_TONE_CLASS[statusTone]}`}
+                className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold tracking-tight ${STATUS_TONE_CLASS[statusTone]}`}
               >
                 {statusLabel}
               </span>
@@ -225,47 +128,64 @@ const DisciplineSocialCard: React.FC<DisciplineSocialCardProps> = ({
           </div>
         </div>
 
-        {/* Corpo editorial */}
-        <div className="space-y-1">
-          <h4 className="text-[13.5px] font-semibold text-slate-900 dark:text-white tracking-[-0.01em] leading-snug line-clamp-2">
+        {/* 2. CORPO */}
+        <div className="space-y-1.5 flex-1">
+          <h3 className="text-[14px] font-semibold text-slate-900 dark:text-white tracking-[-0.01em] leading-snug line-clamp-2">
             {title}
-          </h4>
+          </h3>
+
+          {highlightMeta && (
+            <p className="text-[11px] font-semibold text-[#006c55] dark:text-emerald-400 tabular-nums">
+              {highlightMeta}
+            </p>
+          )}
+
           {description && (
-            <p className="text-[12px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2">
+            <p className="text-[12px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
               {description}
             </p>
           )}
-          {extraContent}
-        </div>
-      </div>
 
-      {/* Dock flutuante inferior idêntico ao PostCard da Home */}
-      <div className="flex items-center justify-between gap-2 pt-2.5 mt-3 border-t border-slate-100 dark:border-white/10">
-        <div className="inline-flex items-center gap-2.5 px-3 py-1 rounded-full bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200/60 dark:border-white/10">
-          {dockItems.map((item, idx) => (
-            <React.Fragment key={idx}>
-              {idx > 0 && <span className="w-px h-3 bg-slate-200/90 dark:bg-white/10" />}
-              {item}
-            </React.Fragment>
-          ))}
+          <div className="flex items-center flex-wrap gap-2 pt-0.5">
+            {onOpenDetails && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenDetails();
+                }}
+                className={`inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#006c55] dark:text-emerald-400 hover:underline rounded ${DISCIPLINE_UI.FOCUS_RING}`}
+              >
+                <span>{detailsLabel}</span>
+                <ChevronRight size={12} strokeWidth={2.2} aria-hidden="true" />
+              </button>
+            )}
+            {extraContent}
+          </div>
         </div>
 
-        {onNote && (
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.9 }}
-            onClick={(e) => {
-              e.stopPropagation();
-              onNote();
-            }}
-            className="w-8 h-8 rounded-full bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200/60 dark:border-white/10 text-slate-500 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:border-[#006c55]/35 flex items-center justify-center transition-colors shrink-0"
-            title={noteLabel}
-          >
-            <Bookmark size={14} strokeWidth={2} />
-          </motion.button>
+        {/* 3. RESUMO DE PARTICIPAÇÃO & 4. ÁREA PESSOAL PRIVADA */}
+        {(participationSummary || personalStatus || hasPersonalNote) && (
+          <div className="space-y-1.5 pt-1">
+            {participationSummary && (
+              <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                {participationSummary}
+              </p>
+            )}
+            {(personalStatus || hasPersonalNote) && (
+              <PersonalStudyBadge
+                studyStatus={personalStatus}
+                hasNote={hasPersonalNote}
+                onClick={() => actions.note?.onClick()}
+              />
+            )}
+          </div>
         )}
       </div>
+
+      {/* 5. BARRA DE AÇÕES SOCIAL PADRONIZADA */}
+      <DisciplineCardActions actions={actions} />
     </article>
   );
 };
