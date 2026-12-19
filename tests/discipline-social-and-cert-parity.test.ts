@@ -139,6 +139,17 @@ test('Convite multi-seleção com aceite do aluno, busca de disciplinas e layout
     subjectDetailSrc.indexOf('<UnifiedScheduler') < subjectDetailSrc.indexOf('<LessonRoadmapBox'),
     'Roteiro de Aulas deve ficar abaixo do Cronograma e Avisos'
   );
+  assert.ok(
+    subjectDetailSrc.includes("label: 'Feed da turma'") &&
+      subjectDetailSrc.includes("label: 'Minhas notas'") &&
+      !subjectDetailSrc.includes("label: 'Pendentes'"),
+    'Barra principal da disciplina deve ter apenas Feed da turma e Minhas notas'
+  );
+
+  const notesWorkspaceSrc = readRepoFile('pages/Disciplinas/components/DisciplineMyNotesWorkspace.tsx');
+  assert.ok(notesWorkspaceSrc.includes('Reorder.Group') && notesWorkspaceSrc.includes('Reorder.Item'), 'Minhas notas deve suportar arrastar para reordenar');
+  assert.ok(notesWorkspaceSrc.includes('handleTogglePriority') && notesWorkspaceSrc.includes('handleCreateSubnote'), 'Minhas notas deve suportar priorização e criação de subnotas (notas das notas)');
+  assert.ok(notesWorkspaceSrc.includes('savePersonalNotesOrder') && notesWorkspaceSrc.includes('deletePersonalNote'), 'Minhas notas deve persistir ordem e permitir excluir notas');
 
   const searchServiceSrc = readRepoFile('modules/search/search.service.ts');
   assert.ok(searchServiceSrc.includes('normalizeSearchText'), 'SearchService deve normalizar acentos e maiúsculas na busca');

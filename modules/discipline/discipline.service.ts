@@ -1013,9 +1013,16 @@ export class DisciplineService {
                 if (!itemId) return;
                 const content = String(data.content || '');
                 result[itemId] = {
+                    itemId,
+                    itemType: data.itemType,
+                    title: typeof data.title === 'string' ? data.title : undefined,
                     content,
                     hasNote: content.trim().length > 0,
                     studyStatus: data.studyStatus,
+                    priority: data.priority === 'high' ? 'high' : 'normal',
+                    pinned: Boolean(data.pinned),
+                    order: typeof data.order === 'number' ? data.order : undefined,
+                    parentNoteId: typeof data.parentNoteId === 'string' ? data.parentNoteId : undefined,
                     updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : undefined,
                 };
             });
@@ -1037,7 +1044,7 @@ export class DisciplineService {
                     | null;
                 if (!val) continue;
                 if (!result[itemId]) {
-                    result[itemId] = { content: '', hasNote: false, studyStatus: val };
+                    result[itemId] = { itemId, content: '', hasNote: false, studyStatus: val };
                 } else if (!result[itemId].studyStatus) {
                     result[itemId].studyStatus = val;
                 }
@@ -1051,9 +1058,16 @@ export class DisciplineService {
         disciplineId: string,
         userId: string,
         itemId: string,
-        itemType: 'material' | 'lesson' | 'announcement' | 'assignment' | 'evaluation' | 'faq' | 'reminder',
+        itemType: 'material' | 'lesson' | 'announcement' | 'assignment' | 'evaluation' | 'faq' | 'reminder' | 'custom',
         content: string,
-        studyStatus?: 'to_study' | 'reviewing' | 'mastered'
+        studyStatus?: 'to_study' | 'reviewing' | 'mastered',
+        meta?: {
+            title?: string;
+            priority?: 'normal' | 'high';
+            pinned?: boolean;
+            order?: number;
+            parentNoteId?: string;
+        }
     ): Promise<number> {
         const now = Date.now();
         const noteRef = doc(db, this.COLLECTION, disciplineId, 'personalNotes', `${userId}_${itemId}`);
@@ -1064,11 +1078,36 @@ export class DisciplineService {
             content: content.trim(),
             updatedAt: now,
         };
-        if (studyStatus) {
-            payload.studyStatus = studyStatus;
-        }
+        if (studyStatus) payload.studyStatus = studyStatus;
+        if (meta?.title !== undefined) payload.title = meta.title.trim();
+        if (meta?.priority !== undefined) payload.priority = meta.priority;
+        if (meta?.pinned !== undefined) payload.pinned = meta.pinned;
+        if (typeof meta?.order === 'number') payload.order = meta.order;
+        if (meta?.parentNoteId !== undefined) payload.parentNoteId = meta.parentNoteId;
         await setDoc(noteRef, payload, { merge: true });
         return now;
+    }
+
+    static async deletePersonalNote(
+        disciplineId: string,
+        userId: string,
+        itemId: string
+    ): Promise<void> {
+        const noteRef = doc(db, this.COLLECTION, disciplineId, 'personalNotes', `${userId}_${itemId}`);
+        await deleteDoc(noteRef);
+    }
+
+    static async savePersonalNotesOrder(
+        disciplineId: string,
+        userId: string,
+        orderedIds: string[]
+    ): Promise<void> {
+        await Promise.all(
+            orderedIds.map((itemId, index) => {
+                const noteRef = doc(db, this.COLLECTION, disciplineId, 'personalNotes', `${userId}_${itemId}`);
+                return setDoc(noteRef, { userId, itemId, order: index }, { merge: true });
+            })
+        );
     }
 
     /**

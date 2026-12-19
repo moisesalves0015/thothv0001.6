@@ -55,6 +55,7 @@ import DisciplineAutoRemindersBox from './components/DisciplineAutoRemindersBox'
 import DisciplineAnnouncementsBox from './components/DisciplineAnnouncementsBox';
 import LessonRoadmapBox from './components/LessonRoadmapBox';
 import DisciplineThermometerBox, { ExtendedMoodVoteRecord } from './components/DisciplineThermometerBox';
+import DisciplineMyNotesWorkspace from './components/DisciplineMyNotesWorkspace';
 import ItemInteractionDrawer from './components/ItemInteractionDrawer';
 import {
   buildParticipationSummary,
@@ -63,7 +64,7 @@ import {
   PersonalNoteSummary,
 } from './components/discipline-ui.tokens';
 
-type ContentFilter = 'all' | 'pending_me' | 'mastered';
+type DisciplinePageTab = 'feed' | 'notes';
 
 const formatChatTime = (ts: any): string => {
   if (!ts) return '';
@@ -89,7 +90,7 @@ const SubjectDetail: React.FC = () => {
   const [feedback, setFeedback] = useState<MoodType | null>(null);
   const [moodVotes, setMoodVotes] = useState<ExtendedMoodVoteRecord[]>([]);
   const [autoRemindersRefreshKey, setAutoRemindersRefreshKey] = useState(0);
-  const [activeFilter, setActiveFilter] = useState<ContentFilter>('all');
+  const [activeTab, setActiveTab] = useState<DisciplinePageTab>('feed');
 
   // Reações sociais, contadores de comentários e organização pessoal privada
   const [itemReactions, setItemReactions] = useState<Record<string, Record<string, string[]>>>({});
@@ -445,69 +446,29 @@ const SubjectDetail: React.FC = () => {
     const progressPct =
       totalContents > 0 ? Math.round((masteredCount / totalContents) * 100) : 0;
 
+    const totalNotesCount = Object.values(personalNotesMap).filter(
+      (n) => (n.hasNote || n.studyStatus || n.content?.trim()) && !n.parentNoteId
+    ).length;
+
     return {
       totalContents,
       totalComments,
       pendingForMeCount,
       masteredCount,
       progressPct,
+      totalNotesCount,
     };
   }, [lessons, assignments, evaluations, materials, announcementsList, visibleFaqs, commentCounts, personalNotesMap]);
 
-  // Helpers de filtro pessoal
-  const matchesPersonalFilter = (itemId: string, isNaturallyPending = false): boolean => {
-    if (activeFilter === 'mastered') {
-      return personalNotesMap[itemId]?.studyStatus === 'mastered';
-    }
-    if (activeFilter === 'pending_me') {
-      const st = personalNotesMap[itemId]?.studyStatus;
-      if (st === 'mastered') return false;
-      return st === 'to_study' || st === 'reviewing' || (!st && isNaturallyPending);
-    }
-    return true;
-  };
+  const filteredLessons = lessons;
+  const filteredAssignments = assignments;
+  const filteredEvaluations = evaluations;
+  const filteredMaterials = materials;
+  const filteredFaqs = visibleFaqs;
 
-  const filteredLessons = useMemo(
-    () => lessons.filter((l) => matchesPersonalFilter(l.id, !l.watched)),
-    [lessons, activeFilter, personalNotesMap]
-  );
-  const filteredAssignments = useMemo(
-    () =>
-      assignments.filter((a) =>
-        matchesPersonalFilter(a.id, a.status !== 'Encerrado' && a.status !== 'Entregue')
-      ),
-    [assignments, activeFilter, personalNotesMap]
-  );
-  const filteredEvaluations = useMemo(
-    () => evaluations.filter((ev) => matchesPersonalFilter(ev.id, ev.status !== 'Concluída')),
-    [evaluations, activeFilter, personalNotesMap]
-  );
-  const filteredMaterials = useMemo(
-    () => materials.filter((m) => matchesPersonalFilter(m.id, false)),
-    [materials, activeFilter, personalNotesMap]
-  );
-  const filteredFaqs = useMemo(
-    () => visibleFaqs.filter((f: any) => matchesPersonalFilter(f.id, false)),
-    [visibleFaqs, activeFilter, personalNotesMap]
-  );
-
-  const shouldShowSection = (section: 'announcements' | 'lessons' | 'assignments' | 'evaluations' | 'materials' | 'faqs') => {
-    if (activeFilter === 'all') return true;
-    if (section === 'lessons') return filteredLessons.length > 0;
-    if (section === 'assignments') return filteredAssignments.length > 0;
-    if (section === 'evaluations') return filteredEvaluations.length > 0;
-    if (section === 'materials') return filteredMaterials.length > 0;
-    if (section === 'faqs') return filteredFaqs.length > 0;
-    return false;
-  };
-
-  const hasAnyPersonalFilterResult =
-    (activeFilter !== 'pending_me' && activeFilter !== 'mastered') ||
-    filteredLessons.length > 0 ||
-    filteredAssignments.length > 0 ||
-    filteredEvaluations.length > 0 ||
-    filteredMaterials.length > 0 ||
-    filteredFaqs.length > 0;
+  const shouldShowSection = (
+    _section: 'announcements' | 'lessons' | 'assignments' | 'evaluations' | 'materials' | 'faqs'
+  ) => true;
 
   if (loading) return <AppLoadingPage />;
 
@@ -754,23 +715,22 @@ const SubjectDetail: React.FC = () => {
         />
       ) : (
         <>
-          {/* BARRA SOCIAL INTEGRADA (ABAS LIMPAS + CONTADOR SUTIL) */}
-          <div className="liquid-glass rounded-[22px] px-4 py-2 border border-white/40 dark:border-white/10 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div className="flex items-center gap-5 overflow-x-auto no-scrollbar" role="tablist" aria-label="Visão dos conteúdos">
+          {/* BARRA PRINCIPAL DE VISÃO: FEED DA TURMA | MINHAS NOTAS */}
+          <div className="liquid-glass rounded-[22px] px-4 py-2 border border-white/40 dark:border-white/10 shadow-sm flex items-center justify-between gap-3">
+            <div className="flex items-center gap-6 overflow-x-auto no-scrollbar" role="tablist" aria-label="Visão da disciplina">
               {[
-                { id: 'all' as ContentFilter, label: 'Feed da turma', count: summaryMetrics.totalContents },
-                { id: 'pending_me' as ContentFilter, label: 'Pendentes', count: summaryMetrics.pendingForMeCount },
-                { id: 'mastered' as ContentFilter, label: 'Dominados', count: summaryMetrics.masteredCount },
+                { id: 'feed' as DisciplinePageTab, label: 'Feed da turma', count: summaryMetrics.totalContents },
+                { id: 'notes' as DisciplinePageTab, label: 'Minhas notas', count: summaryMetrics.totalNotesCount },
               ].map((tab) => {
-                const active = activeFilter === tab.id;
+                const active = activeTab === tab.id;
                 return (
                   <button
                     key={tab.id}
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setActiveFilter(tab.id)}
-                    className={`relative py-2 text-[12.5px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 transition-colors shrink-0 ${DISCIPLINE_UI.FOCUS_RING} ${
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`relative py-2 text-[13px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 transition-colors shrink-0 ${DISCIPLINE_UI.FOCUS_RING} ${
                       active
                         ? 'text-[#006c55] dark:text-emerald-400'
                         : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -778,7 +738,7 @@ const SubjectDetail: React.FC = () => {
                   >
                     <span>{tab.label}</span>
                     <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums ${
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold tabular-nums ${
                         active
                           ? 'bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300'
                           : 'bg-slate-100/90 dark:bg-white/[0.06] text-slate-500 dark:text-slate-400'
@@ -787,41 +747,36 @@ const SubjectDetail: React.FC = () => {
                       {tab.count}
                     </span>
                     {active && (
-                      <span className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-[#006c55] dark:bg-emerald-400" />
+                      <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#006c55] dark:bg-emerald-400" />
                     )}
                   </button>
                 );
               })}
             </div>
 
-            {summaryMetrics.totalComments > 0 && (
-              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0 pb-1 sm:pb-0">
+            {activeTab === 'feed' && summaryMetrics.totalComments > 0 && (
+              <span className="hidden sm:inline text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                 {summaryMetrics.totalComments}{' '}
                 {summaryMetrics.totalComments === 1 ? 'comentário na turma' : 'comentários na turma'}
               </span>
             )}
           </div>
 
-          {!hasAnyPersonalFilterResult && (
-            <section className={`${DISCIPLINE_UI.SECTION_SHELL} p-8 text-center space-y-2`}>
-              <Layers size={24} className="mx-auto text-[#006c55]/60 dark:text-emerald-400/60" />
-              <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                {activeFilter === 'mastered'
-                  ? 'Nenhum conteúdo marcado como dominado ainda'
-                  : 'Nenhuma pendência encontrada neste filtro'}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                Abra o botão <strong>Nota</strong> em qualquer conteúdo para organizar seu status pessoal de estudo.
-              </p>
-              <button
-                type="button"
-                onClick={() => setActiveFilter('all')}
-                className="mt-2 h-9 px-4 rounded-full bg-[#006c55] text-white text-xs font-semibold"
-              >
-                Ver feed completo
-              </button>
-            </section>
-          )}
+          {activeTab === 'notes' ? (
+            <DisciplineMyNotesWorkspace
+              disciplineId={id!}
+              userId={user?.uid}
+              lessons={lessons}
+              assignments={assignments}
+              evaluations={evaluations}
+              materials={materials}
+              announcements={announcementsList}
+              faqs={visibleFaqs}
+              personalNotesMap={personalNotesMap}
+              onNotesMapChange={setPersonalNotesMap}
+            />
+          ) : (
+            <>
 
           {/* ================================================================= */}
           {/* LINHA 2: CRONOGRAMA SINCRONIZADO (660px) + AVISOS (315px, SCROLL) */}
@@ -1635,6 +1590,8 @@ const SubjectDetail: React.FC = () => {
               </div>
             ))}
           </DisciplineCarousel>
+            </>
+          )}
         </>
       )}
 

@@ -76,6 +76,7 @@ const ITEM_TYPE_LABEL: Record<DisciplineItemType, string> = {
   faq: 'Dúvida · Discussão da Turma',
   reminder: 'Lembrete · Organização',
   announcement: 'Aviso Oficial · Respostas e Organização',
+  custom: 'Nota livre · Organização Pessoal',
 };
 
 const formatDateTime = (ts?: number): string => {

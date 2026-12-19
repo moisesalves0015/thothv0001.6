@@ -14,12 +14,20 @@ export type DisciplineItemType =
   | 'assignment'
   | 'evaluation'
   | 'faq'
-  | 'reminder';
+  | 'reminder'
+  | 'custom';
 
 export interface PersonalNoteSummary {
+  itemId?: string;
+  itemType?: DisciplineItemType;
+  title?: string;
   content: string;
   hasNote: boolean;
   studyStatus?: PersonalStudyStatus;
+  priority?: 'normal' | 'high';
+  pinned?: boolean;
+  order?: number;
+  parentNoteId?: string;
   updatedAt?: number;
 }
 
