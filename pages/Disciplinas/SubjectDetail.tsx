@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ChevronLeft,
@@ -53,6 +53,8 @@ import UnifiedScheduler from './components/UnifiedScheduler';
 import CRMView from './components/CRMView';
 import DisciplineAutoRemindersBox from './components/DisciplineAutoRemindersBox';
 import DisciplineAnnouncementsBox from './components/DisciplineAnnouncementsBox';
+import LessonRoadmapBox from './components/LessonRoadmapBox';
+import DisciplineThermometerBox, { ExtendedMoodVoteRecord } from './components/DisciplineThermometerBox';
 import ItemInteractionDrawer from './components/ItemInteractionDrawer';
 import {
   buildParticipationSummary,
@@ -83,8 +85,9 @@ const SubjectDetail: React.FC = () => {
   const { user, userProfile } = useAuth();
 
   const [chatMsg, setChatMsg] = useState('');
+  const chatScrollRef = useRef<HTMLDivElement>(null);
   const [feedback, setFeedback] = useState<MoodType | null>(null);
-  const [moodVotes, setMoodVotes] = useState<MoodVoteRecord[]>([]);
+  const [moodVotes, setMoodVotes] = useState<ExtendedMoodVoteRecord[]>([]);
   const [autoRemindersRefreshKey, setAutoRemindersRefreshKey] = useState(0);
   const [activeFilter, setActiveFilter] = useState<ContentFilter>('all');
 
@@ -124,6 +127,14 @@ const SubjectDetail: React.FC = () => {
   const [evaluations, setEvaluations] = useState<DisciplineEvaluation[]>([]);
   const [members, setMembers] = useState<Author[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+
+  // Mantém o chat da turma sempre rolado para a última mensagem ao carregar ou receber novas
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages, loading]);
   const [assignments, setAssignments] = useState<any[]>([]);
   const [isManagementOpen, setIsManagementOpen] = useState(false);
   const [initialManagerTab, setInitialManagerTab] = useState<any>('lesson');
@@ -252,17 +263,29 @@ const SubjectDetail: React.FC = () => {
     }
   };
 
-  const handleSubmitMood = async (mood: MoodType) => {
+  const handleSubmitMood = async (
+    mood: MoodType,
+    details?: { reason?: string; actionNeed?: string }
+  ) => {
     if (!id || !user) return;
     const prevFeedback = feedback;
     setFeedback(mood);
     try {
-      await DisciplineService.submitMoodVote(id, user.uid, mood);
+      await DisciplineService.submitMoodVote(id, user.uid, mood, details);
       setMoodVotes((prev) => {
         const filtered = prev.filter((v) => v.userId !== user.uid);
-        return [...filtered, { userId: user.uid, mood, updatedAt: Date.now() }];
+        return [
+          ...filtered,
+          {
+            userId: user.uid,
+            mood,
+            reason: details?.reason,
+            actionNeed: details?.actionNeed,
+            updatedAt: Date.now(),
+          },
+        ];
       });
-      toast.success('Termômetro atualizado.');
+      toast.success('Retorno enviado ao professor!');
     } catch {
       setFeedback(prevFeedback);
       toast.error('Não foi possível registrar seu sentimento.');
@@ -513,186 +536,207 @@ const SubjectDetail: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-[24px] lg:gap-[30px] pb-16 animate-in fade-in duration-500">
-      {/* 1. CABEÇALHO COMPACTO E ESCANEÁVEL DA DISCIPLINA */}
-      <section className={DISCIPLINE_UI.SECTION_SHELL}>
-        <div
-          className={`relative transition-all duration-300 ${viewMode === 'crm' ? 'h-16' : 'h-20 sm:h-24'}`}
-          style={{
-            background: `linear-gradient(135deg, ${subject.themeColor || '#006c55'}, #0f172a)`,
-          }}
-        >
-          <div
-            className="absolute inset-0 opacity-20 pointer-events-none"
-            style={{
-              backgroundImage: 'radial-gradient(white 1px, transparent 1px)',
-              backgroundSize: '12px 12px',
-            }}
-          />
+      {/* ================================================================= */}
+      {/* LINHA 1 (TOPO): CABEÇALHO (2 COLUNAS 660px) + NOTIFICAÇÕES (315px) */}
+      {/* ================================================================= */}
+      <div className="flex flex-col lg:flex-row gap-[24px] lg:gap-[30px] w-full items-stretch">
+        <div className={viewMode === 'crm' ? 'w-full' : 'w-full lg:w-[660px] flex flex-col'}>
+          <section className={`${DISCIPLINE_UI.SECTION_SHELL} h-full`}>
+            <div
+              className={`relative transition-all duration-300 ${viewMode === 'crm' ? 'h-16' : 'h-20 sm:h-24'}`}
+              style={{
+                background: `linear-gradient(135deg, ${subject.themeColor || '#006c55'}, #0f172a)`,
+              }}
+            >
+              <div
+                className="absolute inset-0 opacity-20 pointer-events-none"
+                style={{
+                  backgroundImage: 'radial-gradient(white 1px, transparent 1px)',
+                  backgroundSize: '12px 12px',
+                }}
+              />
 
-          <button
-            type="button"
-            onClick={() => navigate('/disciplinas')}
-            aria-label="Voltar para Disciplinas"
-            className={`absolute top-1/2 -translate-y-1/2 left-4 w-9 h-9 bg-slate-950/40 hover:bg-white text-white hover:text-slate-900 backdrop-blur-md border border-white/20 rounded-full flex items-center justify-center transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
-          >
-            <ChevronLeft size={16} strokeWidth={1.9} />
-          </button>
+              <button
+                type="button"
+                onClick={() => navigate('/disciplinas')}
+                aria-label="Voltar para Disciplinas"
+                className={`absolute top-1/2 -translate-y-1/2 left-4 w-9 h-9 bg-slate-950/40 hover:bg-white text-white hover:text-slate-900 backdrop-blur-md border border-white/20 rounded-full flex items-center justify-center transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
+              >
+                <ChevronLeft size={16} strokeWidth={1.9} />
+              </button>
 
-          {viewMode === 'crm' ? (
-            <div className="absolute top-1/2 -translate-y-1/2 left-16 flex items-center gap-3 pr-4">
-              <h1 className="text-[16px] font-semibold text-white tracking-[-0.015em] leading-none truncate">
-                {subject.name}
-              </h1>
-              <span className="h-3.5 w-px bg-white/30" />
-              <p className="text-[10px] font-medium uppercase text-emerald-200 tracking-[0.18em] shrink-0">
-                {subject.code} · {subject.semester}
-              </p>
-            </div>
-          ) : (
-            <div className="absolute top-3 right-4 flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/45 backdrop-blur-md border border-white/20 text-white text-[10px] font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                {subject.status === 'active' ? 'Turma ativa' : 'Arquivada'}
-              </span>
-            </div>
-          )}
-        </div>
-
-        {viewMode !== 'crm' ? (
-          <div className="p-4 md:p-5 flex flex-col md:flex-row gap-4 md:gap-6 items-start">
-            <div className="flex-1 min-w-0 space-y-2.5">
-              <div>
-                <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#006c55] dark:text-emerald-400">
-                  {subject.code}
-                  {subject.semester ? ` · ${subject.semester}` : ''}
-                </span>
-                <h1 className="text-[20px] sm:text-[24px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-tight mt-0.5">
-                  {subject.name}
-                </h1>
-              </div>
-
-              {subject.description && (
-                <p className="text-[12.5px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2 max-w-xl">
-                  {subject.description}
-                </p>
-              )}
-
-              <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
-                <div className="flex items-center gap-2 pr-3 py-1 pl-1 rounded-full bg-white/85 dark:bg-slate-800/85 border border-slate-200/70 dark:border-white/10">
-                  <img
-                    src={resolveUserAvatar(subject.teacherAvatar, subject.teacherName || 'Prof')}
-                    className="w-7 h-7 rounded-full object-cover border border-white dark:border-slate-700"
-                    alt={subject.teacherName}
-                  />
-                  <div className="leading-none">
-                    <p className="text-[9px] font-medium uppercase tracking-[0.14em] text-slate-400">
-                      Professor
-                    </p>
-                    <p className="text-[11.5px] font-semibold text-slate-900 dark:text-white mt-0.5">
-                      {subject.teacherName}
-                    </p>
-                  </div>
+              {viewMode === 'crm' ? (
+                <div className="absolute top-1/2 -translate-y-1/2 left-16 flex items-center gap-3 pr-4">
+                  <h1 className="text-[16px] font-semibold text-white tracking-[-0.015em] leading-none truncate">
+                    {subject.name}
+                  </h1>
+                  <span className="h-3.5 w-px bg-white/30" />
+                  <p className="text-[10px] font-medium uppercase text-emerald-200 tracking-[0.18em] shrink-0">
+                    {subject.code} · {subject.semester}
+                  </p>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!user) return;
-                    const resolvedChatId = await ChatService.ensureUserInDisciplineChat(
-                      subject,
-                      user.uid
-                    );
-                    if (resolvedChatId) navigate(`/mensagens?chatId=${resolvedChatId}`);
-                  }}
-                  className={`min-h-[36px] px-3.5 rounded-full bg-[#006c55] hover:bg-[#005a46] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-[11.5px] font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
-                >
-                  <MessageCircle size={14} strokeWidth={1.9} />
-                  <span>Abrir chat da turma</span>
-                </button>
-
-                {canManage && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInitialManagerTab('lesson');
-                      setIsManagementOpen(true);
-                    }}
-                    className={`min-h-[36px] px-4 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-[11.5px] font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
-                  >
-                    <SlidersHorizontal size={13.5} strokeWidth={2} />
-                    <span>Gerenciar Disciplina</span>
-                  </button>
-                )}
-              </div>
+              ) : (
+                <div className="absolute top-3 right-4 flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-950/45 backdrop-blur-md text-white/95 text-[9.5px] font-semibold uppercase tracking-[0.14em]">
+                    <span className="w-[2px] h-2.5 bg-emerald-400" />
+                    {subject.status === 'active' ? 'Turma ativa' : 'Arquivada'}
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Bloco lateral compacto de Horário/Sala + Progresso Pessoal */}
-            <div className="w-full md:w-[270px] shrink-0 bg-white/80 dark:bg-slate-900/65 rounded-2xl p-3.5 border border-slate-200/70 dark:border-white/10 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[9.5px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-                  Turma e Horário
-                </p>
-                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
-                  <Users size={12} className="text-[#006c55] dark:text-emerald-400" />
-                  {members.length}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 text-[11.5px] font-medium text-slate-700 dark:text-slate-200">
-                <CalendarIcon size={13} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
-                <span className="truncate">
-                  {subject.schedule?.map((s) => s.day).join(' · ') || 'Dias a definir'}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 tabular-nums">
-                <Clock size={13} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
-                <span className="truncate">
-                  {subject.schedule?.[0]?.time || 'Horário a definir'} · {subject.room || 'Sala a definir'}
-                </span>
-              </div>
-
-              {summaryMetrics.totalContents > 0 && summaryMetrics.masteredCount > 0 && (
-                <div className="pt-2 border-t border-slate-200/60 dark:border-white/10 space-y-1">
-                  <div className="flex items-center justify-between text-[10px] font-semibold">
-                    <span className="text-slate-500 dark:text-slate-400">Seu progresso privado</span>
-                    <span className="text-[#006c55] dark:text-emerald-400 tabular-nums">
-                      {summaryMetrics.progressPct}% dominado
+            {viewMode !== 'crm' ? (
+              <div className="p-4 sm:p-5 flex flex-col gap-3.5 flex-1 justify-between">
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#006c55] dark:text-emerald-400">
+                        {subject.code}
+                        {subject.semester ? ` · ${subject.semester}` : ''}
+                      </span>
+                      <h1 className="text-[20px] sm:text-[23px] font-semibold text-slate-900 dark:text-white tracking-[-0.025em] leading-tight mt-0.5">
+                        {subject.name}
+                      </h1>
+                    </div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100/85 dark:bg-white/[0.07] text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
+                      <Users size={12} className="text-[#006c55] dark:text-emerald-400" />
+                      {members.length}
                     </span>
                   </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[#006c55] dark:bg-emerald-400 transition-all duration-300"
-                      style={{ width: `${summaryMetrics.progressPct}%` }}
-                    />
+
+                  {subject.description && (
+                    <p className="text-[12.5px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2">
+                      {subject.description}
+                    </p>
+                  )}
+
+                  {/* Metadados compactos de horário e sala em 1 linha estilo Apple */}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] font-medium text-slate-500 dark:text-slate-400 pt-0.5">
+                    <span className="inline-flex items-center gap-1.5">
+                      <CalendarIcon size={12.5} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
+                      <span>{subject.schedule?.map((s) => s.day).join(' · ') || 'Dias a definir'}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <Clock size={12.5} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
+                      <span>
+                        {subject.schedule?.[0]?.time || 'Horário a definir'} · {subject.room || 'Sala a definir'}
+                      </span>
+                    </span>
                   </div>
                 </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="px-5 py-3 flex items-center justify-between bg-white/60 dark:bg-slate-900/60 border-t border-slate-200/60 dark:border-white/10">
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2">
-                <img
-                  src={resolveUserAvatar(subject.teacherAvatar, subject.teacherName || 'Prof')}
-                  className="w-7 h-7 rounded-full object-cover border border-white dark:border-slate-700"
-                  alt="Professor"
-                />
-                <span className="text-[12px] font-semibold text-slate-800 dark:text-slate-100">
-                  {subject.teacherName}
+
+                <div className="space-y-3 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-2 pr-3 py-1 pl-1 rounded-full bg-white/85 dark:bg-slate-800/85 border border-slate-200/70 dark:border-white/10">
+                      <img
+                        src={resolveUserAvatar(subject.teacherAvatar, subject.teacherName || 'Prof')}
+                        className="w-6 h-6 rounded-full object-cover border border-white dark:border-slate-700"
+                        alt={subject.teacherName}
+                      />
+                      <span className="text-[11.5px] font-semibold text-slate-900 dark:text-white">
+                        {subject.teacherName}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!user) return;
+                        const resolvedChatId = await ChatService.ensureUserInDisciplineChat(
+                          subject,
+                          user.uid
+                        );
+                        if (resolvedChatId) navigate(`/mensagens?chatId=${resolvedChatId}`);
+                      }}
+                      className={`h-8 px-3.5 rounded-full bg-[#006c55] hover:bg-[#005a46] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-[11.5px] font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
+                    >
+                      <MessageCircle size={13.5} strokeWidth={1.9} />
+                      <span>Chat da turma</span>
+                    </button>
+
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInitialManagerTab('lesson');
+                          setIsManagementOpen(true);
+                        }}
+                        className={`h-8 px-3.5 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-[11.5px] font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
+                      >
+                        <SlidersHorizontal size={13} strokeWidth={2} />
+                        <span>Gerenciar</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {summaryMetrics.totalContents > 0 && summaryMetrics.masteredCount > 0 && (
+                    <div className="pt-2 border-t border-slate-200/55 dark:border-white/[0.08] flex items-center gap-3">
+                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                        Progresso privado
+                      </span>
+                      <div className="flex-1 h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#006c55] dark:bg-emerald-400 transition-all duration-300"
+                          style={{ width: `${summaryMetrics.progressPct}%` }}
+                        />
+                      </div>
+                      <span className="text-[10px] font-semibold text-[#006c55] dark:text-emerald-400 tabular-nums shrink-0">
+                        {summaryMetrics.progressPct}%
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="px-5 py-3 flex items-center justify-between bg-white/60 dark:bg-slate-900/60 border-t border-slate-200/60 dark:border-white/10">
+                <div className="flex items-center gap-4">
+                  <div className="flex items-center gap-2">
+                    <img
+                      src={resolveUserAvatar(subject.teacherAvatar, subject.teacherName || 'Prof')}
+                      className="w-7 h-7 rounded-full object-cover border border-white dark:border-slate-700"
+                      alt="Professor"
+                    />
+                    <span className="text-[12px] font-semibold text-slate-800 dark:text-slate-100">
+                      {subject.teacherName}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    {members.length} alunos
+                  </span>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 text-[10px] font-semibold">
+                  Gestão Ativa
                 </span>
               </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                {members.length} alunos
-              </span>
+            )}
+          </section>
+        </div>
+
+        {/* NOTIFICAÇÕES DA DISCIPLINA (LATERAL DIREITA DO CABEÇALHO — HERDA ALTURA EXATA COM SCROLL) */}
+        {viewMode !== 'crm' && (
+          <div className="w-full lg:w-[315px] relative min-h-[260px]">
+            <div className="lg:absolute lg:inset-0 flex flex-col">
+              <DisciplineAutoRemindersBox
+                key={`auto-${autoRemindersRefreshKey}`}
+                discipline={subject}
+                variant="sidebar"
+                title="Notificações"
+                subtitle="atualizações"
+                className="h-full max-h-[340px] lg:max-h-none"
+                personalNotesMap={personalNotesMap}
+                onOpenNote={(rem) =>
+                  setActiveInteraction({
+                    itemId: `rem_${rem.id}`,
+                    itemType: 'reminder',
+                    itemTitle: rem.title,
+                    initialTab: 'note',
+                  })
+                }
+              />
             </div>
-            <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 text-[10px] font-semibold">
-              Gestão Ativa
-            </span>
           </div>
         )}
-      </section>
+      </div>
 
       {viewMode === 'crm' ? (
         <CRMView
@@ -780,13 +824,104 @@ const SubjectDetail: React.FC = () => {
           )}
 
           {/* ================================================================= */}
-          {/* LINHA 1 (PADRÃO HOME): CHAT DA TURMA (660px) + AVISOS (315px)     */}
+          {/* LINHA 2: CRONOGRAMA SINCRONIZADO (660px) + AVISOS (315px, SCROLL) */}
+          {/* ================================================================= */}
+          <div className="flex flex-col lg:flex-row gap-[24px] lg:gap-[30px] w-full items-stretch">
+            <div className="w-full lg:w-[660px] flex flex-col">
+              <UnifiedScheduler
+                filterDisciplineId={id}
+                compactDesktop
+                lessons={lessons}
+                assignments={assignments}
+                evaluations={evaluations}
+                subjectName={subject.name}
+                subjectRoom={subject.room}
+                subjectTime={subject.schedule?.[0]?.time}
+                themeColor={subject.themeColor}
+              />
+            </div>
+
+            <div className="w-full lg:w-[315px] relative min-h-[260px]">
+              {shouldShowSection('announcements') && (
+                <div className="lg:absolute lg:inset-0 flex flex-col">
+                  <DisciplineAnnouncementsBox
+                    id="section-announcements"
+                    discipline={subject}
+                    canCreate={canManage}
+                    variant="sidebar"
+                    className="h-full max-h-[364px] lg:max-h-none"
+                    commentCounts={commentCounts}
+                    personalNotesMap={personalNotesMap}
+                    onAnnouncementsLoaded={setAnnouncementsList}
+                    onOpenDrawer={(ann, tab) =>
+                      setActiveInteraction({
+                        itemId: ann.id,
+                        itemType: 'announcement',
+                        itemTitle: ann.title || 'Comunicado oficial',
+                        itemSubtitle: `Publicado por ${ann.authorName}`,
+                        itemDescription: ann.content,
+                        initialTab: tab,
+                      })
+                    }
+                    onAnnouncementCreated={() => setAutoRemindersRefreshKey((k) => k + 1)}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* ================================================================= */}
+          {/* LINHA 3 (3 COLUNAS): ROTEIRO DE AULAS (ABAIXO DE CRONOGRAMA/AVISO)*/}
+          {/* ================================================================= */}
+          {shouldShowSection('lessons') && (
+            <LessonRoadmapBox
+              disciplineId={id!}
+              lessons={filteredLessons}
+              materials={materials}
+              currentUser={
+                user
+                  ? {
+                      uid: user.uid,
+                      name:
+                        userProfile?.fullName ||
+                        userProfile?.name ||
+                        user.displayName ||
+                        'Estudante',
+                      role: canManage ? 'Professor' : 'Estudante',
+                    }
+                  : null
+              }
+              canManage={canManage}
+              itemReactions={itemReactions}
+              pendingReactions={pendingReactions}
+              commentCounts={commentCounts}
+              personalNotesMap={personalNotesMap}
+              onToggleAck={(lessonId) => handleToggleItemReaction(lessonId, 'acknowledged')}
+              onOpenNote={(lesson, idx) =>
+                setActiveInteraction({
+                  itemId: lesson.id,
+                  itemType: 'lesson',
+                  itemTitle: lesson.title,
+                  itemSubtitle: `Aula ${String(idx + 1).padStart(2, '0')} · ${lesson.date || 'A definir'}`,
+                  initialTab: 'note',
+                })
+              }
+              onAddLesson={() => {
+                setInitialManagerTab('lesson');
+                setIsManagementOpen(true);
+              }}
+              onCommentAdded={handleCommentAdded}
+            />
+          )}
+
+          {/* ================================================================= */}
+          {/* LINHA 4: CHAT DA TURMA (660px) + AVALIAÇÕES (315px, MESMA ALTURA) */}
           {/* ================================================================= */}
           <div className="flex flex-col lg:flex-row gap-[24px] lg:gap-[30px] w-full items-stretch">
             <div className="w-full lg:w-[660px] flex flex-col">
               <section
                 aria-label="Chat da turma"
-                className={`${DISCIPLINE_UI.SECTION_SHELL} h-[360px]`}
+                className={`${DISCIPLINE_UI.SECTION_SHELL} h-[350px]`}
               >
                 <div className="px-4 pt-3.5 pb-2.5 flex items-center justify-between gap-2 shrink-0">
                   <div className="min-w-0">
@@ -815,7 +950,10 @@ const SubjectDetail: React.FC = () => {
                   </button>
                 </div>
 
-                <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-2.5 no-scrollbar border-t border-slate-200/50 dark:border-white/[0.06] bg-slate-50/35 dark:bg-slate-950/20">
+                <div
+                  ref={chatScrollRef}
+                  className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-2.5 no-scrollbar border-t border-slate-200/50 dark:border-white/[0.06] bg-slate-50/35 dark:bg-slate-950/20"
+                >
                   {messages.length > 0 ? (
                     messages.slice(-30).map((msg) => {
                       const isOwn = msg.senderId === user?.uid;
@@ -850,8 +988,8 @@ const SubjectDetail: React.FC = () => {
                                   {sender?.name || msg.senderName || 'Colega'}
                                 </span>
                                 {isProfSender && (
-                                  <span className="px-1.5 py-0.2 rounded-full bg-[#006c55]/15 text-[#006c55] dark:text-emerald-300 text-[8.5px] font-bold uppercase">
-                                    Prof
+                                  <span className="text-[8.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                                    · Prof
                                   </span>
                                 )}
                               </div>
@@ -901,229 +1039,95 @@ const SubjectDetail: React.FC = () => {
               </section>
             </div>
 
-            <div className="w-full lg:w-[315px] flex flex-col">
-              {shouldShowSection('announcements') && (
-                <DisciplineAnnouncementsBox
-                  id="section-announcements"
-                  discipline={subject}
-                  canCreate={canManage}
-                  variant="sidebar"
-                  className="lg:h-[360px]"
-                  commentCounts={commentCounts}
-                  personalNotesMap={personalNotesMap}
-                  onAnnouncementsLoaded={setAnnouncementsList}
-                  onOpenDrawer={(ann, tab) =>
-                    setActiveInteraction({
-                      itemId: ann.id,
-                      itemType: 'announcement',
-                      itemTitle: ann.title || 'Comunicado oficial',
-                      itemSubtitle: `Publicado por ${ann.authorName}`,
-                      itemDescription: ann.content,
-                      initialTab: tab,
-                    })
-                  }
-                  onAnnouncementCreated={() => setAutoRemindersRefreshKey((k) => k + 1)}
-                />
+            <div className="w-full lg:w-[315px] relative min-h-[260px]">
+              {shouldShowSection('evaluations') && (
+                <div className="lg:absolute lg:inset-0 flex flex-col">
+                  <DisciplineCarousel
+                    id="section-evaluations"
+                    title="Avaliações"
+                    subtitle="provas"
+                    count={filteredEvaluations.length}
+                    itemCount={filteredEvaluations.length}
+                    variant="sidebar"
+                    defaultViewMode="list"
+                    className="h-full max-h-[350px] lg:max-h-none"
+                    canAdd={canManage}
+                    addLabel="Adicionar avaliação"
+                    onAdd={() => {
+                      setInitialManagerTab('evaluation');
+                      setIsManagementOpen(true);
+                    }}
+                    emptyIcon={<CalendarIcon size={18} strokeWidth={1.7} />}
+                    emptyTitle="Sem avaliações agendadas"
+                    emptyDescription="Datas de provas aparecerão aqui."
+                  >
+                    {(boxView) =>
+                      filteredEvaluations.map((evalItem) => {
+                        const r = itemReactions[evalItem.id] || {};
+                        const acks = r.acknowledged || [];
+                        const personal = personalNotesMap[evalItem.id];
+
+                        return (
+                          <DisciplineSocialCard
+                            key={evalItem.id}
+                            variant="sidebar"
+                            viewMode={boxView}
+                            leading={
+                              <div className="w-7 h-7 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300">
+                                <CalendarIcon size={13.5} strokeWidth={1.8} />
+                              </div>
+                            }
+                            metaTop={evalItem.date || 'Data a definir'}
+                            statusLabel={evalItem.status || 'Agendada'}
+                            statusTone={evalItem.status === 'Concluída' ? 'emerald' : 'rose'}
+                            title={evalItem.title}
+                            personalStatus={personal?.studyStatus}
+                            hasPersonalNote={Boolean(personal?.hasNote)}
+                            onOpenDetails={() =>
+                              setActiveInteraction({
+                                itemId: evalItem.id,
+                                itemType: 'evaluation',
+                                itemTitle: evalItem.title,
+                                itemSubtitle: `Avaliação · ${evalItem.date || 'Data a definir'}`,
+                                initialTab: 'note',
+                              })
+                            }
+                            actions={{
+                              acknowledge: {
+                                label: 'Ciente',
+                                count: acks.length,
+                                active: Boolean(user?.uid && acks.includes(user.uid)),
+                                loading: Boolean(pendingReactions[`${evalItem.id}:acknowledged`]),
+                                onClick: () => handleToggleItemReaction(evalItem.id, 'acknowledged'),
+                              },
+                              note: {
+                                hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
+                                label: 'Plano de estudo privado para esta avaliação',
+                                onClick: () =>
+                                  setActiveInteraction({
+                                    itemId: evalItem.id,
+                                    itemType: 'evaluation',
+                                    itemTitle: evalItem.title,
+                                    itemSubtitle: `Avaliação · ${evalItem.date || 'Data a definir'}`,
+                                    initialTab: 'note',
+                                  }),
+                              },
+                            }}
+                          />
+                        );
+                      })
+                    }
+                  </DisciplineCarousel>
+                </div>
               )}
             </div>
           </div>
 
           {/* ================================================================= */}
-          {/* LINHA 2 (PADRÃO HOME): CRONOGRAMA (660px) + AVALIAÇÕES (315px)    */}
+          {/* LINHA 5: ENTREGAS DE TRABALHO (660px) + DÚVIDAS (315px, SCROLL)   */}
           {/* ================================================================= */}
           <div className="flex flex-col lg:flex-row gap-[24px] lg:gap-[30px] w-full items-stretch">
             <div className="w-full lg:w-[660px] flex flex-col">
-              <UnifiedScheduler filterDisciplineId={id} />
-            </div>
-
-            <div className="w-full lg:w-[315px] flex flex-col">
-              {shouldShowSection('evaluations') && (
-                <DisciplineCarousel
-                  id="section-evaluations"
-                  title="Avaliações"
-                  subtitle="provas e datas"
-                  count={filteredEvaluations.length}
-                  itemCount={filteredEvaluations.length}
-                  variant="sidebar"
-                  defaultViewMode="list"
-                  className="lg:h-full"
-                  canAdd={canManage}
-                  addLabel="Adicionar avaliação"
-                  onAdd={() => {
-                    setInitialManagerTab('evaluation');
-                    setIsManagementOpen(true);
-                  }}
-                  emptyIcon={<CalendarIcon size={18} strokeWidth={1.7} />}
-                  emptyTitle="Sem avaliações agendadas"
-                  emptyDescription="Datas de provas aparecerão aqui."
-                >
-                  {(boxView) =>
-                    filteredEvaluations.map((evalItem) => {
-                      const r = itemReactions[evalItem.id] || {};
-                      const acks = r.acknowledged || [];
-                      const personal = personalNotesMap[evalItem.id];
-
-                      return (
-                        <DisciplineSocialCard
-                          key={evalItem.id}
-                          variant="sidebar"
-                          viewMode={boxView}
-                          leading={
-                            <div className="w-7 h-7 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200/70 dark:border-rose-400/25 flex items-center justify-center text-rose-600 dark:text-rose-300">
-                              <CalendarIcon size={13.5} strokeWidth={1.9} />
-                            </div>
-                          }
-                          metaTop={evalItem.date || 'Data a definir'}
-                          statusLabel={evalItem.status || 'Agendada'}
-                          statusTone={evalItem.status === 'Concluída' ? 'emerald' : 'rose'}
-                          title={evalItem.title}
-                          personalStatus={personal?.studyStatus}
-                          hasPersonalNote={Boolean(personal?.hasNote)}
-                          onOpenDetails={() =>
-                            setActiveInteraction({
-                              itemId: evalItem.id,
-                              itemType: 'evaluation',
-                              itemTitle: evalItem.title,
-                              itemSubtitle: `Avaliação · ${evalItem.date || 'Data a definir'}`,
-                              initialTab: 'note',
-                            })
-                          }
-                          actions={{
-                            acknowledge: {
-                              label: 'Ciente',
-                              count: acks.length,
-                              active: Boolean(user?.uid && acks.includes(user.uid)),
-                              loading: Boolean(pendingReactions[`${evalItem.id}:acknowledged`]),
-                              onClick: () => handleToggleItemReaction(evalItem.id, 'acknowledged'),
-                            },
-                            note: {
-                              hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
-                              label: 'Plano de estudo privado para esta avaliação',
-                              onClick: () =>
-                                setActiveInteraction({
-                                  itemId: evalItem.id,
-                                  itemType: 'evaluation',
-                                  itemTitle: evalItem.title,
-                                  itemSubtitle: `Avaliação · ${evalItem.date || 'Data a definir'}`,
-                                  initialTab: 'note',
-                                }),
-                            },
-                          }}
-                        />
-                      );
-                    })
-                  }
-                </DisciplineCarousel>
-              )}
-            </div>
-          </div>
-
-          {/* ================================================================= */}
-          {/* LINHA 3 (PADRÃO HOME): AULAS + TRABALHOS (660px) + LEMBRETES (315)*/}
-          {/* ================================================================= */}
-          <div className="flex flex-col lg:flex-row gap-[24px] lg:gap-[30px] w-full items-stretch">
-            <div className="w-full lg:w-[660px] flex flex-col gap-[24px]">
-              {/* ROTEIRO DE AULAS — PADRÃO: CARDS | REAÇÕES: CIENTE, COMENTAR, NOTA */}
-              {shouldShowSection('lessons') && (
-                <DisciplineCarousel
-                  id="section-lessons"
-                  title="Roteiro de Aulas"
-                  subtitle="plano de ensino da turma"
-                  count={filteredLessons.length}
-                  itemCount={filteredLessons.length}
-                  defaultViewMode="cards"
-                  canAdd={canManage}
-                  addLabel="Adicionar aula"
-                  onAdd={() => {
-                    setInitialManagerTab('lesson');
-                    setIsManagementOpen(true);
-                  }}
-                  emptyIcon={<BookOpen size={18} strokeWidth={1.7} />}
-                  emptyTitle="Nenhuma aula registrada ainda"
-                  emptyDescription="As aulas cadastradas pelo professor aparecerão aqui para discussão e anotações."
-                >
-                  {(boxView) =>
-                    filteredLessons.map((lesson, idx) => {
-                      const r = itemReactions[lesson.id] || {};
-                      const acks = r.acknowledged || [];
-                      const commentsQty = commentCounts[lesson.id] || 0;
-                      const personal = personalNotesMap[lesson.id];
-
-                      return (
-                        <DisciplineSocialCard
-                          key={lesson.id}
-                          viewMode={boxView}
-                          leading={
-                            <img
-                              src={resolveUserAvatar(
-                                subject.teacherAvatar,
-                                subject.teacherName || 'Prof'
-                              )}
-                              alt={subject.teacherName}
-                              className="w-7 h-7 rounded-full object-cover border border-white dark:border-slate-700"
-                            />
-                          }
-                          metaTop={`Aula ${String(idx + 1).padStart(2, '0')}`}
-                          metaSub={lesson.date || 'A definir'}
-                          statusLabel={lesson.watched ? 'Concluída' : 'Roteiro'}
-                          statusTone={lesson.watched ? 'emerald' : 'neutral'}
-                          title={lesson.title}
-                          participationSummary={buildParticipationSummary({
-                            currentUid: user?.uid,
-                            acks,
-                            commentCount: commentsQty,
-                          })}
-                          personalStatus={personal?.studyStatus}
-                          hasPersonalNote={Boolean(personal?.hasNote)}
-                          onOpenDetails={() =>
-                            setActiveInteraction({
-                              itemId: lesson.id,
-                              itemType: 'lesson',
-                              itemTitle: lesson.title,
-                              itemSubtitle: `Aula ${String(idx + 1).padStart(2, '0')} · ${lesson.date || 'A definir'}`,
-                              initialTab: 'comments',
-                            })
-                          }
-                          actions={{
-                            acknowledge: {
-                              label: 'Ciente',
-                              count: acks.length,
-                              active: Boolean(user?.uid && acks.includes(user.uid)),
-                              loading: Boolean(pendingReactions[`${lesson.id}:acknowledged`]),
-                              onClick: () => handleToggleItemReaction(lesson.id, 'acknowledged'),
-                            },
-                            comment: {
-                              count: commentsQty,
-                              onClick: () =>
-                                setActiveInteraction({
-                                  itemId: lesson.id,
-                                  itemType: 'lesson',
-                                  itemTitle: lesson.title,
-                                  itemSubtitle: `Aula ${String(idx + 1).padStart(2, '0')} · ${lesson.date || 'A definir'}`,
-                                  initialTab: 'comments',
-                                }),
-                            },
-                            note: {
-                              hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
-                              label: 'Minhas anotações desta aula',
-                              onClick: () =>
-                                setActiveInteraction({
-                                  itemId: lesson.id,
-                                  itemType: 'lesson',
-                                  itemTitle: lesson.title,
-                                  itemSubtitle: `Aula ${String(idx + 1).padStart(2, '0')} · ${lesson.date || 'A definir'}`,
-                                  initialTab: 'note',
-                                }),
-                            },
-                          }}
-                        />
-                      );
-                    })
-                  }
-                </DisciplineCarousel>
-              )}
-
-              {/* ENTREGAS DE TRABALHO — PADRÃO: CARDS | REAÇÕES: CIENTE, COMENTAR, NOTA */}
               {shouldShowSection('assignments') && (
                 <DisciplineCarousel
                   id="section-assignments"
@@ -1132,6 +1136,7 @@ const SubjectDetail: React.FC = () => {
                   count={filteredAssignments.length}
                   itemCount={filteredAssignments.length}
                   defaultViewMode="cards"
+                  className="lg:h-full"
                   canAdd={canManage}
                   addLabel="Adicionar trabalho"
                   onAdd={() => {
@@ -1163,8 +1168,8 @@ const SubjectDetail: React.FC = () => {
                           key={assignment.id}
                           viewMode={boxView}
                           leading={
-                            <div className="w-7 h-7 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200/70 dark:border-amber-400/25 flex items-center justify-center text-amber-600 dark:text-amber-300">
-                              <Target size={13.5} strokeWidth={1.9} />
+                            <div className="w-7 h-7 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300">
+                              <Target size={13.5} strokeWidth={1.8} />
                             </div>
                           }
                           metaTop="Entrega"
@@ -1240,28 +1245,230 @@ const SubjectDetail: React.FC = () => {
               )}
             </div>
 
-            <div className="w-full lg:w-[315px] flex flex-col">
-              {/* LEMBRETES AUTOMÁTICOS (PADRÃO: LISTA — ESTICA NA ALTURA DE AULAS + TRABALHOS) */}
-              <DisciplineAutoRemindersBox
-                key={`auto-${autoRemindersRefreshKey}`}
-                discipline={subject}
-                variant="sidebar"
-                className="lg:h-full"
-                personalNotesMap={personalNotesMap}
-                onOpenNote={(rem) =>
-                  setActiveInteraction({
-                    itemId: `rem_${rem.id}`,
-                    itemType: 'reminder',
-                    itemTitle: rem.title,
-                    initialTab: 'note',
-                  })
-                }
-              />
+            <div className="w-full lg:w-[315px] relative min-h-[240px]">
+              {shouldShowSection('faqs') && (
+                <div className="lg:absolute lg:inset-0 flex flex-col">
+                  <DisciplineCarousel
+                    id="section-faqs"
+                    title="Dúvidas"
+                    subtitle="perguntas frequentes"
+                    count={filteredFaqs.length}
+                    itemCount={filteredFaqs.length}
+                    variant="sidebar"
+                    defaultViewMode="list"
+                    className="h-full max-h-[340px] lg:max-h-none"
+                    canAdd={canManage}
+                    addLabel="Adicionar dúvida ao FAQ"
+                    onAdd={() => {
+                      setInitialManagerTab('faq');
+                      setIsManagementOpen(true);
+                    }}
+                    emptyIcon={<HelpCircle size={18} strokeWidth={1.7} />}
+                    emptyTitle="Nenhuma dúvida registrada"
+                    emptyDescription="Pergunte ao professor ou acompanhe respostas da turma."
+                    headerRightExtra={
+                      !canManage ? (
+                        <button
+                          type="button"
+                          aria-expanded={isAskingFaq}
+                          onClick={() => setIsAskingFaq((v) => !v)}
+                          className={`h-8 px-2.5 rounded-full bg-[#006c55] hover:bg-[#005845] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
+                        >
+                          <HelpCircle size={12} />
+                          <span>Perguntar</span>
+                        </button>
+                      ) : undefined
+                    }
+                    topSlot={
+                      isAskingFaq && !canManage ? (
+                        <form
+                          onSubmit={handleAskFaq}
+                          className="mx-3.5 my-2.5 p-3 rounded-2xl bg-white/90 dark:bg-slate-900/85 border border-slate-200/75 dark:border-white/10 space-y-2"
+                        >
+                          <textarea
+                            rows={2}
+                            value={newFaqQuestion}
+                            onChange={(e) => setNewFaqQuestion(e.target.value)}
+                            placeholder="Escreva sua dúvida para o professor..."
+                            className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#006c55]/30 resize-none"
+                          />
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setIsAskingFaq(false)}
+                              className="h-8 px-2.5 rounded-full text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={!newFaqQuestion.trim() || submittingFaq}
+                              className="h-8 px-3 rounded-full bg-[#006c55] text-white text-[11px] font-semibold disabled:opacity-45"
+                            >
+                              Enviar
+                            </button>
+                          </div>
+                        </form>
+                      ) : undefined
+                    }
+                    bottomSlot={
+                      canManage && replyingFaqId ? (() => {
+                        const targetFaq: any = faqs.find((f) => f.id === replyingFaqId);
+                        if (!targetFaq) return null;
+                        const draft = faqAnswerDrafts[targetFaq.id] || {
+                          answer: targetFaq.answer || '',
+                          isPublic: targetFaq.isPublic !== false,
+                        };
+                        return (
+                          <div className="mx-3.5 my-3 p-3 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/75 dark:border-white/10 space-y-2">
+                            <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 line-clamp-1">
+                              Respondendo: {targetFaq.question}
+                            </p>
+                            <textarea
+                              rows={2}
+                              value={draft.answer}
+                              onChange={(e) =>
+                                setFaqAnswerDrafts((prev) => ({
+                                  ...prev,
+                                  [targetFaq.id]: { ...draft, answer: e.target.value },
+                                }))
+                              }
+                              placeholder="Escreva a resposta oficial..."
+                              className="w-full p-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none resize-none"
+                            />
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <label className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={draft.isPublic}
+                                  onChange={(e) =>
+                                    setFaqAnswerDrafts((prev) => ({
+                                      ...prev,
+                                      [targetFaq.id]: { ...draft, isPublic: e.target.checked },
+                                    }))
+                                  }
+                                  className="rounded accent-[#006c55]"
+                                />
+                                <Globe size={11} />
+                                Visível para todos
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => handleAnswerFaq(targetFaq.id)}
+                                className="h-8 px-3 rounded-full bg-[#006c55] text-white text-[11px] font-semibold hover:bg-[#005845]"
+                              >
+                                Salvar
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })() : undefined
+                    }
+                  >
+                    {(boxView) =>
+                      filteredFaqs.map((item: any) => {
+                        const isPending = item.status === 'pending' || !item.answer;
+                        const r = itemReactions[item.id] || {};
+                        const acks = r.acknowledged || [];
+                        const useful = r.useful || [];
+                        const commentsQty = commentCounts[item.id] || 0;
+                        const personal = personalNotesMap[item.id];
+
+                        return (
+                          <DisciplineSocialCard
+                            key={item.id}
+                            variant="sidebar"
+                            viewMode={boxView}
+                            leading={
+                              <div className="w-7 h-7 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300">
+                                <HelpCircle size={13.5} strokeWidth={1.8} />
+                              </div>
+                            }
+                            metaTop={item.askedByName || 'Dúvida'}
+                            metaSub={item.isPublic === false ? 'Privada' : 'Pública'}
+                            statusLabel={isPending ? 'Pendente' : 'Respondida'}
+                            statusTone={isPending ? 'amber' : 'emerald'}
+                            title={item.question}
+                            description={
+                              item.answer ||
+                              (canManage
+                                ? 'Aguardando sua resposta.'
+                                : 'Aguardando resposta do professor.')
+                            }
+                            personalStatus={personal?.studyStatus}
+                            hasPersonalNote={Boolean(personal?.hasNote)}
+                            extraContent={
+                              canManage ? (
+                                <button
+                                  type="button"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setReplyingFaqId(replyingFaqId === item.id ? null : item.id);
+                                  }}
+                                  className="text-[10.5px] font-semibold text-[#006c55] dark:text-emerald-400 hover:underline"
+                                >
+                                  {replyingFaqId === item.id
+                                    ? 'Fechar resposta'
+                                    : item.answer
+                                    ? 'Editar resposta'
+                                    : 'Responder aluno'}
+                                </button>
+                              ) : undefined
+                            }
+                            onOpenDetails={() =>
+                              setActiveInteraction({
+                                itemId: item.id,
+                                itemType: 'faq',
+                                itemTitle: item.question,
+                                itemSubtitle: item.askedByName
+                                  ? `Pergunta de ${item.askedByName}`
+                                  : 'Pergunta da turma',
+                                itemDescription: item.answer || 'Aguardando resposta do professor.',
+                                initialTab: 'comments',
+                              })
+                            }
+                            actions={{
+                              acknowledge: {
+                                label: 'Ciente',
+                                count: acks.length,
+                                active: Boolean(user?.uid && acks.includes(user.uid)),
+                                loading: Boolean(pendingReactions[`${item.id}:acknowledged`]),
+                                onClick: () => handleToggleItemReaction(item.id, 'acknowledged'),
+                              },
+                              useful: {
+                                count: useful.length,
+                                active: Boolean(user?.uid && useful.includes(user.uid)),
+                                loading: Boolean(pendingReactions[`${item.id}:useful`]),
+                                onClick: () => handleToggleItemReaction(item.id, 'useful'),
+                              },
+                              comment: {
+                                count: commentsQty,
+                                onClick: () =>
+                                  setActiveInteraction({
+                                    itemId: item.id,
+                                    itemType: 'faq',
+                                    itemTitle: item.question,
+                                    itemSubtitle: item.askedByName
+                                      ? `Pergunta de ${item.askedByName}`
+                                      : 'Pergunta da turma',
+                                    itemDescription: item.answer || 'Aguardando resposta do professor.',
+                                    initialTab: 'comments',
+                                  }),
+                              },
+                            }}
+                          />
+                        );
+                      })
+                    }
+                  </DisciplineCarousel>
+                </div>
+              )}
             </div>
           </div>
 
           {/* ================================================================= */}
-          {/* LINHA 4 (PADRÃO HOME): MATERIAIS (660px) + DÚVIDAS (315px)        */}
+          {/* LINHA 6: MATERIAIS (660px) + TERMÔMETRO SEMANAL (315px)           */}
           {/* ================================================================= */}
           <div className="flex flex-col lg:flex-row gap-[24px] lg:gap-[30px] w-full items-stretch">
             <div className="w-full lg:w-[660px] flex flex-col">
@@ -1296,11 +1503,11 @@ const SubjectDetail: React.FC = () => {
                           key={file.id}
                           viewMode={boxView}
                           leading={
-                            <div className="w-7 h-7 rounded-xl bg-sky-50 dark:bg-sky-500/15 border border-sky-200/70 dark:border-sky-400/25 flex items-center justify-center text-sky-600 dark:text-sky-300">
+                            <div className="w-7 h-7 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300">
                               {file.type === 'Slides' ? (
-                                <Paperclip size={13.5} strokeWidth={1.9} />
+                                <Paperclip size={13.5} strokeWidth={1.8} />
                               ) : (
-                                <FileText size={13.5} strokeWidth={1.9} />
+                                <FileText size={13.5} strokeWidth={1.8} />
                               )}
                             </div>
                           }
@@ -1379,365 +1586,55 @@ const SubjectDetail: React.FC = () => {
             </div>
 
             <div className="w-full lg:w-[315px] flex flex-col">
-              {shouldShowSection('faqs') && (
-                <DisciplineCarousel
-                  id="section-faqs"
-                  title="Dúvidas"
-                  subtitle="perguntas frequentes"
-                  count={filteredFaqs.length}
-                  itemCount={filteredFaqs.length}
-                  variant="sidebar"
-                  defaultViewMode="list"
-                  className="lg:h-full"
-                  canAdd={canManage}
-                  addLabel="Adicionar dúvida ao FAQ"
-                  onAdd={() => {
-                    setInitialManagerTab('faq');
+              <DisciplineThermometerBox
+                canManage={canManage}
+                moodVotes={moodVotes}
+                currentUserVote={moodVotes.find((v) => v.userId === user?.uid) || null}
+                onSubmitMood={handleSubmitMood}
+              />
+            </div>
+          </div>
+
+          {/* ================================================================= */}
+          {/* LINHA 7 (3 COLUNAS LARGURA TOTAL): PARTICIPANTES (ESTILO HOME)    */}
+          {/* ================================================================= */}
+          <DisciplineCarousel
+            id="section-members"
+            title="Participantes"
+            subtitle="conecte-se com colegas da turma"
+            count={members.length}
+            itemCount={members.length}
+            defaultViewMode="cards"
+            allowViewToggle={false}
+            emptyIcon={<Users size={18} strokeWidth={1.7} />}
+            emptyTitle="Nenhum participante matriculado ainda"
+            headerRightExtra={
+              canManage ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInitialManagerTab('member');
                     setIsManagementOpen(true);
                   }}
-                  emptyIcon={<HelpCircle size={18} strokeWidth={1.7} />}
-                  emptyTitle="Nenhuma dúvida registrada"
-                  emptyDescription="Pergunte ao professor ou acompanhe respostas da turma."
-                  headerRightExtra={
-                    !canManage ? (
-                      <button
-                        type="button"
-                        aria-expanded={isAskingFaq}
-                        onClick={() => setIsAskingFaq((v) => !v)}
-                        className={`h-8 px-2.5 rounded-full bg-[#006c55] hover:bg-[#005845] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
-                      >
-                        <HelpCircle size={12} />
-                        <span>Perguntar</span>
-                      </button>
-                    ) : undefined
-                  }
-                  topSlot={
-                    isAskingFaq && !canManage ? (
-                      <form
-                        onSubmit={handleAskFaq}
-                        className="mx-3.5 my-2.5 p-3 rounded-2xl bg-white/90 dark:bg-slate-900/85 border border-slate-200/75 dark:border-white/10 space-y-2"
-                      >
-                        <textarea
-                          rows={2}
-                          value={newFaqQuestion}
-                          onChange={(e) => setNewFaqQuestion(e.target.value)}
-                          placeholder="Escreva sua dúvida para o professor..."
-                          className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#006c55]/30 resize-none"
-                        />
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setIsAskingFaq(false)}
-                            className="h-8 px-2.5 rounded-full text-[11px] font-semibold text-slate-500 hover:text-slate-800"
-                          >
-                            Cancelar
-                          </button>
-                          <button
-                            type="submit"
-                            disabled={!newFaqQuestion.trim() || submittingFaq}
-                            className="h-8 px-3 rounded-full bg-[#006c55] text-white text-[11px] font-semibold disabled:opacity-45"
-                          >
-                            Enviar
-                          </button>
-                        </div>
-                      </form>
-                    ) : undefined
-                  }
-                  bottomSlot={
-                    canManage && replyingFaqId ? (() => {
-                      const targetFaq: any = faqs.find((f) => f.id === replyingFaqId);
-                      if (!targetFaq) return null;
-                      const draft = faqAnswerDrafts[targetFaq.id] || {
-                        answer: targetFaq.answer || '',
-                        isPublic: targetFaq.isPublic !== false,
-                      };
-                      return (
-                        <div className="mx-3.5 my-3 p-3 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/75 dark:border-white/10 space-y-2">
-                          <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 line-clamp-1">
-                            Respondendo: {targetFaq.question}
-                          </p>
-                          <textarea
-                            rows={2}
-                            value={draft.answer}
-                            onChange={(e) =>
-                              setFaqAnswerDrafts((prev) => ({
-                                ...prev,
-                                [targetFaq.id]: { ...draft, answer: e.target.value },
-                              }))
-                            }
-                            placeholder="Escreva a resposta oficial..."
-                            className="w-full p-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none resize-none"
-                          />
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <label className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={draft.isPublic}
-                                onChange={(e) =>
-                                  setFaqAnswerDrafts((prev) => ({
-                                    ...prev,
-                                    [targetFaq.id]: { ...draft, isPublic: e.target.checked },
-                                  }))
-                                }
-                                className="rounded accent-[#006c55]"
-                              />
-                              <Globe size={11} />
-                              Visível para todos
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => handleAnswerFaq(targetFaq.id)}
-                              className="h-8 px-3 rounded-full bg-[#006c55] text-white text-[11px] font-semibold hover:bg-[#005845]"
-                            >
-                              Salvar
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })() : undefined
-                  }
+                  className={`h-8 px-3 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
                 >
-                  {(boxView) =>
-                    filteredFaqs.map((item: any) => {
-                      const isPending = item.status === 'pending' || !item.answer;
-                      const r = itemReactions[item.id] || {};
-                      const acks = r.acknowledged || [];
-                      const useful = r.useful || [];
-                      const commentsQty = commentCounts[item.id] || 0;
-                      const personal = personalNotesMap[item.id];
-
-                      return (
-                        <DisciplineSocialCard
-                          key={item.id}
-                          variant="sidebar"
-                          viewMode={boxView}
-                          leading={
-                            <div className="w-7 h-7 rounded-xl bg-violet-50 dark:bg-violet-500/15 border border-violet-200/70 dark:border-violet-400/25 flex items-center justify-center text-violet-600 dark:text-violet-300">
-                              <HelpCircle size={13.5} strokeWidth={1.9} />
-                            </div>
-                          }
-                          metaTop={item.askedByName || 'Dúvida'}
-                          metaSub={item.isPublic === false ? 'Privada' : 'Pública'}
-                          statusLabel={isPending ? 'Pendente' : 'Respondida'}
-                          statusTone={isPending ? 'amber' : 'emerald'}
-                          title={item.question}
-                          description={
-                            item.answer ||
-                            (canManage
-                              ? 'Aguardando sua resposta.'
-                              : 'Aguardando resposta do professor.')
-                          }
-                          personalStatus={personal?.studyStatus}
-                          hasPersonalNote={Boolean(personal?.hasNote)}
-                          extraContent={
-                            canManage ? (
-                              <button
-                                type="button"
-                                onPointerDown={(e) => e.stopPropagation()}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setReplyingFaqId(replyingFaqId === item.id ? null : item.id);
-                                }}
-                                className="text-[10.5px] font-semibold text-[#006c55] dark:text-emerald-400 hover:underline"
-                              >
-                                {replyingFaqId === item.id
-                                  ? 'Fechar resposta'
-                                  : item.answer
-                                  ? 'Editar resposta'
-                                  : 'Responder aluno'}
-                              </button>
-                            ) : undefined
-                          }
-                          onOpenDetails={() =>
-                            setActiveInteraction({
-                              itemId: item.id,
-                              itemType: 'faq',
-                              itemTitle: item.question,
-                              itemSubtitle: item.askedByName
-                                ? `Pergunta de ${item.askedByName}`
-                                : 'Pergunta da turma',
-                              itemDescription: item.answer || 'Aguardando resposta do professor.',
-                              initialTab: 'comments',
-                            })
-                          }
-                          actions={{
-                            acknowledge: {
-                              label: 'Ciente',
-                              count: acks.length,
-                              active: Boolean(user?.uid && acks.includes(user.uid)),
-                              loading: Boolean(pendingReactions[`${item.id}:acknowledged`]),
-                              onClick: () => handleToggleItemReaction(item.id, 'acknowledged'),
-                            },
-                            useful: {
-                              count: useful.length,
-                              active: Boolean(user?.uid && useful.includes(user.uid)),
-                              loading: Boolean(pendingReactions[`${item.id}:useful`]),
-                              onClick: () => handleToggleItemReaction(item.id, 'useful'),
-                            },
-                            comment: {
-                              count: commentsQty,
-                              onClick: () =>
-                                setActiveInteraction({
-                                  itemId: item.id,
-                                  itemType: 'faq',
-                                  itemTitle: item.question,
-                                  itemSubtitle: item.askedByName
-                                    ? `Pergunta de ${item.askedByName}`
-                                    : 'Pergunta da turma',
-                                  itemDescription: item.answer || 'Aguardando resposta do professor.',
-                                  initialTab: 'comments',
-                                }),
-                            },
-                          }}
-                        />
-                      );
-                    })
-                  }
-                </DisciplineCarousel>
-              )}
-            </div>
-          </div>
-
-          {/* ================================================================= */}
-          {/* LINHA 5 (PADRÃO HOME): PARTICIPANTES (660px) + TERMÔMETRO (315px) */}
-          {/* ================================================================= */}
-          <div className="flex flex-col lg:flex-row gap-[24px] lg:gap-[30px] w-full items-stretch">
-            <div className="w-full lg:w-[660px] flex flex-col">
-              <DisciplineCarousel
-                id="section-members"
-                title="Participantes"
-                subtitle="conecte-se com colegas da turma"
-                count={members.length}
-                itemCount={members.length}
-                defaultViewMode="cards"
-                allowViewToggle={false}
-                className="lg:h-full"
-                emptyIcon={<Users size={18} strokeWidth={1.7} />}
-                emptyTitle="Nenhum participante matriculado ainda"
-                headerRightExtra={
-                  canManage ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInitialManagerTab('member');
-                        setIsManagementOpen(true);
-                      }}
-                      className={`h-8 px-3 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
-                    >
-                      <UserPlus size={13} />
-                      <span>Convidar</span>
-                    </button>
-                  ) : undefined
-                }
-              >
-                {members.map((student) => (
-                  <div key={student.id} className="snap-start shrink-0">
-                    <ConnectionCard
-                      author={student}
-                      currentUid={user?.uid}
-                      currentUserData={currentUserAuthor}
-                      showRemoveOption={false}
-                    />
-                  </div>
-                ))}
-              </DisciplineCarousel>
-            </div>
-
-            <div className="w-full lg:w-[315px] flex flex-col">
-              <section
-                aria-label="Termômetro semanal da turma"
-                className="liquid-glass rounded-[24px] p-4 border border-white/40 dark:border-white/10 shadow-xl lg:h-full flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <div>
-                      <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
-                        Termômetro
-                      </h2>
-                      <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1 block">
-                        clima semanal da turma
-                      </span>
-                    </div>
-                    {canManage && (
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#006c55]/10 text-[#006c55] dark:text-emerald-300 tabular-nums shrink-0">
-                        {moodStats.total} {moodStats.total === 1 ? 'resposta' : 'respostas'}
-                      </span>
-                    )}
-                  </div>
-
-                  <p className="text-[11.5px] font-medium text-slate-500 dark:text-slate-400 leading-snug mt-2 mb-3">
-                    {canManage
-                      ? 'Retorno consolidado de como a turma está se sentindo:'
-                      : 'Como você está se sentindo nesta disciplina hoje?'}
-                  </p>
-                </div>
-
-                {canManage ? (
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {(
-                      [
-                        { icon: Smile, label: 'Bem', type: 'happy' as MoodType, color: 'text-emerald-500', bar: 'bg-emerald-500' },
-                        { icon: Meh, label: 'Neutro', type: 'neutral' as MoodType, color: 'text-amber-500', bar: 'bg-amber-500' },
-                        { icon: Frown, label: 'Desmot.', type: 'unmotivated' as MoodType, color: 'text-sky-500', bar: 'bg-sky-500' },
-                        { icon: Angry, label: 'Difícil', type: 'frustrated' as MoodType, color: 'text-rose-500', bar: 'bg-rose-500' },
-                      ]
-                    ).map((item) => {
-                      const stat = moodStats.items[item.type];
-                      return (
-                        <div
-                          key={item.type}
-                          className="flex flex-col items-center gap-1 p-2.5 rounded-2xl border bg-white/85 dark:bg-slate-900/65 border-slate-200/70 dark:border-white/10"
-                          title={`${stat.count} aluno(s) (${stat.percentage}%)`}
-                        >
-                          <item.icon size={17} strokeWidth={1.8} className={item.color} />
-                          <span className="text-[11px] font-bold text-slate-900 dark:text-white tabular-nums leading-none">
-                            {stat.percentage}%
-                          </span>
-                          <div className="w-full h-1 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${item.bar} transition-all duration-300`}
-                              style={{ width: `${stat.percentage}%` }}
-                            />
-                          </div>
-                          <span className="text-[9px] font-medium text-slate-500 dark:text-slate-400">
-                            {item.label}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {(
-                      [
-                        { icon: Smile, label: 'Bem', type: 'happy' as MoodType, color: 'text-emerald-500' },
-                        { icon: Meh, label: 'Neutro', type: 'neutral' as MoodType, color: 'text-amber-500' },
-                        { icon: Frown, label: 'Desmot.', type: 'unmotivated' as MoodType, color: 'text-sky-500' },
-                        { icon: Angry, label: 'Difícil', type: 'frustrated' as MoodType, color: 'text-rose-500' },
-                      ]
-                    ).map((item) => (
-                      <button
-                        type="button"
-                        key={item.type}
-                        aria-pressed={feedback === item.type}
-                        onClick={() => handleSubmitMood(item.type)}
-                        className={`flex flex-col items-center gap-1.5 p-2.5 rounded-2xl border transition-all ${DISCIPLINE_UI.FOCUS_RING} ${
-                          feedback === item.type
-                            ? 'bg-white dark:bg-slate-800 border-[#006c55] dark:border-emerald-400 shadow-sm'
-                            : 'bg-white/65 dark:bg-slate-900/50 border-slate-200/70 dark:border-white/10 hover:bg-white dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <item.icon size={18} strokeWidth={1.8} className={item.color} />
-                        <span className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400">
-                          {item.label}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </div>
-          </div>
+                  <UserPlus size={13} />
+                  <span>Convidar</span>
+                </button>
+              ) : undefined
+            }
+          >
+            {members.map((student) => (
+              <div key={student.id} className="snap-start shrink-0">
+                <ConnectionCard
+                  author={student}
+                  currentUid={user?.uid}
+                  currentUserData={currentUserAuthor}
+                  showRemoveOption={false}
+                />
+              </div>
+            ))}
+          </DisciplineCarousel>
         </>
       )}
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Target,
@@ -15,6 +15,8 @@ import {
   Paperclip,
   AlertCircle,
   CheckCircle2,
+  Check,
+  Search,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -22,7 +24,9 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../../firebase';
 import { useAuth } from '../../../contexts/AuthContext';
 import { DisciplineService } from '../../../modules/discipline/discipline.service';
+import { SearchService } from '../../../modules/search/search.service';
 import { StorageService } from '../../../modules/storage/storage.service';
+import { resolveUserAvatar } from '../../../modules/user/avatar.utils';
 import ThothModalShell, { ThothModalTab } from '../../../components/shared/ThothModalShell';
 import {
   Author,
@@ -100,9 +104,59 @@ const RoadmapManager: React.FC<RoadmapManagerProps> = ({
   const [faqAnswer, setFaqAnswer] = useState('');
   const [faqPublic, setFaqPublic] = useState(true);
   const [memberInput, setMemberInput] = useState('');
+  const [memberSuggestions, setMemberSuggestions] = useState<Author[]>([]);
+  const [loadingMembersSearch, setLoadingMembersSearch] = useState(false);
+  const [selectedNewMembers, setSelectedNewMembers] = useState<Author[]>([]);
   const [files, setFiles] = useState<
     { name: string; url: string; type: 'mandatory' | 'complementary' | 'normal' }[]
   >([]);
+
+  const existingMemberIds = useMemo(() => new Set(members.map((m) => m.id)), [members]);
+  const [invitedMemberIds, setInvitedMemberIds] = useState<string[]>(
+    () => (((subject as any)?.invitedMembers || []) as string[])
+  );
+  const invitedMemberSet = useMemo(() => new Set(invitedMemberIds), [invitedMemberIds]);
+  const selectedMemberIds = useMemo(
+    () => new Set(selectedNewMembers.map((m) => m.id)),
+    [selectedNewMembers]
+  );
+
+  // Busca em tempo real de alunos ao digitar na aba Turma (com sugestões iniciais)
+  useEffect(() => {
+    if (activeTab !== 'member') return;
+    let active = true;
+    const term = memberInput.trim();
+
+    const timer = window.setTimeout(async () => {
+      setLoadingMembersSearch(true);
+      try {
+        const list =
+          term.length >= 1
+            ? await SearchService.searchUsers(term, { minLength: 1, maxResults: 25 })
+            : await SearchService.getSuggestedUsers({ maxResults: 18 });
+        if (active) setMemberSuggestions(list);
+      } catch (err) {
+        console.warn('[RoadmapManager] Erro ao buscar alunos:', err);
+        if (active) setMemberSuggestions([]);
+      } finally {
+        if (active) setLoadingMembersSearch(false);
+      }
+    }, term ? 180 : 0);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [activeTab, memberInput]);
+
+  const toggleSelectNewMember = (candidate: Author) => {
+    if (existingMemberIds.has(candidate.id) || invitedMemberSet.has(candidate.id)) return;
+    setSelectedNewMembers((prev) =>
+      prev.some((m) => m.id === candidate.id)
+        ? prev.filter((m) => m.id !== candidate.id)
+        : [...prev, candidate]
+    );
+  };
 
   // Settings Tab States
   const [discName, setDiscName] = useState(subject?.name || '');
@@ -124,6 +178,7 @@ const RoadmapManager: React.FC<RoadmapManagerProps> = ({
     setFaqAnswer('');
     setMaterialExternalUrl('');
     setMemberInput('');
+    setSelectedNewMembers([]);
     setFiles([]);
   };
 
@@ -305,14 +360,32 @@ const RoadmapManager: React.FC<RoadmapManagerProps> = ({
         } as any);
         toast.success('Dúvida adicionada ao FAQ!');
       } else if (activeTab === 'member') {
-        const targetUid = await resolveMemberUid(memberInput);
-        if (!targetUid) {
-          toast.error('Informe o @username ou UID do aluno.');
+        const targetUids: string[] = selectedNewMembers.map((m) => m.id);
+        if (targetUids.length === 0 && memberInput.trim()) {
+          const resolvedUid = await resolveMemberUid(memberInput);
+          if (resolvedUid) targetUids.push(resolvedUid);
+        }
+        if (targetUids.length === 0) {
+          toast.error('Selecione um ou mais alunos para enviar o convite.');
           setLoading(false);
           return;
         }
-        await DisciplineService.addMember(disciplineId, targetUid);
-        toast.success('Participante matriculado na disciplina!');
+        const invitedCount = await DisciplineService.inviteMembers(disciplineId, targetUids, {
+          uid: user?.uid || subject?.teacherId || '',
+          name: userProfile?.fullName || userProfile?.name || user?.displayName || subject?.teacherName || 'Professor',
+          avatar: userProfile?.photoURL || user?.photoURL || subject?.teacherAvatar || '',
+        });
+        if (invitedCount === 0) {
+          toast.info('Os alunos selecionados já fazem parte da turma ou já possuem convite pendente.');
+          setLoading(false);
+          return;
+        }
+        setInvitedMemberIds((prev) => Array.from(new Set([...prev, ...targetUids])));
+        toast.success(
+          invitedCount === 1
+            ? 'Convite enviado! O aluno precisa aceitar para entrar na disciplina.'
+            : `${invitedCount} convites enviados! Os alunos precisam aceitar para entrar na disciplina.`
+        );
       } else if (activeTab === 'settings') {
         if (!discName.trim()) {
           toast.error('O nome da disciplina é obrigatório.');
@@ -360,7 +433,12 @@ const RoadmapManager: React.FC<RoadmapManagerProps> = ({
     material: 'Publicar Material',
     announcement: 'Enviar Aviso',
     faq: 'Salvar Dúvida',
-    member: 'Matricular Aluno',
+    member:
+      selectedNewMembers.length > 1
+        ? `Enviar Convites (${selectedNewMembers.length})`
+        : selectedNewMembers.length === 1
+        ? 'Enviar Convite (1)'
+        : 'Enviar Convite',
     settings: 'Salvar Disciplina',
   };
 
@@ -852,31 +930,172 @@ const RoadmapManager: React.FC<RoadmapManagerProps> = ({
           </div>
         )}
 
-        {/* ABA 7: TURMA / MATRICULAR */}
+        {/* ABA 7: TURMA / MATRICULAR (BUSCA EM TEMPO REAL + SELEÇÃO MÚLTIPLA PERSISTENTE) */}
         {activeTab === 'member' && (
           <div className="space-y-4">
+            {/* Campo de busca instantânea */}
             <div>
-              <label className={LABEL_CLASS}>@username ou UID do Aluno</label>
-              <input
-                type="text"
-                value={memberInput}
-                onChange={(e) => setMemberInput(e.target.value)}
-                placeholder="Ex: @joaosilva ou UID do usuário"
-                className={INPUT_CLASS}
-              />
+              <label className={LABEL_CLASS}>Buscar alunos para convidar</label>
+              <div className="relative">
+                <Search
+                  size={16}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                />
+                <input
+                  type="text"
+                  value={memberInput}
+                  onChange={(e) => setMemberInput(e.target.value)}
+                  placeholder="Digite o nome, @username ou curso do aluno..."
+                  className={`${INPUT_CLASS} pl-10 pr-9`}
+                />
+                {memberInput && (
+                  <button
+                    type="button"
+                    onClick={() => setMemberInput('')}
+                    aria-label="Limpar busca de alunos"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-[#006c55]/5 dark:bg-emerald-500/10 border border-[#006c55]/15 flex items-start gap-2.5">
-              <AlertCircle size={16} className="text-[#006c55] dark:text-emerald-400 shrink-0 mt-0.5" />
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Você pode matricular informando o <strong>@username</strong> ou o <strong>UID</strong>. O aluno passa a ter acesso imediato ao chat, aulas, materiais e interações da turma.
-              </p>
+            {/* Alunos já selecionados (nunca somem ao mudar a busca) */}
+            {selectedNewMembers.length > 0 && (
+              <div className="p-3 rounded-2xl bg-[#006c55]/[0.06] dark:bg-emerald-500/10 border border-[#006c55]/20 dark:border-emerald-400/25 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#006c55] dark:text-emerald-300">
+                    Selecionados para convidar ({selectedNewMembers.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedNewMembers([])}
+                    className="text-[11px] font-semibold text-slate-500 hover:text-rose-500 transition-colors"
+                  >
+                    Limpar seleção
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedNewMembers.map((sel) => (
+                    <span
+                      key={sel.id}
+                      className="inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full bg-white dark:bg-slate-800 border border-[#006c55]/25 dark:border-emerald-400/30 shadow-sm text-[11.5px] font-semibold text-slate-800 dark:text-slate-100"
+                    >
+                      <img
+                        src={resolveUserAvatar(sel.avatar, sel.name)}
+                        alt={sel.name}
+                        className="w-5 h-5 rounded-full object-cover shrink-0"
+                      />
+                      <span className="max-w-[140px] truncate">{sel.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleSelectNewMember(sel)}
+                        aria-label={`Remover ${sel.name} da seleção`}
+                        className="w-4 h-4 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 hover:text-rose-500 flex items-center justify-center transition-colors"
+                      >
+                        <X size={10} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Sugestões ao digitar (estilo Novo Grupo) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className={LABEL_CLASS + ' mb-0'}>
+                  {memberInput.trim()
+                    ? `Sugestões para "${memberInput.trim()}"`
+                    : 'Sugestões de alunos na rede'}
+                </p>
+                {loadingMembersSearch && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#006c55] dark:text-emerald-400">
+                    <Loader2 size={12} className="animate-spin" />
+                    Buscando...
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                {!loadingMembersSearch && memberSuggestions.length === 0 ? (
+                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70 text-center">
+                    <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Nenhum aluno encontrado para "{memberInput.trim()}"
+                    </p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Tente digitar parte do nome ou o @username sem espaços.
+                    </p>
+                  </div>
+                ) : (
+                  memberSuggestions.map((candidate) => {
+                    const alreadyIn = existingMemberIds.has(candidate.id);
+                    const alreadyInvited = invitedMemberSet.has(candidate.id);
+                    const isDisabled = alreadyIn || alreadyInvited;
+                    const isSelected = selectedMemberIds.has(candidate.id);
+
+                    return (
+                      <button
+                        key={candidate.id}
+                        type="button"
+                        disabled={isDisabled}
+                        onClick={() => toggleSelectNewMember(candidate)}
+                        className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border text-left transition-all ${
+                          isDisabled
+                            ? 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200/60 dark:border-slate-700/50 opacity-70 cursor-default'
+                            : isSelected
+                            ? 'bg-[#006c55]/10 dark:bg-emerald-500/15 border-[#006c55]/40 dark:border-emerald-400/40'
+                            : 'bg-white/90 dark:bg-slate-800/70 border-slate-200/75 dark:border-slate-700/70 hover:border-[#006c55]/40 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <img
+                            src={resolveUserAvatar(candidate.avatar, candidate.name)}
+                            alt={candidate.name}
+                            className="w-8 h-8 rounded-full object-cover border border-white dark:border-slate-700 shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                              {candidate.name}
+                            </p>
+                            <p className="text-[10.5px] text-slate-400 truncate">
+                              @{String(candidate.username || 'usuario').replace(/^@/, '')}
+                              {candidate.university ? ` · ${candidate.university}` : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        {alreadyIn ? (
+                          <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                            Já na turma
+                          </span>
+                        ) : alreadyInvited ? (
+                          <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 shrink-0">
+                            Convite enviado
+                          </span>
+                        ) : (
+                          <span
+                            className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 transition-all ${
+                              isSelected
+                                ? 'bg-[#006c55] border-[#006c55] text-white'
+                                : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-transparent'
+                            }`}
+                          >
+                            <Check size={13} strokeWidth={2.5} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             </div>
 
             {members.length > 0 && (
               <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <p className={LABEL_CLASS}>Participantes atuais ({members.length})</p>
-                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
                   {members.map((m) => (
                     <div
                       key={m.id}
@@ -884,7 +1103,7 @@ const RoadmapManager: React.FC<RoadmapManagerProps> = ({
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <img
-                          src={m.avatar}
+                          src={resolveUserAvatar(m.avatar, m.name)}
                           alt={m.name}
                           className="w-8 h-8 rounded-full object-cover border border-white dark:border-slate-700 shrink-0"
                         />

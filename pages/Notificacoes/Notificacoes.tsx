@@ -15,15 +15,18 @@ import {
   CheckCheck,
   Loader2,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { NotificationService, ThothNotification } from '../../modules/notification/notification.service';
 import { useAuth } from '../../contexts/AuthContext';
 import { ConnectionService } from '../../modules/connection/connection.service';
+import { DisciplineService } from '../../modules/discipline/discipline.service';
 import { useProgressiveList } from '../../hooks/useProgressiveList';
 import { LoadMoreTrigger } from '../../components/shared/LoadMoreTrigger';
 
 type NotifFilter = 'all' | 'unread' | 'connection' | 'academic' | 'system';
 
 const Notificacoes: React.FC = () => {
+  const navigate = useNavigate();
   const [filter, setFilter] = useState<NotifFilter>('all');
   const [notifs, setNotifs] = useState<ThothNotification[]>([]);
   const [loading, setLoading] = useState(true);
@@ -104,6 +107,36 @@ const Notificacoes: React.FC = () => {
     } catch (e) {
       console.error('Error handling connection request:', e);
       toast.error('Erro ao processar solicitação.');
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const handleDisciplineInviteAction = async (
+    notif: ThothNotification,
+    action: 'accept' | 'reject'
+  ) => {
+    const discId = notif.metadata?.disciplineId;
+    if (!user || !discId || processingId) return;
+    setProcessingId(notif.id || discId);
+    try {
+      if (action === 'accept') {
+        await DisciplineService.acceptDisciplineInvite(discId, user.uid);
+        celebrate();
+        toast.success(`Convite aceito! Você entrou em ${notif.metadata?.disciplineName || 'a disciplina'}.`);
+      } else {
+        await DisciplineService.declineDisciplineInvite(discId, user.uid);
+        toast.info('Convite da disciplina recusado.');
+      }
+      if (notif.id) {
+        await NotificationService.markActionDone(notif.id);
+      }
+      if (action === 'accept') {
+        navigate(`/disciplinas/${discId}`);
+      }
+    } catch (e) {
+      console.error('Error handling discipline invite:', e);
+      toast.error('Erro ao processar convite da disciplina.');
     } finally {
       setProcessingId(null);
     }
@@ -310,6 +343,33 @@ const Notificacoes: React.FC = () => {
                       onClick={(e) => {
                         e.stopPropagation();
                         handleConnectionAction(notif, 'reject');
+                      }}
+                      disabled={processingId === notif.id}
+                      className="h-8 px-3.5 bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold transition-all disabled:opacity-50"
+                    >
+                      Recusar
+                    </button>
+                  </div>
+                )}
+
+                {notif.metadata?.kind === 'discipline_invite' && !notif.actionDone && (
+                  <div className="flex items-center gap-2 mt-3">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDisciplineInviteAction(notif, 'accept');
+                      }}
+                      disabled={processingId === notif.id}
+                      className="h-8 px-3.5 bg-[#006c55] hover:bg-[#005845] text-white rounded-xl text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                    >
+                      Aceitar convite
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDisciplineInviteAction(notif, 'reject');
                       }}
                       disabled={processingId === notif.id}
                       className="h-8 px-3.5 bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold transition-all disabled:opacity-50"

@@ -28,7 +28,9 @@ import {
     DisciplineAnnouncement,
 } from "../../types";
 import { ChatService } from "../chat/chat.service";
+import { NotificationService } from "../notification/notification.service";
 import { resolveUserAvatar } from "../user/avatar.utils";
+import { normalizeCodeToken, normalizeSearchText } from "../search/search.service";
 
 export class DisciplineService {
     private static COLLECTION = "disciplines";
@@ -84,27 +86,68 @@ export class DisciplineService {
     }
 
     /**
-     * Busca disciplinas por código ou nome
+     * Busca disciplinas ativas por nome, código (ex: HBR-254 ou hbr254), código de acesso (joinCode) ou professor.
+     * Normaliza acentos, espaços e pontuação e prioriza correspondências exatas de código.
      */
     static async searchDisciplines(searchTerm: string): Promise<Discipline[]> {
-        if (!searchTerm.trim()) return [];
+        const raw = searchTerm.trim();
+        if (!raw) return [];
 
         const disciplinesRef = collection(db, this.COLLECTION);
-        const term = searchTerm.toLowerCase();
+        const normalizedTerm = normalizeSearchText(raw);
+        const compactToken = normalizeCodeToken(raw);
 
-        // Firestore doesn't support easy multi-field partial search without external services like Algolia,
-        // so we'll do a simple query for name/code or fetch and filter if terms are short.
-        // For now, let's try direct matches or simple prefix search if possible.
-        // A common workaround is fetching active items and filtering local.
-        const q = query(disciplinesRef, where("status", "==", "active"), limit(20));
-        const snapshot = await getDocs(q);
+        const snapshot = await getDocs(query(disciplinesRef, limit(200)));
 
+        const matches = snapshot.docs
+            .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() } as Discipline))
+            .filter((d) => d.status !== "archived")
+            .filter((d) => {
+                const nameNorm = normalizeSearchText(d.name || "");
+                const codeNorm = normalizeSearchText(d.code || "");
+                const codeCompact = normalizeCodeToken(d.code || "");
+                const joinCodeCompact = normalizeCodeToken(d.joinCode || "");
+                const teacherNorm = normalizeSearchText(d.teacherName || "");
+                const semesterNorm = normalizeSearchText(d.semester || "");
+
+                return (
+                    nameNorm.includes(normalizedTerm) ||
+                    codeNorm.includes(normalizedTerm) ||
+                    (compactToken.length >= 2 && codeCompact.includes(compactToken)) ||
+                    (compactToken.length >= 3 && joinCodeCompact === compactToken) ||
+                    teacherNorm.includes(normalizedTerm) ||
+                    semesterNorm.includes(normalizedTerm)
+                );
+            });
+
+        matches.sort((a, b) => {
+            const score = (d: Discipline) => {
+                const codeCompact = normalizeCodeToken(d.code || "");
+                const joinCompact = normalizeCodeToken(d.joinCode || "");
+                const nameNorm = normalizeSearchText(d.name || "");
+                if (compactToken && (codeCompact === compactToken || joinCompact === compactToken)) return 0;
+                if (compactToken && codeCompact.startsWith(compactToken)) return 1;
+                if (nameNorm.startsWith(normalizedTerm)) return 2;
+                return 3;
+            };
+            const diff = score(a) - score(b);
+            if (diff !== 0) return diff;
+            return (a.name || "").localeCompare(b.name || "", "pt-BR");
+        });
+
+        return matches.slice(0, 30);
+    }
+
+    /**
+     * Lista disciplinas ativas recentes para descoberta imediata (ex: antes de digitar na busca).
+     */
+    static async listDiscoverableDisciplines(maxResults = 15): Promise<Discipline[]> {
+        const disciplinesRef = collection(db, this.COLLECTION);
+        const snapshot = await getDocs(query(disciplinesRef, limit(60)));
         return snapshot.docs
-            .map(doc => ({ id: doc.id, ...doc.data() } as Discipline))
-            .filter(d => 
-                d.name.toLowerCase().includes(term) || 
-                d.code.toLowerCase().includes(term)
-            );
+            .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() } as Discipline))
+            .filter((d) => d.status !== "archived")
+            .slice(0, maxResults);
     }
 
     /**
@@ -551,18 +594,113 @@ export class DisciplineService {
     }
 
     /**
-     * Convida ou adiciona um membro pelo ID
+     * Convida múltiplos alunos para a disciplina (o aluno precisa aceitar o convite para entrar).
+     * Registra em invitedMembers e dispara notificação com ação de Aceitar/Recusar.
      */
-    static async addMember(disciplineId: string, userId: string): Promise<void> {
+    static async inviteMembers(
+        disciplineId: string,
+        userIds: string[],
+        inviter?: { uid: string; name?: string; avatar?: string }
+    ): Promise<number> {
+        const uniqueIds = Array.from(new Set(userIds.map((id) => id.trim()).filter(Boolean)));
+        if (uniqueIds.length === 0) return 0;
+
+        const disc = await this.getDiscipline(disciplineId);
+        if (!disc) return 0;
+
+        const existingMembers = new Set<string>(disc.members || []);
+        const alreadyInvited = new Set<string>(((disc as any).invitedMembers || []) as string[]);
+        const toInvite = uniqueIds.filter((uid) => !existingMembers.has(uid) && !alreadyInvited.has(uid));
+
+        if (toInvite.length === 0) return 0;
+
         const disciplineRef = doc(db, this.COLLECTION, disciplineId);
         await updateDoc(disciplineRef, {
-            members: arrayUnion(userId)
+            invitedMembers: arrayUnion(...toInvite),
+            updatedAt: serverTimestamp(),
+        });
+
+        const inviterName = inviter?.name || disc.teacherName || "Professor";
+        const inviterAvatar = resolveUserAvatar(inviter?.avatar || disc.teacherAvatar, inviterName);
+
+        await Promise.all(
+            toInvite.map((targetUid) =>
+                NotificationService.createNotification({
+                    userId: targetUid,
+                    type: "academic",
+                    title: "Convite para disciplina",
+                    desc: `${inviterName} convidou você para participar de "${disc.name}"${disc.code ? ` (${disc.code})` : ""}.`,
+                    avatar: inviterAvatar,
+                    metadata: {
+                        kind: "discipline_invite",
+                        disciplineId,
+                        disciplineName: disc.name,
+                        disciplineCode: disc.code || "",
+                        invitedBy: inviter?.uid || disc.teacherId,
+                    },
+                }).catch((err) => console.warn("[DisciplineService] Could not send invite notification:", err))
+            )
+        );
+
+        return toInvite.length;
+    }
+
+    /**
+     * Aceita um convite de disciplina: move o usuário de invitedMembers para members e sincroniza o chat.
+     */
+    static async acceptDisciplineInvite(disciplineId: string, userId: string): Promise<void> {
+        const disciplineRef = doc(db, this.COLLECTION, disciplineId);
+        await updateDoc(disciplineRef, {
+            members: arrayUnion(userId),
+            invitedMembers: arrayRemove(userId),
+            updatedAt: serverTimestamp(),
         });
 
         const disc = await this.getDiscipline(disciplineId);
         if (disc) {
-            await ChatService.ensureUserInDisciplineChat(disc, userId);
+            await ChatService.ensureUserInDisciplineChat(disc, userId).catch(() => {});
         }
+    }
+
+    /**
+     * Recusa ou cancela um convite pendente de disciplina.
+     */
+    static async declineDisciplineInvite(disciplineId: string, userId: string): Promise<void> {
+        const disciplineRef = doc(db, this.COLLECTION, disciplineId);
+        await updateDoc(disciplineRef, {
+            invitedMembers: arrayRemove(userId),
+            updatedAt: serverTimestamp(),
+        });
+    }
+
+    /**
+     * Convida ou adiciona um membro pelo ID
+     */
+    static async addMember(disciplineId: string, userId: string): Promise<void> {
+        await this.addMembers(disciplineId, [userId]);
+    }
+
+    /**
+     * Convida ou matricula múltiplos membros de uma só vez e sincroniza o chat da turma
+     */
+    static async addMembers(disciplineId: string, userIds: string[]): Promise<number> {
+        const uniqueIds = Array.from(new Set(userIds.map((id) => id.trim()).filter(Boolean)));
+        if (uniqueIds.length === 0) return 0;
+
+        const disciplineRef = doc(db, this.COLLECTION, disciplineId);
+        await updateDoc(disciplineRef, {
+            members: arrayUnion(...uniqueIds),
+            updatedAt: serverTimestamp(),
+        });
+
+        const disc = await this.getDiscipline(disciplineId);
+        if (disc) {
+            await Promise.all(
+                uniqueIds.map((uid) => ChatService.ensureUserInDisciplineChat(disc, uid).catch(() => {}))
+            );
+        }
+
+        return uniqueIds.length;
     }
 
     /**
@@ -594,17 +732,20 @@ export class DisciplineService {
     }
 
     /**
-     * Termômetro Semanal: registra/atualiza o voto de humor do aluno
+     * Termômetro Semanal em 3 etapas: registra/atualiza humor, principal motivo e necessidade do aluno
      */
     static async submitMoodVote(
         disciplineId: string,
         userId: string,
-        mood: 'happy' | 'neutral' | 'unmotivated' | 'frustrated'
+        mood: 'happy' | 'neutral' | 'unmotivated' | 'frustrated',
+        details?: { reason?: string; actionNeed?: string }
     ): Promise<void> {
         const voteRef = doc(db, this.COLLECTION, disciplineId, 'moodVotes', userId);
         await setDoc(voteRef, {
             userId,
             mood,
+            ...(details?.reason ? { reason: details.reason } : {}),
+            ...(details?.actionNeed ? { actionNeed: details.actionNeed } : {}),
             updatedAt: Date.now(),
         }, { merge: true });
     }
@@ -614,7 +755,7 @@ export class DisciplineService {
      */
     static async getMoodVotes(
         disciplineId: string
-    ): Promise<Array<{ userId: string; mood: 'happy' | 'neutral' | 'unmotivated' | 'frustrated'; updatedAt?: number }>> {
+    ): Promise<Array<{ userId: string; mood: 'happy' | 'neutral' | 'unmotivated' | 'frustrated'; reason?: string; actionNeed?: string; updatedAt?: number }>> {
         const snap = await getDocs(collection(db, this.COLLECTION, disciplineId, 'moodVotes'));
         return snap.docs.map((d) => ({
             userId: d.id,
@@ -667,7 +808,7 @@ export class DisciplineService {
     static async getItemComments(
         disciplineId: string,
         itemId: string
-    ): Promise<Array<{ id: string; itemId: string; itemType: string; authorId: string; authorName: string; authorRole?: string; text: string; createdAt: number }>> {
+    ): Promise<Array<{ id: string; itemId: string; itemType: string; authorId: string; authorName: string; authorRole?: string; text: string; createdAt: number; upvotes?: string[]; downvotes?: string[] }>> {
         const q = query(
             collection(db, this.COLLECTION, disciplineId, 'itemComments'),
             where('itemId', '==', itemId)
@@ -688,14 +829,67 @@ export class DisciplineService {
             authorRole?: string;
             text: string;
         }
-    ): Promise<{ id: string; itemId: string; itemType: string; authorId: string; authorName: string; authorRole?: string; text: string; createdAt: number }> {
+    ): Promise<{ id: string; itemId: string; itemType: string; authorId: string; authorName: string; authorRole?: string; text: string; createdAt: number; upvotes: string[]; downvotes: string[] }> {
         const now = Date.now();
         const ref = await addDoc(collection(db, this.COLLECTION, disciplineId, 'itemComments'), {
             ...payload,
             text: payload.text.trim(),
             createdAt: now,
+            upvotes: [],
+            downvotes: [],
         });
-        return { id: ref.id, ...payload, text: payload.text.trim(), createdAt: now };
+        return { id: ref.id, ...payload, text: payload.text.trim(), createdAt: now, upvotes: [], downvotes: [] };
+    }
+
+    /**
+     * Votação de relevância (↑ subir / ↓ descer) em comentários da disciplina
+     */
+    static async voteItemComment(
+        disciplineId: string,
+        commentId: string,
+        userId: string,
+        direction: 'up' | 'down'
+    ): Promise<{ upvotes: string[]; downvotes: string[] }> {
+        const ref = doc(db, this.COLLECTION, disciplineId, 'itemComments', commentId);
+        const snap = await getDoc(ref);
+        const data = (snap.exists() ? snap.data() : {}) as any;
+        const prevUp: string[] = Array.isArray(data.upvotes) ? data.upvotes : [];
+        const prevDown: string[] = Array.isArray(data.downvotes) ? data.downvotes : [];
+
+        let nextUp = prevUp.filter((id) => id !== userId);
+        let nextDown = prevDown.filter((id) => id !== userId);
+
+        if (direction === 'up' && !prevUp.includes(userId)) {
+            nextUp = [...nextUp, userId];
+        } else if (direction === 'down' && !prevDown.includes(userId)) {
+            nextDown = [...nextDown, userId];
+        }
+
+        await updateDoc(ref, { upvotes: nextUp, downvotes: nextDown });
+        return { upvotes: nextUp, downvotes: nextDown };
+    }
+
+    /**
+     * Permite ao autor editar um comentário já publicado
+     */
+    static async updateItemComment(
+        disciplineId: string,
+        commentId: string,
+        text: string
+    ): Promise<{ text: string; editedAt: number }> {
+        const trimmed = text.trim();
+        const editedAt = Date.now();
+        const ref = doc(db, this.COLLECTION, disciplineId, 'itemComments', commentId);
+        await updateDoc(ref, { text: trimmed, editedAt });
+        return { text: trimmed, editedAt };
+    }
+
+    /**
+     * Permite ao autor excluir um comentário publicado
+     */
+    static async deleteItemComment(disciplineId: string, commentId: string): Promise<void> {
+        const ref = doc(db, this.COLLECTION, disciplineId, 'itemComments', commentId);
+        await deleteDoc(ref);
     }
 
     /**

@@ -265,7 +265,7 @@ const DisciplineAnnouncementsBox: React.FC<DisciplineAnnouncementsBoxProps> = ({
         <DisciplineCarousel
           id={id}
           title="Avisos"
-          subtitle="comunicados oficiais da turma"
+          subtitle="comunicados oficiais"
           count={announcements.length}
           loading={loading}
           itemCount={announcements.length}

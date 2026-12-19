@@ -32,13 +32,13 @@ export const DISCIPLINE_UI = {
   CARD_MIN_HEIGHT: 'min-h-[168px]',
   /** Superfície editorial padrão herdada do PostCard da Home */
   CARD_SURFACE:
-    'thoth-card-surface select-none flex-shrink-0 snap-center sm:snap-start flex flex-col justify-between bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-[22px] p-4 border border-slate-200/75 dark:border-white/[0.09] shadow-[0_2px_10px_-4px_rgba(15,23,42,0.07)] hover:shadow-[0_12px_28px_-14px_rgba(0,108,85,0.2)] hover:border-slate-300/90 dark:hover:border-white/20 transition-all duration-200',
+    'thoth-card-surface select-none flex-shrink-0 snap-start flex flex-col justify-between bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-[22px] p-4 border border-slate-200/75 dark:border-white/[0.09] shadow-[0_2px_10px_-4px_rgba(15,23,42,0.07)] hover:shadow-[0_12px_28px_-14px_rgba(0,108,85,0.2)] hover:border-slate-300/90 dark:hover:border-white/20 transition-all duration-200',
   /** Container de seção padrão (espelho exato das caixas da Home) */
   SECTION_SHELL:
     'liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-xl flex flex-col',
-  /** Espaçamento padrão do viewport horizontal */
+  /** Espaçamento padrão do viewport horizontal com margem esquerda preservada no 1º card */
   CAROUSEL_TRACK:
-    'px-4 pb-4 pt-1 flex items-stretch gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar touch-pan-x touch-pan-y',
+    'pl-4 pr-4 scroll-pl-4 scroll-pr-4 pb-4 pt-1 flex items-stretch gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar touch-pan-x touch-pan-y',
   /** Padrão de ícones de interação */
   ICON_SIZE: 13.5,
   ICON_STROKE: 1.9,

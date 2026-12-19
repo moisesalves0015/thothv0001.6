@@ -1,66 +1,205 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock, MapPin, MoreHorizontal, Bell, Sparkles, BookOpen, Users, Filter, CheckCircle2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock, MapPin, MoreHorizontal, Bell, Target, BookOpen, Users, Filter, CheckCircle2 } from 'lucide-react';
+import { DisciplineEvaluation, DisciplineLesson } from '../../../types';
 
-// Mock Data for Unified Calendar
-const ALL_EVENTS = [
-    { id: 'e1', title: 'Aula de História do Brasil II', subject: 'História do Brasil II', type: 'aula', date: new Date().toISOString().split('T')[0], time: '10:40', location: 'Sala 302', color: '#006c55', disciplineId: 'EkRWqhVyNf8mW9fzlPTN', status: 'pending' },
-    { id: 'e2', title: 'Entrega de Trabalho', subject: 'Antropologia Visual', type: 'entrega', date: new Date().toISOString().split('T')[0], time: '23:59', location: 'Online', color: '#8b4513', disciplineId: 'anthro123', status: 'pending' },
-    { id: 'e3', title: 'Aula de Design de Interfaces', subject: 'Design de Interfaces', type: 'aula', date: new Date(Date.now() + 86400000).toISOString().split('T')[0], time: '18:30', location: 'Lab 4', color: '#1e40af', disciplineId: 'design123', status: 'done' },
-    { id: 'e4', title: 'Prova P1', subject: 'História do Brasil II', type: 'prova', date: new Date(Date.now() + (86400000 * 7)).toISOString().split('T')[0], time: '10:40', location: 'Sala 302', color: '#006c55', disciplineId: 'EkRWqhVyNf8mW9fzlPTN', status: 'pending' },
+interface SchedulerEventItem {
+    id: string;
+    title: string;
+    subject: string;
+    type: 'aula' | 'entrega' | 'prova';
+    date: string; // YYYY-MM-DD
+    time: string;
+    location: string;
+    color: string;
+    disciplineId: string;
+    status: 'pending' | 'done';
+}
+
+function toLocalIsoDate(d: Date): string {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
+function normalizeDateToIso(raw?: string): string | null {
+    if (!raw) return null;
+    const clean = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(clean)) return clean.slice(0, 10);
+    const brMatch = clean.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+    if (brMatch) {
+        const dd = brMatch[1].padStart(2, '0');
+        const mm = brMatch[2].padStart(2, '0');
+        const yyyy = brMatch[3].length === 2 ? `20${brMatch[3]}` : brMatch[3];
+        return `${yyyy}-${mm}-${dd}`;
+    }
+    const parsed = new Date(clean);
+    if (!Number.isNaN(parsed.getTime())) return toLocalIsoDate(parsed);
+    return null;
+}
+
+// Fallback genérico quando usado sem listas reais na página geral
+const FALLBACK_EVENTS: SchedulerEventItem[] = [
+    { id: 'e1', title: 'Aula de História do Brasil II', subject: 'História do Brasil II', type: 'aula', date: toLocalIsoDate(new Date()), time: '10:40', location: 'Sala 302', color: '#006c55', disciplineId: 'EkRWqhVyNf8mW9fzlPTN', status: 'pending' },
+    { id: 'e2', title: 'Entrega de Trabalho', subject: 'Antropologia Visual', type: 'entrega', date: toLocalIsoDate(new Date()), time: '23:59', location: 'Online', color: '#006c55', disciplineId: 'anthro123', status: 'pending' },
 ];
 
 interface UnifiedSchedulerProps {
     filterDisciplineId?: string | null;
+    /** Altura compacta no desktop (até os números do calendário) para a página interna da disciplina */
+    compactDesktop?: boolean;
+    /** Dados reais sincronizados da disciplina (aulas, entregas e avaliações) */
+    lessons?: DisciplineLesson[];
+    assignments?: any[];
+    evaluations?: DisciplineEvaluation[];
+    subjectName?: string;
+    subjectRoom?: string;
+    subjectTime?: string;
+    themeColor?: string;
 }
 
 interface CalendarDay {
     date: Date;
     day: number;
+    year: number;
+    month: number;
     isCurrentMonth: boolean;
     hasEvents: boolean;
     isToday: boolean;
     isSelected: boolean;
 }
 
-const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({ filterDisciplineId }) => {
-    const today = new Date();
-    const [viewDate, setViewDate] = useState(new Date());
-    const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({
+    filterDisciplineId,
+    compactDesktop = false,
+    lessons,
+    assignments,
+    evaluations,
+    subjectName,
+    subjectRoom,
+    subjectTime,
+    themeColor = '#006c55',
+}) => {
+    const today = useMemo(() => new Date(), []);
+    const [viewDate, setViewDate] = useState<Date>(() => new Date());
+    const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
     const [activeFilter, setActiveFilter] = useState<'all' | 'aula' | 'entrega' | 'prova'>('all');
 
-    // Calendar Logic (42-day grid for stability, from Calendario.tsx)
+    // Sincroniza aulas, entregas e avaliações reais da disciplina no cronograma
+    const syncedEvents = useMemo<SchedulerEventItem[]>(() => {
+        const hasRealData = Boolean(lessons || assignments || evaluations);
+        if (!hasRealData) {
+            return filterDisciplineId
+                ? FALLBACK_EVENTS.filter((e) => e.disciplineId === filterDisciplineId)
+                : FALLBACK_EVENTS;
+        }
+
+        const list: SchedulerEventItem[] = [];
+        const discId = filterDisciplineId || 'current';
+        const discTitle = subjectName || 'Disciplina';
+
+        (lessons || []).forEach((lesson) => {
+            const iso = normalizeDateToIso(lesson.date);
+            if (!iso) return;
+            list.push({
+                id: `lesson-${lesson.id}`,
+                title: lesson.title,
+                subject: `Aula · ${discTitle}`,
+                type: 'aula',
+                date: iso,
+                time: subjectTime || 'Horário da turma',
+                location: subjectRoom || 'Sala da turma',
+                color: themeColor,
+                disciplineId: discId,
+                status: lesson.watched ? 'done' : 'pending',
+            });
+        });
+
+        (assignments || []).forEach((a: any) => {
+            const iso = normalizeDateToIso(a.dueDate);
+            if (!iso) return;
+            list.push({
+                id: `assign-${a.id}`,
+                title: a.title,
+                subject: Number(a.points) > 0 ? `Entrega · ${a.points} pts` : 'Entrega de Trabalho',
+                type: 'entrega',
+                date: iso,
+                time: a.dueTime || '23:59',
+                location: 'Entrega da disciplina',
+                color: themeColor,
+                disciplineId: discId,
+                status: a.status === 'Entregue' || a.status === 'Encerrado' ? 'done' : 'pending',
+            });
+        });
+
+        (evaluations || []).forEach((ev) => {
+            const iso = normalizeDateToIso(ev.date);
+            if (!iso) return;
+            list.push({
+                id: `eval-${ev.id}`,
+                title: ev.title,
+                subject: 'Avaliação / Prova',
+                type: 'prova',
+                date: iso,
+                time: subjectTime || 'Horário da prova',
+                location: subjectRoom || 'Sala da turma',
+                color: themeColor,
+                disciplineId: discId,
+                status: ev.status === 'Concluída' ? 'done' : 'pending',
+            });
+        });
+
+        return list;
+    }, [lessons, assignments, evaluations, filterDisciplineId, subjectName, subjectRoom, subjectTime, themeColor]);
+
+    // Calendar Logic (42-day grid for stability)
     const calendarDays = useMemo(() => {
         const year = viewDate.getFullYear();
         const month = viewDate.getMonth();
         const firstDayOfMonth = new Date(year, month, 1);
         const lastDayOfMonth = new Date(year, month + 1, 0).getDate();
         const startingDayOfWeek = firstDayOfMonth.getDay();
-        
+
         const days: CalendarDay[] = [];
+
+        const matchesFilter = (dateStr: string) =>
+            syncedEvents.some(
+                (e) => e.date === dateStr && (activeFilter === 'all' || e.type === activeFilter)
+            );
 
         // Previous month days
         const prevMonthLastDay = new Date(year, month, 0).getDate();
         for (let i = startingDayOfWeek - 1; i >= 0; i--) {
             const date = new Date(year, month - 1, prevMonthLastDay - i);
-            const dateStr = date.toISOString().split('T')[0];
+            const dateStr = toLocalIsoDate(date);
             days.push({
-                date, day: prevMonthLastDay - i, isCurrentMonth: false,
-                hasEvents: ALL_EVENTS.some(e => e.date === dateStr && (!filterDisciplineId || e.disciplineId === filterDisciplineId)),
-                isToday: false, isSelected: false
+                date,
+                day: prevMonthLastDay - i,
+                year: date.getFullYear(),
+                month: date.getMonth(),
+                isCurrentMonth: false,
+                hasEvents: matchesFilter(dateStr),
+                isToday: false,
+                isSelected: false,
             });
         }
 
         // Current month days
         for (let i = 1; i <= lastDayOfMonth; i++) {
             const date = new Date(year, month, i);
-            const dateStr = date.toISOString().split('T')[0];
+            const dateStr = toLocalIsoDate(date);
             const isToday = date.toDateString() === today.toDateString();
             const isSelected = date.toDateString() === selectedDate.toDateString();
 
             days.push({
-                date, day: i, isCurrentMonth: true,
-                hasEvents: ALL_EVENTS.some(e => e.date === dateStr && (!filterDisciplineId || e.disciplineId === filterDisciplineId)),
-                isToday, isSelected
+                date,
+                day: i,
+                year: date.getFullYear(),
+                month: date.getMonth(),
+                isCurrentMonth: true,
+                hasEvents: matchesFilter(dateStr),
+                isToday,
+                isSelected,
             });
         }
 
@@ -68,16 +207,21 @@ const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({ filterDisciplineId 
         const remainingSlots = 42 - days.length;
         for (let i = 1; i <= remainingSlots; i++) {
             const date = new Date(year, month + 1, i);
-            const dateStr = date.toISOString().split('T')[0];
-            days.push({ 
-                date, day: i, isCurrentMonth: false, 
-                hasEvents: ALL_EVENTS.some(e => e.date === dateStr && (!filterDisciplineId || e.disciplineId === filterDisciplineId)),
-                isToday: false, isSelected: false 
+            const dateStr = toLocalIsoDate(date);
+            days.push({
+                date,
+                day: i,
+                year: date.getFullYear(),
+                month: date.getMonth(),
+                isCurrentMonth: false,
+                hasEvents: matchesFilter(dateStr),
+                isToday: false,
+                isSelected: false,
             });
         }
 
         return days;
-    }, [viewDate, selectedDate, filterDisciplineId]);
+    }, [viewDate, selectedDate, syncedEvents, activeFilter, today]);
 
     const prevMonth = () => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1));
     const nextMonth = () => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1));
@@ -90,13 +234,10 @@ const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({ filterDisciplineId 
     };
 
     const getEventsForDay = (date: Date) => {
-        const dateStr = date.toISOString().split('T')[0];
-        let filtered = ALL_EVENTS.filter(e => e.date === dateStr);
-        if (filterDisciplineId) {
-            filtered = filtered.filter(e => e.disciplineId === filterDisciplineId);
-        }
+        const dateStr = toLocalIsoDate(date);
+        let filtered = syncedEvents.filter((e) => e.date === dateStr);
         if (activeFilter !== 'all') {
-            filtered = filtered.filter(e => e.type === activeFilter);
+            filtered = filtered.filter((e) => e.type === activeFilter);
         }
         return filtered;
     };
@@ -127,15 +268,15 @@ const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({ filterDisciplineId 
     const filterOptions = [
         { id: 'all', label: 'Tudo', icon: <Filter size={12} /> },
         { id: 'aula', label: 'Aulas', icon: <BookOpen size={12} /> },
-        { id: 'entrega', label: 'Entregas', icon: <Sparkles size={12} /> },
+        { id: 'entrega', label: 'Entregas', icon: <Target size={12} /> },
         { id: 'prova', label: 'Provas', icon: <Bell size={12} /> },
     ];
 
     return (
-        <div className="liquid-glass rounded-[24px] flex flex-col md:flex-row gap-0 h-auto lg:h-[660px] w-full relative overflow-hidden shadow-2xl border border-white/40 dark:border-white/10">
+        <div className={`liquid-glass rounded-[24px] flex flex-col md:flex-row gap-0 h-auto ${compactDesktop ? 'lg:h-[364px] lg:max-h-[364px]' : 'lg:h-[660px]'} w-full relative overflow-hidden shadow-xl border border-white/40 dark:border-white/10`}>
             {/* Esquerda: Calendário Grid */}
-            <div className="w-full md:w-[54%] flex flex-col min-w-0 p-4 border-b md:border-b-0 md:border-r border-slate-200/60 dark:border-white/10">
-                <div className="flex items-center justify-between gap-2 mb-4">
+            <div className={`w-full md:w-[54%] flex flex-col min-w-0 ${compactDesktop ? 'p-3.5' : 'p-4'} border-b md:border-b-0 md:border-r border-slate-200/60 dark:border-white/10`}>
+                <div className={`flex items-center justify-between gap-2 ${compactDesktop ? 'mb-2.5' : 'mb-4'}`}>
                     <div className="flex flex-col">
                         <h3 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
                             Cronograma
@@ -227,14 +368,14 @@ const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({ filterDisciplineId 
                 </div>
 
                 {/* Desktop Calendar Grid */}
-                <div className="hidden md:grid grid-cols-7 gap-1.5 flex-1 content-start">
+                <div className={`hidden md:grid grid-cols-7 ${compactDesktop ? 'gap-1' : 'gap-1.5'} flex-1 content-start`}>
                     {calendarDays.map((day, i) => (
                         <button
                             type="button"
                             key={i}
                             onClick={() => handleDateSelect(day)}
                             className={`
-                                aspect-square rounded-xl flex flex-col items-center justify-center relative transition-all tabular-nums border
+                                ${compactDesktop ? 'h-[36px]' : 'aspect-square'} rounded-xl flex flex-col items-center justify-center relative transition-all tabular-nums border
                                 ${day.isSelected
                                     ? 'bg-[#006c55] dark:bg-emerald-500 border-[#006c55] dark:border-emerald-400 text-white dark:text-slate-950 shadow-md z-10'
                                     : day.isToday
@@ -323,12 +464,19 @@ const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({ filterDisciplineId 
                                         {event.subject}
                                     </span>
                                     <span
-                                        className={`text-[9.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                                        className={`inline-flex items-center gap-1 text-[9.5px] font-semibold uppercase tracking-[0.11em] shrink-0 ${
                                             event.status === 'done'
-                                                ? 'bg-emerald-50 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300'
-                                                : 'bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-400'
+                                                ? 'text-[#006c55] dark:text-emerald-400'
+                                                : 'text-slate-500 dark:text-slate-400'
                                         }`}
                                     >
+                                        <span
+                                            className={`w-[2px] h-2.5 ${
+                                                event.status === 'done'
+                                                    ? 'bg-[#006c55] dark:bg-emerald-400'
+                                                    : 'bg-slate-400 dark:bg-slate-500'
+                                            }`}
+                                        />
                                         {event.status === 'done' ? 'Concluído' : 'Pendente'}
                                     </span>
                                 </div>

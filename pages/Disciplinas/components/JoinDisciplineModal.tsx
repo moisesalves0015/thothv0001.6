@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import ReactDOM from 'react-dom';
+import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import { 
     X, 
     Search, 
@@ -26,6 +28,7 @@ interface JoinDisciplineModalProps {
 
 const JoinDisciplineModal: React.FC<JoinDisciplineModalProps> = ({ isOpen, onClose }) => {
     const { user } = useAuth();
+    const navigate = useNavigate();
     const [searchTerm, setSearchTerm] = useState('');
     const [results, setResults] = useState<Discipline[]>([]);
     const [loading, setLoading] = useState(false);
@@ -36,33 +39,50 @@ const JoinDisciplineModal: React.FC<JoinDisciplineModalProps> = ({ isOpen, onClo
     const [joinCode, setJoinCode] = useState('');
     const [error, setError] = useState<string | null>(null);
 
-    // Debounced search
+    // Busca em tempo real (a partir de 1 caractere) + descoberta inicial ao abrir
     useEffect(() => {
-        const delayDebounceFn = setTimeout(async () => {
-            if (searchTerm.trim().length >= 3) {
-                setLoading(true);
-                try {
-                    const data = await DisciplineService.searchDisciplines(searchTerm);
-                    setResults(data);
-                } catch (err) {
-                    console.error('Error searching disciplines:', err);
-                } finally {
-                    setLoading(false);
-                }
-            } else {
-                setResults([]);
-            }
-        }, 500);
+        if (!isOpen) return;
+        let active = true;
+        const term = searchTerm.trim();
 
-        return () => clearTimeout(delayDebounceFn);
-    }, [searchTerm]);
+        const delayDebounceFn = setTimeout(async () => {
+            setLoading(true);
+            try {
+                const data =
+                    term.length >= 1
+                        ? await DisciplineService.searchDisciplines(term)
+                        : await DisciplineService.listDiscoverableDisciplines(15);
+                if (active) setResults(data);
+            } catch (err) {
+                console.error('Error searching disciplines:', err);
+                if (active) setResults([]);
+            } finally {
+                if (active) setLoading(false);
+            }
+        }, term ? 200 : 0);
+
+        return () => {
+            active = false;
+            clearTimeout(delayDebounceFn);
+        };
+    }, [searchTerm, isOpen]);
 
     if (!isOpen) return null;
 
     const handleJoin = async (discipline: Discipline) => {
         if (!user) return;
 
-        if (discipline.type === 'private' && !showJoinCodeInput) {
+        if (discipline.members?.includes(user.uid)) {
+            onClose();
+            navigate(`/disciplinas/${discipline.id}`);
+            return;
+        }
+
+        const typedMatchesJoinCode =
+            Boolean(discipline.joinCode) &&
+            searchTerm.trim().toUpperCase() === discipline.joinCode?.toUpperCase();
+
+        if (discipline.type === 'private' && !showJoinCodeInput && !typedMatchesJoinCode) {
             setShowJoinCodeInput(discipline.id);
             setError(null);
             return;
@@ -72,8 +92,8 @@ const JoinDisciplineModal: React.FC<JoinDisciplineModalProps> = ({ isOpen, onClo
         setError(null);
 
         try {
-            if (discipline.type === 'private') {
-                if (discipline.joinCode !== joinCode.toUpperCase()) {
+            if (discipline.type === 'private' && !typedMatchesJoinCode) {
+                if ((discipline.joinCode || '').toUpperCase() !== joinCode.trim().toUpperCase()) {
                     setError('Código de acesso inválido.');
                     setJoiningId(null);
                     return;
@@ -81,7 +101,9 @@ const JoinDisciplineModal: React.FC<JoinDisciplineModalProps> = ({ isOpen, onClo
             }
 
             await DisciplineService.enrollInDiscipline(discipline.id, user.uid);
+            toast.success(`Você entrou em ${discipline.name}!`);
             onClose();
+            navigate(`/disciplinas/${discipline.id}`);
         } catch (err) {
             console.error('Error joining discipline:', err);
             setError('Falha ao entrar na disciplina.');
@@ -96,7 +118,7 @@ const JoinDisciplineModal: React.FC<JoinDisciplineModalProps> = ({ isOpen, onClo
 
     return ReactDOM.createPortal(
         <div 
-            className="fixed inset-0 z-[99999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
+            className="fixed inset-0 z-[99999] lg:pl-[var(--sidebar-width,0px)] bg-black/55 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
             onClick={handleOverlayClick}
         >
             <div 
@@ -145,10 +167,10 @@ const JoinDisciplineModal: React.FC<JoinDisciplineModalProps> = ({ isOpen, onClo
                                 <Search size={32} className="text-slate-300 dark:text-slate-600" />
                             </div>
                             <h4 className="text-base font-black text-slate-900 dark:text-white mb-2">
-                                {searchTerm.length < 3 ? 'Digite ao menos 3 caracteres' : 'Nenhuma disciplina encontrada'}
+                                {searchTerm.trim() ? 'Nenhuma disciplina encontrada' : 'Nenhuma disciplina ativa ainda'}
                             </h4>
                             <p className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-tighter">
-                                {searchTerm.length < 3 ? 'Refine sua busca para ver resultados' : 'Verifique se o código ou nome está correto'}
+                                {searchTerm.trim() ? 'Verifique o nome, código (ex: HBR-254) ou código de acesso' : 'Digite o nome ou código da turma para buscar'}
                             </p>
                         </div>
                     ) : (
@@ -182,9 +204,16 @@ const JoinDisciplineModal: React.FC<JoinDisciplineModalProps> = ({ isOpen, onClo
                                                 </div>
                                             </div>
                                             {isEnrolled ? (
-                                                <div className="flex items-center gap-1.5 px-4 py-2 bg-emerald-500/10 text-emerald-500 rounded-xl text-[10px] font-black uppercase tracking-widest border border-emerald-500/20">
-                                                    <CheckCircle2 size={14} /> Inscrito
-                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        onClose();
+                                                        navigate(`/disciplinas/${discipline.id}`);
+                                                    }}
+                                                    className="flex items-center gap-1.5 px-4 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-[#006c55] dark:text-emerald-400 rounded-xl text-[10px] font-black uppercase tracking-widest border border-emerald-500/20 transition-colors"
+                                                >
+                                                    <CheckCircle2 size={14} /> Abrir
+                                                </button>
                                             ) : !showCode ? (
                                                 <button 
                                                     onClick={() => handleJoin(discipline)}

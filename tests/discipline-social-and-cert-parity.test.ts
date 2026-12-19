@@ -89,3 +89,73 @@ test('Gerenciador da Disciplina (RoadmapManager): responsivo com ThothModalShell
   assert.ok(managerSrc.includes('resolveMemberUid'), 'RoadmapManager deve aceitar @username além de UID para matricular');
   assert.ok(managerSrc.includes('text-[16px]'), 'Todos os inputs do RoadmapManager devem ter 16px para evitar auto-zoom mobile');
 });
+
+test('Convite multi-seleção com aceite do aluno, busca de disciplinas e layout fino de listas/carrosséis', () => {
+  const managerSrc = readRepoFile('pages/Disciplinas/components/RoadmapManager.tsx');
+  assert.ok(managerSrc.includes('selectedNewMembers'), 'RoadmapManager deve manter lista persistente de alunos selecionados');
+  assert.ok(managerSrc.includes('SearchService.searchUsers'), 'RoadmapManager deve buscar alunos ao digitar');
+  assert.ok(managerSrc.includes('DisciplineService.inviteMembers'), 'RoadmapManager deve enviar convites (sem matricular à força)');
+  assert.ok(managerSrc.includes('Selecionados para convidar'), 'RoadmapManager deve exibir os alunos selecionados sem sumir ao mudar a busca');
+  assert.ok(managerSrc.includes('Convite enviado'), 'RoadmapManager deve sinalizar alunos que já possuem convite pendente');
+
+  const notifsSrc = readRepoFile('pages/Notificacoes/Notificacoes.tsx');
+  assert.ok(notifsSrc.includes("kind === 'discipline_invite'"), 'Notificações devem exibir convites de disciplina com Aceitar/Recusar');
+  assert.ok(notifsSrc.includes('acceptDisciplineInvite'), 'Notificações devem permitir aceitar convite de disciplina');
+
+  const rulesSrc = readRepoFile('firestore.rules');
+  assert.ok(rulesSrc.includes("'invitedMembers'"), 'Firestore Rules devem permitir ao convidado aceitar/recusar em invitedMembers');
+
+  const tokensSrc = readRepoFile('pages/Disciplinas/components/discipline-ui.tokens.ts');
+  assert.ok(tokensSrc.includes('scroll-pl-4'), 'Carrosséis devem preservar a margem esquerda do primeiro card');
+
+  const actionsSrc = readRepoFile('pages/Disciplinas/components/DisciplineCardActions.tsx');
+  assert.ok(!actionsSrc.includes('-ml-1.5'), 'Botão Ciente não pode ter margem negativa que cause corte à esquerda');
+
+  const socialCardSrc = readRepoFile('pages/Disciplinas/components/DisciplineSocialCard.tsx');
+  assert.ok(socialCardSrc.includes('StatusSignal'), 'Cards e listas devem usar selos editoriais finos (StatusSignal)');
+  assert.ok(socialCardSrc.includes('onPanEnd') && socialCardSrc.includes('bg-white dark:bg-slate-900'), 'Cards e listas devem ter menu deslizante 100% opaco estilo Home');
+  assert.ok(!socialCardSrc.includes('Deslize para ações') && !socialCardSrc.includes('Deslize para opções'), 'Cards não devem exibir texto redundante Deslize para ações');
+  assert.ok(socialCardSrc.includes('flex flex-wrap items-center'), 'Menu em lista deve quebrar em linhas sem cortar botões na borda');
+
+  const lessonBoxSrc = readRepoFile('pages/Disciplinas/components/LessonRoadmapBox.tsx');
+  assert.ok(lessonBoxSrc.includes('voteItemComment') && lessonBoxSrc.includes('ChevronUp') && lessonBoxSrc.includes('ChevronDown'), 'Roteiro de Aulas deve suportar comentários expansíveis com votação ↑/↓');
+  assert.ok(lessonBoxSrc.includes("useState<DisciplineViewMode>('list')"), 'Roteiro de Aulas deve priorizar modo Lista');
+  assert.ok(lessonBoxSrc.includes('Presente'), 'Roteiro de Aulas deve permitir marcar Presente para controle de presença');
+  assert.ok(lessonBoxSrc.includes('updateItemComment') && lessonBoxSrc.includes('deleteItemComment'), 'Roteiro de Aulas deve permitir editar e excluir comentários próprios');
+
+  const schedulerSrc = readRepoFile('pages/Disciplinas/components/UnifiedScheduler.tsx');
+  assert.ok(schedulerSrc.includes('compactDesktop') && schedulerSrc.includes('lg:max-h-[364px]'), 'Cronograma deve suportar altura compacta no desktop até os números do calendário');
+  assert.ok(schedulerSrc.includes('syncedEvents') && schedulerSrc.includes('normalizeDateToIso'), 'Cronograma deve sincronizar aulas, entregas e avaliações reais da disciplina');
+
+  const thermoSrc = readRepoFile('pages/Disciplinas/components/DisciplineThermometerBox.tsx');
+  assert.ok(thermoSrc.includes('Qual o principal motivo?') && thermoSrc.includes('O que mais ajudaria agora?'), 'Termômetro deve conduzir fluxo de 3 etapas para o aluno');
+  assert.ok(thermoSrc.includes('Principais motivos') && thermoSrc.includes('O que mais ajudaria'), 'Termômetro deve exibir gráficos agrupados de motivos e pedidos para o professor');
+
+  const subjectDetailSrc = readRepoFile('pages/Disciplinas/SubjectDetail.tsx');
+  assert.ok(subjectDetailSrc.includes('LessonRoadmapBox') && subjectDetailSrc.includes('title="Notificações"'), 'SubjectDetail deve exibir Notificações ao lado do cabeçalho e Roteiro de Aulas em 3 colunas');
+  assert.ok(subjectDetailSrc.includes('chatScrollRef') && subjectDetailSrc.includes('el.scrollTop = el.scrollHeight'), 'Chat da Turma deve abrir sempre rolado na última mensagem');
+  assert.ok(subjectDetailSrc.includes('DisciplineThermometerBox'), 'SubjectDetail deve usar o novo Termômetro em 3 etapas');
+  assert.ok(
+    subjectDetailSrc.indexOf('<UnifiedScheduler') < subjectDetailSrc.indexOf('<LessonRoadmapBox'),
+    'Roteiro de Aulas deve ficar abaixo do Cronograma e Avisos'
+  );
+
+  const searchServiceSrc = readRepoFile('modules/search/search.service.ts');
+  assert.ok(searchServiceSrc.includes('normalizeSearchText'), 'SearchService deve normalizar acentos e maiúsculas na busca');
+  assert.ok(searchServiceSrc.includes('getSuggestedUsers'), 'SearchService deve fornecer sugestões iniciais de usuários ativos');
+  assert.ok(searchServiceSrc.includes('isAccountHidden'), 'SearchService deve filtrar contas excluídas e suspensas');
+
+  const discServiceSrc = readRepoFile('modules/discipline/discipline.service.ts');
+  assert.ok(discServiceSrc.includes('normalizeCodeToken'), 'DisciplineService deve localizar código mesmo sem hífen/maiúscula (ex: hbr254)');
+  assert.ok(discServiceSrc.includes('joinCodeCompact'), 'DisciplineService deve permitir encontrar disciplina também pelo joinCode');
+  assert.ok(discServiceSrc.includes('static async inviteMembers'), 'DisciplineService deve suportar envio de convites em lote (inviteMembers)');
+  assert.ok(discServiceSrc.includes('static async acceptDisciplineInvite'), 'DisciplineService deve suportar aceite de convite');
+
+  const joinModalSrc = readRepoFile('pages/Disciplinas/components/JoinDisciplineModal.tsx');
+  assert.ok(joinModalSrc.includes('listDiscoverableDisciplines'), 'JoinDisciplineModal deve exibir disciplinas ativas ao abrir');
+  assert.ok(joinModalSrc.includes('term.length >= 1'), 'JoinDisciplineModal deve sugerir disciplinas assim que o usuário começar a digitar');
+
+  const searchPageSrc = readRepoFile('pages/Search/SearchPage.tsx');
+  assert.ok(searchPageSrc.includes("activeTab === 'disciplines'"), 'SearchPage deve incluir aba Disciplinas');
+  assert.ok(searchPageSrc.includes('DisciplineService.searchDisciplines'), 'SearchPage deve buscar disciplinas por nome e código na busca global');
+});

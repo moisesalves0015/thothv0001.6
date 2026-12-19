@@ -139,13 +139,13 @@ const DisciplineCardActions: React.FC<DisciplineCardActionsProps> = ({
         compact ? 'pt-0.5' : 'pt-2.5 mt-3 border-t border-slate-100/90 dark:border-white/[0.07]'
       }`}
     >
-      {/* Dock em pílula no modo Cards (espelho do PostCard da Home); inline leve no modo Lista */}
+      {/* Dock em pílula no modo Cards (espelho do PostCard da Home); inline limpo e sem corte no modo Lista */}
       <div
         role="group"
         aria-label="Ações do conteúdo"
         className={
           compact
-            ? 'inline-flex items-center gap-1 min-w-0 max-w-full overflow-hidden -ml-1.5'
+            ? 'inline-flex items-center gap-1 min-w-0 max-w-full overflow-hidden'
             : 'inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200/60 dark:border-white/10 min-w-0 max-w-full overflow-hidden'
         }
       >

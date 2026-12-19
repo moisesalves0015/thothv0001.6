@@ -14,6 +14,8 @@ import {
   Tag,
   AlertCircle,
   Clock,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DisciplineService } from '../../../modules/discipline/discipline.service';
@@ -119,8 +121,41 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
       authorRole?: string;
       text: string;
       createdAt: number;
+      editedAt?: number;
     }>
   >([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const handleSaveEdit = async (commentId: string) => {
+    const trimmed = editingText.trim();
+    if (!trimmed || savingEdit) return;
+    setSavingEdit(true);
+    try {
+      const updated = await DisciplineService.updateItemComment(disciplineId, commentId, trimmed);
+      setComments((prev) =>
+        prev.map((c) => (c.id === commentId ? { ...c, text: updated.text, editedAt: updated.editedAt } : c))
+      );
+      setEditingId(null);
+      setEditingText('');
+      toast.success('Comentário editado.');
+    } catch {
+      toast.error('Erro ao editar comentário.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDeleteOwnComment = async (commentId: string) => {
+    try {
+      await DisciplineService.deleteItemComment(disciplineId, commentId);
+      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      toast.success('Comentário removido.');
+    } catch {
+      toast.error('Erro ao excluir comentário.');
+    }
+  };
   const [commentText, setCommentText] = useState('');
   const [composerVisibility, setComposerVisibility] = useState<'public' | 'private'>('public');
   const [loadingComments, setLoadingComments] = useState(true);
@@ -495,22 +530,85 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
                           {(c.authorName || 'A').slice(0, 1).toUpperCase()}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[12.5px] font-semibold text-slate-900 dark:text-white">
-                              {c.authorName}
-                            </span>
-                            {c.authorRole === 'Professor' && (
-                              <span className="px-1.5 py-0.5 rounded-full bg-[#006c55]/15 text-[#006c55] dark:text-emerald-300 text-[9px] font-bold uppercase">
-                                Professor
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[12.5px] font-semibold text-slate-900 dark:text-white">
+                                {c.authorName}
                               </span>
+                              {c.authorRole === 'Professor' && (
+                                <span className="text-[9px] font-bold uppercase tracking-wider text-[#006c55] dark:text-emerald-400">
+                                  · Prof
+                                </span>
+                              )}
+                              <span className="text-[10.5px] text-slate-400 tabular-nums">
+                                · {formatDateTime(c.createdAt)}
+                                {c.editedAt ? ' · editado' : ''}
+                              </span>
+                            </div>
+
+                            {isMine && editingId !== c.id && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingId(c.id);
+                                    setEditingText(c.text);
+                                  }}
+                                  aria-label="Editar comentário"
+                                  title="Editar comentário"
+                                  className="w-6 h-6 rounded-md text-slate-400 hover:text-[#006c55] hover:bg-slate-200/60 dark:hover:bg-white/10 flex items-center justify-center transition-colors"
+                                >
+                                  <Pencil size={11.5} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteOwnComment(c.id)}
+                                  aria-label="Excluir comentário"
+                                  title="Excluir comentário"
+                                  className="w-6 h-6 rounded-md text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 flex items-center justify-center transition-colors"
+                                >
+                                  <Trash2 size={11.5} />
+                                </button>
+                              </div>
                             )}
-                            <span className="text-[10.5px] text-slate-400 tabular-nums">
-                              · {formatDateTime(c.createdAt)}
-                            </span>
                           </div>
-                          <p className="text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap mt-0.5 break-words">
-                            {c.text}
-                          </p>
+
+                          {editingId === c.id ? (
+                            <div className="mt-1.5 space-y-1.5">
+                              <input
+                                type="text"
+                                value={editingText}
+                                onChange={(e) => setEditingText(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') handleSaveEdit(c.id);
+                                  if (e.key === 'Escape') setEditingId(null);
+                                }}
+                                className="w-full h-9 px-3 rounded-xl bg-white dark:bg-slate-800 border border-[#006c55]/50 text-[16px] text-slate-900 dark:text-white outline-none"
+                                autoFocus
+                              />
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingId(null)}
+                                  className="h-7 px-2.5 rounded-lg text-[11px] font-semibold text-slate-500"
+                                >
+                                  Cancelar
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!editingText.trim() || savingEdit}
+                                  onClick={() => handleSaveEdit(c.id)}
+                                  className="h-7 px-3 rounded-lg bg-[#006c55] text-white text-[11px] font-semibold disabled:opacity-45"
+                                >
+                                  {savingEdit ? 'Salvando...' : 'Salvar'}
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap mt-0.5 break-words">
+                              {c.text}
+                            </p>
+                          )}
                         </div>
                       </div>
                     );

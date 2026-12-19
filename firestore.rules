@@ -306,7 +306,7 @@ service cloud.firestore {
       allow update: if isAuthenticated() && (
         resource.data.teacherId == request.auth.uid ||
         isAdmin() ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'chatId', 'updatedAt'])
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'invitedMembers', 'chatId', 'updatedAt'])
       );
       allow delete: if isAuthenticated() && (resource.data.teacherId == request.auth.uid || isAdmin());
 

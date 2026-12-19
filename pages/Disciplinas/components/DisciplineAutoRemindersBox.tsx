@@ -37,6 +37,8 @@ interface DisciplineAutoRemindersBoxProps {
   personalNotesMap?: Record<string, PersonalNoteSummary>;
   onOpenNote?: (item: DisciplineAutoReminder) => void;
   variant?: 'main' | 'sidebar';
+  title?: string;
+  subtitle?: string;
   className?: string;
 }
 
@@ -94,6 +96,8 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
   personalNotesMap = {},
   onOpenNote,
   variant = 'sidebar',
+  title = 'Lembretes',
+  subtitle = 'alterações desta disciplina',
   className,
 }) => {
   const navigate = useNavigate();
@@ -220,8 +224,8 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
     return (
       <div className={`relative flex flex-col ${className || ''}`}>
         <DisciplineCarousel
-          title="Lembretes"
-          subtitle="alterações desta disciplina"
+          title={title}
+          subtitle={subtitle}
           count={filteredItems.length}
           loading={loading}
           itemCount={filteredItems.length}
@@ -259,10 +263,8 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
                   variant={variant}
                   viewMode={viewMode}
                   leading={
-                    <div
-                      className={`w-7 h-7 rounded-xl border flex items-center justify-center ${meta.pill}`}
-                    >
-                      <CategoryIcon size={13.5} strokeWidth={1.9} />
+                    <div className="w-7 h-7 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 flex items-center justify-center">
+                      <CategoryIcon size={13.5} strokeWidth={1.8} />
                     </div>
                   }
                   metaTop={formatRelative(item.createdAt)}
