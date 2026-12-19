@@ -261,7 +261,7 @@ const DisciplineAnnouncementsBox: React.FC<DisciplineAnnouncementsBoxProps> = ({
   // Modo individual na página de disciplina: usa DisciplineCarousel + DisciplineSocialCard
   if (isSingleMode) {
     return (
-      <div className={`relative ${className || ''}`}>
+      <div className={`relative flex flex-col ${className || ''}`}>
         <DisciplineCarousel
           id={id}
           title="Avisos"
@@ -270,6 +270,8 @@ const DisciplineAnnouncementsBox: React.FC<DisciplineAnnouncementsBoxProps> = ({
           loading={loading}
           itemCount={announcements.length}
           variant={variant}
+          defaultViewMode="list"
+          className="h-full"
           canAdd={canCreate}
           addLabel="Publicar novo aviso"
           onAdd={() => setIsCreating((v) => !v)}
@@ -287,9 +289,9 @@ const DisciplineAnnouncementsBox: React.FC<DisciplineAnnouncementsBoxProps> = ({
               disabled={refreshing}
               aria-label="Atualizar avisos"
               title="Atualizar avisos"
-              className={`w-9 h-9 rounded-full bg-white/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 border border-slate-200/75 dark:border-white/10 flex items-center justify-center transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
+              className={`w-8 h-8 rounded-full bg-white/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 border border-slate-200/75 dark:border-white/10 flex items-center justify-center transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
             >
-              <RefreshCw size={14} strokeWidth={1.9} className={refreshing ? 'animate-spin' : ''} />
+              <RefreshCw size={13.5} strokeWidth={1.9} className={refreshing ? 'animate-spin' : ''} />
             </button>
           }
           topSlot={
@@ -370,69 +372,67 @@ const DisciplineAnnouncementsBox: React.FC<DisciplineAnnouncementsBoxProps> = ({
             ) : undefined
           }
         >
-          {announcements.map((ann) => {
-            const isImportant = ann.priority === 'important';
-            const reactions = (((ann as any).reactions || {}) as Record<string, string[]>);
-            const likes = reactions.like || [];
-            const acks = reactions.understood || [];
-            const commentsQty = commentCounts[ann.id] || 0;
-            const personal = personalNotesMap[ann.id];
+          {(viewMode) =>
+            announcements.map((ann) => {
+              const isImportant = ann.priority === 'important';
+              const reactions = (((ann as any).reactions || {}) as Record<string, string[]>);
+              const acks = reactions.understood || [];
+              const commentsQty = commentCounts[ann.id] || 0;
+              const personal = personalNotesMap[ann.id];
 
-            return (
-              <DisciplineSocialCard
-                key={ann.id}
-                variant={variant}
-                officialAccent={isImportant ? 'amber' : 'emerald'}
-                leading={
-                  <img
-                    src={resolveUserAvatar(ann.authorAvatar, ann.authorName)}
-                    alt={ann.authorName}
-                    className="w-8 h-8 rounded-full object-cover border border-white dark:border-slate-700"
-                  />
-                }
-                metaTop={ann.authorName}
-                metaSub={`Comunicado oficial · ${formatDateBadge(ann.createdAt)}`}
-                statusLabel={isImportant ? 'Importante' : 'Oficial'}
-                statusTone={isImportant ? 'amber' : 'emerald'}
-                title={ann.title || 'Comunicado da disciplina'}
-                description={ann.content}
-                participationSummary={buildParticipationSummary({
-                  currentUid: user?.uid,
-                  likes,
-                  acks,
-                  commentCount: commentsQty,
-                })}
-                personalStatus={personal?.studyStatus}
-                hasPersonalNote={Boolean(personal?.hasNote)}
-                onOpenDetails={() => setSelectedAnnouncement(ann)}
-                actions={{
-                  like: {
-                    count: likes.length,
-                    active: Boolean(user?.uid && likes.includes(user.uid)),
-                    loading: Boolean(pendingKeys[`${ann.id}:like`]),
-                    onClick: () => handleToggleReaction(ann, 'like'),
-                  },
-                  acknowledge: {
-                    mode: 'ack',
-                    label: 'Ciente',
-                    count: acks.length,
-                    active: Boolean(user?.uid && acks.includes(user.uid)),
-                    loading: Boolean(pendingKeys[`${ann.id}:understood`]),
-                    onClick: () => handleToggleReaction(ann, 'understood'),
-                  },
-                  comment: {
-                    count: commentsQty,
-                    onClick: () => openContextualDrawer(ann, 'comments'),
-                  },
-                  note: {
-                    hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
-                    label: 'Minha organização sobre este aviso',
-                    onClick: () => openContextualDrawer(ann, 'note'),
-                  },
-                }}
-              />
-            );
-          })}
+              return (
+                <DisciplineSocialCard
+                  key={ann.id}
+                  variant={variant}
+                  viewMode={viewMode}
+                  officialAccent={isImportant ? 'amber' : 'emerald'}
+                  leading={
+                    <img
+                      src={resolveUserAvatar(ann.authorAvatar, ann.authorName)}
+                      alt={ann.authorName}
+                      className="w-8 h-8 rounded-full object-cover border border-white dark:border-slate-700"
+                    />
+                  }
+                  metaTop={ann.authorName}
+                  metaSub={`Comunicado oficial · ${formatDateBadge(ann.createdAt)}`}
+                  statusLabel={isImportant ? 'Importante' : 'Oficial'}
+                  statusTone={isImportant ? 'amber' : 'emerald'}
+                  title={ann.title || 'Comunicado da disciplina'}
+                  description={ann.content}
+                  participationSummary={buildParticipationSummary({
+                    currentUid: user?.uid,
+                    acks,
+                    commentCount: commentsQty,
+                  })}
+                  personalStatus={personal?.studyStatus}
+                  hasPersonalNote={Boolean(personal?.hasNote)}
+                  onOpenDetails={() => openContextualDrawer(ann, 'comments')}
+                  actions={{
+                    acknowledge: {
+                      label: 'Ciente',
+                      count: acks.length,
+                      active: Boolean(user?.uid && acks.includes(user.uid)),
+                      loading: Boolean(pendingKeys[`${ann.id}:understood`]),
+                      onClick: () => handleToggleReaction(ann, 'understood'),
+                    },
+                    comment: {
+                      count: commentsQty,
+                      onClick: () => openContextualDrawer(ann, 'comments'),
+                    },
+                    share: {
+                      onClick: () => {
+                        const text = `[${ann.disciplineName}] ${ann.title ? `${ann.title}: ` : ''}${ann.content}`;
+                        navigator.clipboard
+                          ?.writeText(text)
+                          .then(() => toast.success('Aviso copiado para compartilhar.'))
+                          .catch(() => toast.error('Não foi possível copiar o aviso.'));
+                      },
+                    },
+                  }}
+                />
+              );
+            })
+          }
         </DisciplineCarousel>
 
         {/* Modal de detalhes do aviso oficial */}

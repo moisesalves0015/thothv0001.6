@@ -51,17 +51,21 @@ test('Disciplina Social: cards estilo rede social, ConnectionCard em Participant
 
   const actionsSrc = readRepoFile('pages/Disciplinas/components/DisciplineCardActions.tsx');
   assert.ok(actionsSrc.includes('bg-slate-100/80 dark:bg-slate-900/70'), 'DisciplineCardActions deve espelhar o dock flutuante em pílula do PostCard da Home');
-  assert.ok(actionsSrc.includes('Heart') && actionsSrc.includes('CheckCircle2') && actionsSrc.includes('Lightbulb') && actionsSrc.includes('MessageCircle') && actionsSrc.includes('Bookmark'), 'Taxonomia de ícones deve separar Heart (Curtir), CheckCircle2 (Ciente), Lightbulb (Útil), MessageCircle (Comentar) e Bookmark (Nota)');
+  assert.ok(actionsSrc.includes('CheckCircle2') && actionsSrc.includes('Lightbulb') && actionsSrc.includes('MessageCircle') && actionsSrc.includes('NotebookPen'), 'Taxonomia deve usar CheckCircle2 (Ciente universal), Lightbulb (Útil), MessageCircle (Comentar) e NotebookPen (Nota)');
+  assert.ok(actionsSrc.includes('overflow-hidden'), 'Barra de ações deve prevenir overflow para fora da margem do card');
 
   const carouselSrc = readRepoFile('pages/Disciplinas/components/DisciplineCarousel.tsx');
   assert.ok(carouselSrc.includes('canScrollLeft') && carouselSrc.includes('canScrollRight'), 'DisciplineCarousel deve desabilitar setas no início e fim do scroll');
   assert.ok(carouselSrc.includes('ArrowRight') && carouselSrc.includes('ArrowLeft'), 'DisciplineCarousel deve suportar navegação por teclado');
+  assert.ok(carouselSrc.includes('LayoutList') && carouselSrc.includes('LayoutGrid'), 'Cada caixa deve permitir ao usuário alternar entre Lista e Cards');
 
   const remindersSrc = readRepoFile('pages/Disciplinas/components/DisciplineAutoRemindersBox.tsx');
   assert.ok(remindersSrc.includes('Ciente'), 'Lembretes da disciplina devem ter botão Ciente');
+  assert.ok(remindersSrc.includes('defaultViewMode="list"'), 'Lembretes devem iniciar no modo lista por padrão');
   assert.ok(remindersSrc.includes('DisciplineSocialCard') && remindersSrc.includes('DisciplineCarousel'), 'Lembretes na disciplina devem usar DisciplineSocialCard + DisciplineCarousel');
 
   const announcementsSrc = readRepoFile('pages/Disciplinas/components/DisciplineAnnouncementsBox.tsx');
+  assert.ok(announcementsSrc.includes('defaultViewMode="list"'), 'Avisos devem iniciar no modo lista por padrão');
   assert.ok(announcementsSrc.includes('DisciplineSocialCard') && announcementsSrc.includes('DisciplineCarousel'), 'Avisos na disciplina devem usar o mesmo sistema de card social');
   assert.ok(announcementsSrc.includes('text-[16px]'), 'Inputs do criador de avisos devem ter 16px para evitar auto-zoom mobile');
 
@@ -70,6 +74,7 @@ test('Disciplina Social: cards estilo rede social, ConnectionCard em Participant
   assert.ok(drawerSrc.includes('onCommentAdded') && drawerSrc.includes('onNoteSaved'), 'ItemInteractionDrawer deve notificar comentários e notas salvas sem reload');
   assert.ok(drawerSrc.includes("e.key === 'Escape'"), 'ItemInteractionDrawer deve fechar com Escape');
   assert.ok(drawerSrc.includes('Minha organização'), 'ItemInteractionDrawer deve expor a aba Minha organização');
+  assert.ok(drawerSrc.includes('divide-y divide-slate-100'), 'Comentários devem fluir de ponta a ponta sem caixas aninhadas');
 
   const cssSrc = readRepoFile('index.css');
   assert.ok(cssSrc.includes('prefers-reduced-motion: reduce'), 'index.css deve suportar prefers-reduced-motion');

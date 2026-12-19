@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   MessageCircle,
-  StickyNote,
+  NotebookPen,
+  Paperclip,
   Send,
   Lock,
   Globe,
@@ -31,6 +32,9 @@ interface ItemInteractionDrawerProps {
   itemId: string;
   itemType: DisciplineItemType;
   itemTitle: string;
+  itemSubtitle?: string;
+  itemDescription?: string;
+  itemAttachments?: Array<{ name: string; url: string }>;
   initialTab?: 'comments' | 'note';
   isTeacher?: boolean;
   onCommentAdded?: (itemId: string) => void;
@@ -93,6 +97,9 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
   itemId,
   itemType,
   itemTitle,
+  itemSubtitle,
+  itemDescription,
+  itemAttachments,
   initialTab = 'comments',
   isTeacher = false,
   onCommentAdded,
@@ -324,7 +331,7 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[120] bg-slate-950/55 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-[120] lg:pl-[var(--sidebar-width,0px)] bg-slate-950/35 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200"
       onClick={requestClose}
     >
       <div
@@ -333,7 +340,7 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
         aria-modal="true"
         aria-labelledby="drawer-item-title"
         tabIndex={-1}
-        className="w-full sm:max-w-xl max-h-[90dvh] bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-t-[28px] sm:rounded-[28px] border border-white/60 dark:border-white/10 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.35)] flex flex-col overflow-hidden outline-none"
+        className="w-full sm:max-w-xl max-h-[90dvh] bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-t-[28px] sm:rounded-[28px] border border-white/60 dark:border-white/10 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.3)] flex flex-col overflow-hidden outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Handle visual de bottom-sheet no mobile */}
@@ -341,22 +348,22 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
           <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
         </div>
 
-        {/* Header */}
-        <div className="px-5 py-3.5 bg-gradient-to-r from-[#006c55]/10 via-emerald-500/5 to-transparent border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+        {/* Header editorial limpo */}
+        <div className="px-5 py-3.5 border-b border-slate-200/65 dark:border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-[#006c55] text-white flex items-center justify-center shadow-sm shrink-0">
-              {tab === 'comments' ? <MessageCircle size={18} /> : <StickyNote size={18} />}
+            <div className="w-9 h-9 rounded-2xl bg-[#006c55]/10 dark:bg-emerald-500/15 border border-[#006c55]/20 dark:border-emerald-400/25 text-[#006c55] dark:text-emerald-300 flex items-center justify-center shrink-0">
+              {tab === 'comments' ? <MessageCircle size={17} strokeWidth={1.9} /> : <NotebookPen size={17} strokeWidth={1.9} />}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <BookOpen size={11} className="text-[#006c55] dark:text-emerald-400 shrink-0" aria-hidden="true" />
-                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#006c55] dark:text-emerald-400 truncate">
+                <span className="text-[9.5px] font-semibold uppercase tracking-[0.2em] text-[#006c55] dark:text-emerald-400 truncate">
                   {ITEM_TYPE_LABEL[itemType]}
                 </span>
               </div>
               <h3
                 id="drawer-item-title"
-                className="text-[15px] font-bold text-slate-900 dark:text-white truncate leading-snug"
+                className="text-[15px] font-semibold text-slate-900 dark:text-white tracking-[-0.015em] truncate leading-snug"
               >
                 {itemTitle}
               </h3>
@@ -366,112 +373,149 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
             type="button"
             onClick={requestClose}
             aria-label="Fechar painel"
-            className={`w-9 h-9 rounded-full bg-white/80 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white border border-slate-200/70 dark:border-slate-700 flex items-center justify-center shrink-0 transition-colors ${DISCIPLINE_UI.FOCUS_RING}`}
+            className={`w-8 h-8 rounded-full bg-slate-100/80 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white border border-slate-200/70 dark:border-white/10 flex items-center justify-center shrink-0 transition-colors ${DISCIPLINE_UI.FOCUS_RING}`}
           >
-            <X size={16} />
+            <X size={15} />
           </button>
         </div>
 
-        {/* Abas: Discussão da turma | Minha organização */}
+        {/* Abas segmentadas limpas: Discussão da turma | Minha organização */}
         <div
           role="tablist"
           aria-label="Seções do conteúdo"
-          className="px-5 pt-3 pb-2.5 flex items-center gap-2 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 shrink-0"
+          className="px-5 py-2.5 border-b border-slate-100 dark:border-white/[0.06] shrink-0"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'comments'}
-            onClick={() => handleSwitchTab('comments')}
-            className={`flex-1 min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all ${DISCIPLINE_UI.FOCUS_RING} ${
-              tab === 'comments'
-                ? 'bg-[#006c55] text-white shadow-sm'
-                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700 hover:border-[#006c55]/40'
-            }`}
-          >
-            <MessageCircle size={14} aria-hidden="true" />
-            <span>Discussão da turma ({comments.length})</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'note'}
-            onClick={() => handleSwitchTab('note')}
-            className={`flex-1 min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all ${DISCIPLINE_UI.FOCUS_RING} ${
-              tab === 'note'
-                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm'
-                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700 hover:border-slate-400'
-            }`}
-          >
-            <Lock size={13} aria-hidden="true" />
-            <span>Minha organização</span>
-          </button>
+          <div className="p-1 rounded-2xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/60 dark:border-white/[0.08] flex items-center gap-1">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'comments'}
+              onClick={() => handleSwitchTab('comments')}
+              className={`flex-1 min-h-[36px] rounded-xl text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${DISCIPLINE_UI.FOCUS_RING} ${
+                tab === 'comments'
+                  ? 'bg-white dark:bg-slate-700 text-[#006c55] dark:text-emerald-300 shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+              }`}
+            >
+              <MessageCircle size={13.5} aria-hidden="true" />
+              <span>Discussão da turma ({comments.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'note'}
+              onClick={() => handleSwitchTab('note')}
+              className={`flex-1 min-h-[36px] rounded-xl text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all ${DISCIPLINE_UI.FOCUS_RING} ${
+                tab === 'note'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+              }`}
+            >
+              <Lock size={12.5} aria-hidden="true" />
+              <span>Minha organização</span>
+            </button>
+          </div>
         </div>
+
+        {/* Contexto completo do conteúdo (elimina pop-up encadeado antes da discussão) */}
+        {(itemDescription || itemSubtitle || (itemAttachments && itemAttachments.length > 0)) && (
+          <div className="px-5 py-3 bg-slate-50/75 dark:bg-slate-950/35 border-b border-slate-100 dark:border-white/[0.06] space-y-1.5 shrink-0 max-h-[26vh] overflow-y-auto">
+            {itemSubtitle && (
+              <p className="text-[11px] font-semibold text-[#006c55] dark:text-emerald-400">
+                {itemSubtitle}
+              </p>
+            )}
+            {itemDescription && (
+              <p className="text-[12.5px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
+                {itemDescription}
+              </p>
+            )}
+            {itemAttachments && itemAttachments.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {itemAttachments.map((att, idx) => (
+                  <a
+                    key={idx}
+                    href={att.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-[#006c55] dark:text-emerald-300 hover:underline"
+                  >
+                    <Paperclip size={11} />
+                    <span>{att.name}</span>
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Corpo */}
         {tab === 'comments' ? (
           <div className="flex-1 flex flex-col min-h-0">
-            <div className="flex-1 overflow-y-auto p-5 space-y-3">
+            <div className="flex-1 overflow-y-auto">
               {loadingComments ? (
                 <div className="py-12 flex justify-center text-slate-400" aria-busy="true">
                   <Loader2 size={22} className="animate-spin" />
                 </div>
               ) : commentsError ? (
-                <div className="py-8 px-4 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20 text-center space-y-1.5">
+                <div className="m-5 py-8 px-4 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20 text-center space-y-1.5">
                   <AlertCircle size={22} className="mx-auto text-rose-500" />
                   <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">
                     {commentsError}
                   </p>
                 </div>
               ) : comments.length === 0 ? (
-                <div className="py-10 px-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 text-center">
+                <div className="py-12 px-6 text-center">
                   <MessageCircle
                     size={26}
-                    className="mx-auto text-[#006c55]/60 dark:text-emerald-400/60 mb-2"
+                    className="mx-auto text-[#006c55]/50 dark:text-emerald-400/50 mb-2"
                   />
-                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                    Inicie a discussão da turma
+                  <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
+                    Nenhum comentário ainda
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-xs mx-auto">
-                    Tire uma dúvida sobre este conteúdo com os colegas ou alterne para salvar uma nota privada.
+                  <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-1 max-w-xs mx-auto">
+                    Seja o primeiro a comentar com a turma ou guarde uma anotação só para você.
                   </p>
                 </div>
               ) : (
-                comments.map((c) => {
-                  const isMine = c.authorId === user?.uid;
-                  return (
-                    <div
-                      key={c.id}
-                      className={`p-3.5 rounded-2xl border space-y-1.5 ${
-                        isMine
-                          ? 'bg-[#006c55]/[0.06] dark:bg-emerald-500/10 border-[#006c55]/20 dark:border-emerald-400/20'
-                          : 'bg-slate-50/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className="w-7 h-7 rounded-full bg-[#006c55]/15 text-[#006c55] dark:text-emerald-300 text-[11px] font-bold flex items-center justify-center shrink-0">
-                            {(c.authorName || 'A').slice(0, 1).toUpperCase()}
-                          </div>
-                          <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                            {c.authorName}
-                          </span>
-                          {c.authorRole === 'Professor' && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-[#006c55]/15 text-[#006c55] dark:text-emerald-300 text-[9px] font-bold uppercase shrink-0">
-                              Professor
-                            </span>
-                          )}
+                /* Fluxo contínuo estilo Instagram/Facebook: comentário a comentário de ponta a ponta */
+                <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                  {comments.map((c) => {
+                    const isMine = c.authorId === user?.uid;
+                    return (
+                      <div
+                        key={c.id}
+                        className={`px-5 py-3 flex items-start gap-3 transition-colors ${
+                          isMine
+                            ? 'bg-[#006c55]/[0.03] dark:bg-emerald-500/[0.04]'
+                            : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.02]'
+                        }`}
+                      >
+                        <div className="w-8 h-8 rounded-full bg-[#006c55]/15 text-[#006c55] dark:text-emerald-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                          {(c.authorName || 'A').slice(0, 1).toUpperCase()}
                         </div>
-                        <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
-                          {formatDateTime(c.createdAt)}
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[12.5px] font-semibold text-slate-900 dark:text-white">
+                              {c.authorName}
+                            </span>
+                            {c.authorRole === 'Professor' && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#006c55]/15 text-[#006c55] dark:text-emerald-300 text-[9px] font-bold uppercase">
+                                Professor
+                              </span>
+                            )}
+                            <span className="text-[10.5px] text-slate-400 tabular-nums">
+                              · {formatDateTime(c.createdAt)}
+                            </span>
+                          </div>
+                          <p className="text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap mt-0.5 break-words">
+                            {c.text}
+                          </p>
+                        </div>
                       </div>
-                      <p className="text-[12.5px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap pl-9">
-                        {c.text}
-                      </p>
-                    </div>
-                  );
-                })
+                    );
+                  })}
+                </div>
               )}
             </div>
 

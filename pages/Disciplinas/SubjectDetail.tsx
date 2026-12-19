@@ -19,9 +19,7 @@ import {
   UserPlus,
   HelpCircle,
   Globe,
-  Settings2,
-  X,
-  CheckCircle2,
+  SlidersHorizontal,
   Layers,
   ExternalLink,
 } from 'lucide-react';
@@ -63,39 +61,7 @@ import {
   PersonalNoteSummary,
 } from './components/discipline-ui.tokens';
 
-type ContentFilter =
-  | 'all'
-  | 'announcements'
-  | 'lessons'
-  | 'assignments'
-  | 'evaluations'
-  | 'materials'
-  | 'faqs'
-  | 'pending_me'
-  | 'mastered';
-
-interface DetailModalPayload {
-  itemId: string;
-  itemType: DisciplineItemType;
-  categoryLabel: string;
-  title: string;
-  subtitle?: string;
-  description?: string;
-  url?: string;
-  attachments?: Array<{ name: string; url: string }>;
-}
-
-const FILTER_OPTIONS: Array<{ id: ContentFilter; label: string }> = [
-  { id: 'all', label: 'Tudo' },
-  { id: 'announcements', label: 'Avisos' },
-  { id: 'lessons', label: 'Aulas' },
-  { id: 'assignments', label: 'Trabalhos' },
-  { id: 'evaluations', label: 'Avaliações' },
-  { id: 'materials', label: 'Materiais' },
-  { id: 'faqs', label: 'Dúvidas' },
-  { id: 'pending_me', label: 'Pendentes para mim' },
-  { id: 'mastered', label: 'Dominados' },
-];
+type ContentFilter = 'all' | 'pending_me' | 'mastered';
 
 const formatChatTime = (ts: any): string => {
   if (!ts) return '';
@@ -129,12 +95,14 @@ const SubjectDetail: React.FC = () => {
   const [personalNotesMap, setPersonalNotesMap] = useState<Record<string, PersonalNoteSummary>>({});
   const [announcementsList, setAnnouncementsList] = useState<DisciplineAnnouncement[]>([]);
 
-  // Modal de detalhes e Drawer de Discussão / Organização Pessoal
-  const [detailModal, setDetailModal] = useState<DetailModalPayload | null>(null);
+  // Drawer unificado de Discussão da Turma / Organização Pessoal (sem pop-ups encadeados)
   const [activeInteraction, setActiveInteraction] = useState<{
     itemId: string;
     itemType: DisciplineItemType;
     itemTitle: string;
+    itemSubtitle?: string;
+    itemDescription?: string;
+    itemAttachments?: Array<{ name: string; url: string }>;
     initialTab: 'comments' | 'note';
   } | null>(null);
 
@@ -500,17 +468,14 @@ const SubjectDetail: React.FC = () => {
     [visibleFaqs, activeFilter, personalNotesMap]
   );
 
-  const shouldShowSection = (section: ContentFilter) => {
+  const shouldShowSection = (section: 'announcements' | 'lessons' | 'assignments' | 'evaluations' | 'materials' | 'faqs') => {
     if (activeFilter === 'all') return true;
-    if (activeFilter === 'pending_me' || activeFilter === 'mastered') {
-      if (section === 'lessons') return filteredLessons.length > 0;
-      if (section === 'assignments') return filteredAssignments.length > 0;
-      if (section === 'evaluations') return filteredEvaluations.length > 0;
-      if (section === 'materials') return filteredMaterials.length > 0;
-      if (section === 'faqs') return filteredFaqs.length > 0;
-      return false;
-    }
-    return activeFilter === section;
+    if (section === 'lessons') return filteredLessons.length > 0;
+    if (section === 'assignments') return filteredAssignments.length > 0;
+    if (section === 'evaluations') return filteredEvaluations.length > 0;
+    if (section === 'materials') return filteredMaterials.length > 0;
+    if (section === 'faqs') return filteredFaqs.length > 0;
+    return false;
   };
 
   const hasAnyPersonalFilterResult =
@@ -547,7 +512,7 @@ const SubjectDetail: React.FC = () => {
   }
 
   return (
-    <div className="flex flex-col gap-[20px] pb-16 animate-in fade-in duration-500">
+    <div className="flex flex-col gap-[24px] lg:gap-[30px] pb-16 animate-in fade-in duration-500">
       {/* 1. CABEÇALHO COMPACTO E ESCANEÁVEL DA DISCIPLINA */}
       <section className={DISCIPLINE_UI.SECTION_SHELL}>
         <div
@@ -652,10 +617,10 @@ const SubjectDetail: React.FC = () => {
                       setInitialManagerTab('lesson');
                       setIsManagementOpen(true);
                     }}
-                    className={`min-h-[36px] px-3.5 rounded-full bg-white/85 dark:bg-slate-800/90 hover:bg-slate-900 hover:text-white dark:hover:bg-white dark:hover:text-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-white/10 text-[11.5px] font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
+                    className={`min-h-[36px] px-4 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-[11.5px] font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
                   >
-                    <Settings2 size={14} strokeWidth={1.9} />
-                    <span>Gerenciar</span>
+                    <SlidersHorizontal size={13.5} strokeWidth={2} />
+                    <span>Gerenciar Disciplina</span>
                   </button>
                 )}
               </div>
@@ -745,853 +710,114 @@ const SubjectDetail: React.FC = () => {
         />
       ) : (
         <>
-          {/* 2. FAIXA DE RESUMO SOCIAL E PESSOAL (DADOS REAIS) */}
-          <section
-            aria-label="Resumo social e pessoal da disciplina"
-            className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
-          >
-            {[
-              {
-                id: 'contents',
-                label: 'Conteúdos',
-                value: summaryMetrics.totalContents,
-                hint: 'itens publicados',
-                targetFilter: 'all' as ContentFilter,
-                accent: 'text-slate-900 dark:text-white',
-              },
-              {
-                id: 'comments',
-                label: 'Comentários',
-                value: summaryMetrics.totalComments,
-                hint: 'interações da turma',
-                targetFilter: 'all' as ContentFilter,
-                accent: 'text-[#006c55] dark:text-emerald-400',
-              },
-              {
-                id: 'pending',
-                label: 'Pendentes para mim',
-                value: summaryMetrics.pendingForMeCount,
-                hint: 'a estudar ou abertos',
-                targetFilter: 'pending_me' as ContentFilter,
-                accent: 'text-amber-600 dark:text-amber-400',
-              },
-              {
-                id: 'mastered',
-                label: 'Dominados',
-                value: summaryMetrics.masteredCount,
-                hint: 'marcados por você',
-                targetFilter: 'mastered' as ContentFilter,
-                accent: 'text-[#006c55] dark:text-emerald-400',
-              },
-            ].map((stat) => {
-              const isSelected =
-                activeFilter === stat.targetFilter &&
-                (stat.targetFilter === 'pending_me' || stat.targetFilter === 'mastered');
-              return (
-                <button
-                  key={stat.id}
-                  type="button"
-                  onClick={() => setActiveFilter(stat.targetFilter)}
-                  className={`liquid-glass rounded-[20px] px-3.5 py-3 border text-left transition-all hover:border-[#006c55]/40 active:scale-[0.99] ${DISCIPLINE_UI.FOCUS_RING} ${
-                    isSelected
-                      ? 'border-[#006c55] dark:border-emerald-400 bg-white/95 dark:bg-slate-800/95'
-                      : 'border-white/40 dark:border-white/10'
-                  }`}
-                >
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 truncate">
-                    {stat.label}
-                  </p>
-                  <p className={`text-[20px] font-bold leading-tight mt-0.5 tabular-nums ${stat.accent}`}>
-                    {stat.value}
-                  </p>
-                  <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate mt-0.5">
-                    {stat.hint}
-                  </p>
-                </button>
-              );
-            })}
-          </section>
-
-          {/* BARRA DE FILTROS DE VISUALIZAÇÃO (NÃO ESCONDE O CHAT) */}
-          <nav
-            aria-label="Filtrar conteúdos da disciplina"
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
-          >
-            {FILTER_OPTIONS.map((opt) => {
-              const active = activeFilter === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setActiveFilter(opt.id)}
-                  className={`min-h-[36px] px-3.5 rounded-full text-[11.5px] font-semibold whitespace-nowrap border transition-all shrink-0 ${DISCIPLINE_UI.FOCUS_RING} ${
-                    active
-                      ? 'bg-[#006c55] text-white border-[#006c55] shadow-sm'
-                      : 'bg-white/80 dark:bg-slate-900/75 text-slate-600 dark:text-slate-300 border-slate-200/75 dark:border-white/10 hover:border-[#006c55]/40 hover:text-[#006c55] dark:hover:text-emerald-300'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* CONTEÚDO PRINCIPAL (660px) + COMPANHEIRO LATERAL (315px) */}
-          <div className="flex flex-col lg:flex-row gap-[24px] w-full items-start">
-            {/* COLUNA PRINCIPAL — TODOS OS CARDS SOCIAIS COM LARGURA UNIFORME (320px) */}
-            <div className="w-full lg:w-[660px] flex flex-col gap-[20px]">
-              {!hasAnyPersonalFilterResult && (
-                <section className={`${DISCIPLINE_UI.SECTION_SHELL} p-8 text-center space-y-2`}>
-                  <Layers size={24} className="mx-auto text-[#006c55]/60 dark:text-emerald-400/60" />
-                  <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                    {activeFilter === 'mastered'
-                      ? 'Nenhum conteúdo marcado como dominado ainda'
-                      : 'Nenhuma pendência encontrada neste filtro'}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                    Abra o botão <strong>Nota</strong> em qualquer card para organizar seu status pessoal de estudo.
-                  </p>
+          {/* BARRA SOCIAL INTEGRADA (ABAS LIMPAS + CONTADOR SUTIL) */}
+          <div className="liquid-glass rounded-[22px] px-4 py-2 border border-white/40 dark:border-white/10 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-center gap-5 overflow-x-auto no-scrollbar" role="tablist" aria-label="Visão dos conteúdos">
+              {[
+                { id: 'all' as ContentFilter, label: 'Feed da turma', count: summaryMetrics.totalContents },
+                { id: 'pending_me' as ContentFilter, label: 'Pendentes', count: summaryMetrics.pendingForMeCount },
+                { id: 'mastered' as ContentFilter, label: 'Dominados', count: summaryMetrics.masteredCount },
+              ].map((tab) => {
+                const active = activeFilter === tab.id;
+                return (
                   <button
+                    key={tab.id}
                     type="button"
-                    onClick={() => setActiveFilter('all')}
-                    className="mt-2 h-9 px-4 rounded-full bg-[#006c55] text-white text-xs font-semibold"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveFilter(tab.id)}
+                    className={`relative py-2 text-[12.5px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 transition-colors shrink-0 ${DISCIPLINE_UI.FOCUS_RING} ${
+                      active
+                        ? 'text-[#006c55] dark:text-emerald-400'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
                   >
-                    Ver todos os conteúdos
-                  </button>
-                </section>
-              )}
-
-              {/* AVISOS OFICIAIS (MESMO SISTEMA DE CARD SOCIAL) */}
-              {shouldShowSection('announcements') && (
-                <DisciplineAnnouncementsBox
-                  id="section-announcements"
-                  discipline={subject}
-                  canCreate={canManage}
-                  variant="main"
-                  commentCounts={commentCounts}
-                  personalNotesMap={personalNotesMap}
-                  onAnnouncementsLoaded={setAnnouncementsList}
-                  onOpenDrawer={(ann, tab) =>
-                    setActiveInteraction({
-                      itemId: ann.id,
-                      itemType: 'announcement',
-                      itemTitle: ann.title || ann.content.slice(0, 60),
-                      initialTab: tab,
-                    })
-                  }
-                  onAnnouncementCreated={() => setAutoRemindersRefreshKey((k) => k + 1)}
-                />
-              )}
-
-              {/* ROTEIRO DE AULAS */}
-              {shouldShowSection('lessons') && (
-                <DisciplineCarousel
-                  id="section-lessons"
-                  title="Roteiro de Aulas"
-                  subtitle="plano de ensino da turma"
-                  count={filteredLessons.length}
-                  itemCount={filteredLessons.length}
-                  canAdd={canManage}
-                  addLabel="Adicionar aula"
-                  onAdd={() => {
-                    setInitialManagerTab('lesson');
-                    setIsManagementOpen(true);
-                  }}
-                  emptyIcon={<BookOpen size={18} strokeWidth={1.7} />}
-                  emptyTitle="Nenhuma aula registrada ainda"
-                  emptyDescription="As aulas cadastradas pelo professor aparecerão aqui para discussão e anotações."
-                >
-                  {filteredLessons.map((lesson, idx) => {
-                    const r = itemReactions[lesson.id] || {};
-                    const likes = r.like || [];
-                    const acks = r.acknowledged || [];
-                    const commentsQty = commentCounts[lesson.id] || 0;
-                    const personal = personalNotesMap[lesson.id];
-
-                    return (
-                      <DisciplineSocialCard
-                        key={lesson.id}
-                        leading={
-                          <img
-                            src={resolveUserAvatar(
-                              subject.teacherAvatar,
-                              subject.teacherName || 'Prof'
-                            )}
-                            alt={subject.teacherName}
-                            className="w-8 h-8 rounded-full object-cover border border-white dark:border-slate-700"
-                          />
-                        }
-                        metaTop={subject.teacherName || 'Professor'}
-                        metaSub={`Aula ${String(idx + 1).padStart(2, '0')} · ${lesson.date || 'A definir'}`}
-                        statusLabel={lesson.watched ? 'Concluída' : 'Roteiro'}
-                        statusTone={lesson.watched ? 'emerald' : 'neutral'}
-                        title={lesson.title}
-                        participationSummary={buildParticipationSummary({
-                          currentUid: user?.uid,
-                          likes,
-                          acks,
-                          commentCount: commentsQty,
-                        })}
-                        personalStatus={personal?.studyStatus}
-                        hasPersonalNote={Boolean(personal?.hasNote)}
-                        onOpenDetails={() =>
-                          setDetailModal({
-                            itemId: lesson.id,
-                            itemType: 'lesson',
-                            categoryLabel: `Aula ${String(idx + 1).padStart(2, '0')}`,
-                            title: lesson.title,
-                            subtitle: `Data prevista: ${lesson.date || 'A definir'}`,
-                            description:
-                              'Use a discussão da turma para debater esta aula ou salve seu resumo privado em Minha organização.',
-                          })
-                        }
-                        actions={{
-                          like: {
-                            count: likes.length,
-                            active: Boolean(user?.uid && likes.includes(user.uid)),
-                            loading: Boolean(pendingReactions[`${lesson.id}:like`]),
-                            onClick: () => handleToggleItemReaction(lesson.id, 'like'),
-                          },
-                          acknowledge: {
-                            mode: 'ack',
-                            label: 'Ciente',
-                            count: acks.length,
-                            active: Boolean(user?.uid && acks.includes(user.uid)),
-                            loading: Boolean(pendingReactions[`${lesson.id}:acknowledged`]),
-                            onClick: () => handleToggleItemReaction(lesson.id, 'acknowledged'),
-                          },
-                          comment: {
-                            count: commentsQty,
-                            onClick: () =>
-                              setActiveInteraction({
-                                itemId: lesson.id,
-                                itemType: 'lesson',
-                                itemTitle: lesson.title,
-                                initialTab: 'comments',
-                              }),
-                          },
-                          note: {
-                            hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
-                            label: 'Minha organização sobre esta aula',
-                            onClick: () =>
-                              setActiveInteraction({
-                                itemId: lesson.id,
-                                itemType: 'lesson',
-                                itemTitle: lesson.title,
-                                initialTab: 'note',
-                              }),
-                          },
-                        }}
-                      />
-                    );
-                  })}
-                </DisciplineCarousel>
-              )}
-
-              {/* ENTREGAS DE TRABALHO */}
-              {shouldShowSection('assignments') && (
-                <DisciplineCarousel
-                  id="section-assignments"
-                  title="Entregas de Trabalho"
-                  subtitle="projetos e atividades avaliativas"
-                  count={filteredAssignments.length}
-                  itemCount={filteredAssignments.length}
-                  canAdd={canManage}
-                  addLabel="Adicionar trabalho"
-                  onAdd={() => {
-                    setInitialManagerTab('assignment');
-                    setIsManagementOpen(true);
-                  }}
-                  emptyIcon={<Target size={18} strokeWidth={1.7} />}
-                  emptyTitle="Nenhum trabalho pendente"
-                  emptyDescription="Novas entregas e prazos aparecerão aqui com espaço para dúvidas da turma."
-                >
-                  {filteredAssignments.map((assignment) => {
-                    const r = itemReactions[assignment.id] || {};
-                    const likes = r.like || [];
-                    const acks = r.acknowledged || [];
-                    const commentsQty = commentCounts[assignment.id] || 0;
-                    const personal = personalNotesMap[assignment.id];
-                    const formattedDue = assignment.dueDate
-                      ? assignment.dueDate.split('-').reverse().join('/')
-                      : 'Sem prazo';
-                    const highlightMeta = [
-                      `Prazo: ${formattedDue}${assignment.dueTime ? ` às ${assignment.dueTime}` : ''}`,
-                      Number(assignment.points) > 0 ? `${assignment.points} pts` : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ');
-
-                    return (
-                      <DisciplineSocialCard
-                        key={assignment.id}
-                        leading={
-                          <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-[#006c55] dark:text-emerald-400">
-                            <Target size={15} strokeWidth={1.9} />
-                          </div>
-                        }
-                        metaTop="Trabalho da Disciplina"
-                        metaSub={assignment.status || 'Aberto'}
-                        statusLabel={assignment.status || 'Aberto'}
-                        statusTone={
-                          assignment.status === 'Entregue' || assignment.status === 'Encerrado'
-                            ? 'emerald'
-                            : 'amber'
-                        }
-                        title={assignment.title}
-                        highlightMeta={highlightMeta}
-                        description={assignment.description}
-                        participationSummary={buildParticipationSummary({
-                          currentUid: user?.uid,
-                          likes,
-                          acks,
-                          commentCount: commentsQty,
-                        })}
-                        personalStatus={personal?.studyStatus}
-                        hasPersonalNote={Boolean(personal?.hasNote)}
-                        onOpenDetails={() =>
-                          setDetailModal({
-                            itemId: assignment.id,
-                            itemType: 'assignment',
-                            categoryLabel: 'Entrega de Trabalho',
-                            title: assignment.title,
-                            subtitle: highlightMeta,
-                            description: assignment.description,
-                            attachments: assignment.attachments,
-                          })
-                        }
-                        actions={{
-                          like: {
-                            count: likes.length,
-                            active: Boolean(user?.uid && likes.includes(user.uid)),
-                            loading: Boolean(pendingReactions[`${assignment.id}:like`]),
-                            onClick: () => handleToggleItemReaction(assignment.id, 'like'),
-                          },
-                          acknowledge: {
-                            mode: 'ack',
-                            label: 'Ciente',
-                            count: acks.length,
-                            active: Boolean(user?.uid && acks.includes(user.uid)),
-                            loading: Boolean(pendingReactions[`${assignment.id}:acknowledged`]),
-                            onClick: () => handleToggleItemReaction(assignment.id, 'acknowledged'),
-                          },
-                          comment: {
-                            count: commentsQty,
-                            onClick: () =>
-                              setActiveInteraction({
-                                itemId: assignment.id,
-                                itemType: 'assignment',
-                                itemTitle: assignment.title,
-                                initialTab: 'comments',
-                              }),
-                          },
-                          note: {
-                            hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
-                            label: 'Minhas anotações para este trabalho',
-                            onClick: () =>
-                              setActiveInteraction({
-                                itemId: assignment.id,
-                                itemType: 'assignment',
-                                itemTitle: assignment.title,
-                                initialTab: 'note',
-                              }),
-                          },
-                        }}
-                      />
-                    );
-                  })}
-                </DisciplineCarousel>
-              )}
-
-              {/* AVALIAÇÕES */}
-              {shouldShowSection('evaluations') && (
-                <DisciplineCarousel
-                  id="section-evaluations"
-                  title="Avaliações"
-                  subtitle="provas e datas importantes"
-                  count={filteredEvaluations.length}
-                  itemCount={filteredEvaluations.length}
-                  canAdd={canManage}
-                  addLabel="Adicionar avaliação"
-                  onAdd={() => {
-                    setInitialManagerTab('evaluation');
-                    setIsManagementOpen(true);
-                  }}
-                  emptyIcon={<CalendarIcon size={18} strokeWidth={1.7} />}
-                  emptyTitle="Sem avaliações agendadas"
-                  emptyDescription="Datas de provas e testes aparecerão aqui para você acompanhar e se preparar."
-                >
-                  {filteredEvaluations.map((evalItem) => {
-                    const r = itemReactions[evalItem.id] || {};
-                    const acks = r.acknowledged || [];
-                    const commentsQty = commentCounts[evalItem.id] || 0;
-                    const personal = personalNotesMap[evalItem.id];
-
-                    return (
-                      <DisciplineSocialCard
-                        key={evalItem.id}
-                        leading={
-                          <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-[#006c55] dark:text-emerald-400">
-                            <CalendarIcon size={14} strokeWidth={1.9} />
-                          </div>
-                        }
-                        metaTop="Avaliação"
-                        metaSub={evalItem.date || 'Data a definir'}
-                        statusLabel={evalItem.status || 'Agendada'}
-                        statusTone={evalItem.status === 'Concluída' ? 'emerald' : 'rose'}
-                        title={evalItem.title}
-                        highlightMeta={`Data: ${evalItem.date || 'A definir'}`}
-                        participationSummary={buildParticipationSummary({
-                          currentUid: user?.uid,
-                          acks,
-                          commentCount: commentsQty,
-                        })}
-                        personalStatus={personal?.studyStatus}
-                        hasPersonalNote={Boolean(personal?.hasNote)}
-                        actions={{
-                          acknowledge: {
-                            mode: 'ack',
-                            label: 'Ciente',
-                            count: acks.length,
-                            active: Boolean(user?.uid && acks.includes(user.uid)),
-                            loading: Boolean(pendingReactions[`${evalItem.id}:acknowledged`]),
-                            onClick: () => handleToggleItemReaction(evalItem.id, 'acknowledged'),
-                          },
-                          comment: {
-                            count: commentsQty,
-                            onClick: () =>
-                              setActiveInteraction({
-                                itemId: evalItem.id,
-                                itemType: 'evaluation',
-                                itemTitle: evalItem.title,
-                                initialTab: 'comments',
-                              }),
-                          },
-                          note: {
-                            hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
-                            label: 'Plano de estudo privado para esta avaliação',
-                            onClick: () =>
-                              setActiveInteraction({
-                                itemId: evalItem.id,
-                                itemType: 'evaluation',
-                                itemTitle: evalItem.title,
-                                initialTab: 'note',
-                              }),
-                          },
-                        }}
-                      />
-                    );
-                  })}
-                </DisciplineCarousel>
-              )}
-
-              {/* MATERIAIS */}
-              {shouldShowSection('materials') && (
-                <DisciplineCarousel
-                  id="section-materials"
-                  title="Materiais"
-                  subtitle="arquivos, slides e leituras"
-                  count={filteredMaterials.length}
-                  itemCount={filteredMaterials.length}
-                  canAdd={canManage}
-                  addLabel="Adicionar material"
-                  onAdd={() => {
-                    setInitialManagerTab('material');
-                    setIsManagementOpen(true);
-                  }}
-                  emptyIcon={<FileText size={18} strokeWidth={1.7} />}
-                  emptyTitle="Nenhum material disponível"
-                  emptyDescription="Apostilas, slides e links publicados pelo professor aparecerão aqui."
-                >
-                  {filteredMaterials.map((file) => {
-                    const r = itemReactions[file.id] || {};
-                    const likes = r.like || [];
-                    const acks = r.acknowledged || [];
-                    const commentsQty = commentCounts[file.id] || 0;
-                    const personal = personalNotesMap[file.id];
-
-                    return (
-                      <DisciplineSocialCard
-                        key={file.id}
-                        leading={
-                          <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-[#006c55] dark:text-emerald-400">
-                            {file.type === 'Slides' ? (
-                              <Paperclip size={14} strokeWidth={1.9} />
-                            ) : (
-                              <FileText size={14} strokeWidth={1.9} />
-                            )}
-                          </div>
-                        }
-                        metaTop={file.type || 'Material'}
-                        metaSub={file.date || 'Disponível'}
-                        topRightAction={
-                          <button
-                            type="button"
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              window.open(file.url, '_blank', 'noopener,noreferrer');
-                            }}
-                            aria-label={`Abrir ou baixar ${file.name}`}
-                            title="Abrir / Baixar material"
-                            className={`w-9 h-9 rounded-full bg-slate-100/80 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-colors ${DISCIPLINE_UI.FOCUS_RING}`}
-                          >
-                            <Download size={14} strokeWidth={1.9} />
-                          </button>
-                        }
-                        title={file.name}
-                        participationSummary={buildParticipationSummary({
-                          currentUid: user?.uid,
-                          likes,
-                          acks,
-                          commentCount: commentsQty,
-                        })}
-                        personalStatus={personal?.studyStatus}
-                        hasPersonalNote={Boolean(personal?.hasNote)}
-                        actions={{
-                          like: {
-                            count: likes.length,
-                            active: Boolean(user?.uid && likes.includes(user.uid)),
-                            loading: Boolean(pendingReactions[`${file.id}:like`]),
-                            onClick: () => handleToggleItemReaction(file.id, 'like'),
-                          },
-                          acknowledge: {
-                            mode: 'ack',
-                            label: 'Ciente',
-                            count: acks.length,
-                            active: Boolean(user?.uid && acks.includes(user.uid)),
-                            loading: Boolean(pendingReactions[`${file.id}:acknowledged`]),
-                            onClick: () => handleToggleItemReaction(file.id, 'acknowledged'),
-                          },
-                          comment: {
-                            count: commentsQty,
-                            onClick: () =>
-                              setActiveInteraction({
-                                itemId: file.id,
-                                itemType: 'material',
-                                itemTitle: file.name,
-                                initialTab: 'comments',
-                              }),
-                          },
-                          note: {
-                            hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
-                            label: 'Abrir fichamento privado',
-                            onClick: () =>
-                              setActiveInteraction({
-                                itemId: file.id,
-                                itemType: 'material',
-                                itemTitle: file.name,
-                                initialTab: 'note',
-                              }),
-                          },
-                        }}
-                      />
-                    );
-                  })}
-                </DisciplineCarousel>
-              )}
-
-              {/* DÚVIDAS FREQUENTES */}
-              {shouldShowSection('faqs') && (
-                <DisciplineCarousel
-                  id="section-faqs"
-                  title="Dúvidas"
-                  subtitle="perguntas frequentes e respostas"
-                  count={filteredFaqs.length}
-                  itemCount={filteredFaqs.length}
-                  canAdd={canManage}
-                  addLabel="Adicionar dúvida ao FAQ"
-                  onAdd={() => {
-                    setInitialManagerTab('faq');
-                    setIsManagementOpen(true);
-                  }}
-                  emptyIcon={<HelpCircle size={18} strokeWidth={1.7} />}
-                  emptyTitle="Nenhuma dúvida registrada"
-                  emptyDescription="Envie uma pergunta ao professor ou acompanhe as dúvidas respondidas para a turma."
-                  headerRightExtra={
-                    !canManage ? (
-                      <button
-                        type="button"
-                        aria-expanded={isAskingFaq}
-                        onClick={() => setIsAskingFaq((v) => !v)}
-                        className={`min-h-[36px] px-3 rounded-full bg-[#006c55] hover:bg-[#005845] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
-                      >
-                        <HelpCircle size={13} />
-                        <span>Perguntar</span>
-                      </button>
-                    ) : undefined
-                  }
-                  topSlot={
-                    isAskingFaq && !canManage ? (
-                      <form
-                        onSubmit={handleAskFaq}
-                        className="mx-4 mb-3 p-3.5 rounded-2xl bg-white/90 dark:bg-slate-900/85 border border-slate-200/75 dark:border-white/10 space-y-2.5"
-                      >
-                        <textarea
-                          rows={2}
-                          value={newFaqQuestion}
-                          onChange={(e) => setNewFaqQuestion(e.target.value)}
-                          placeholder="Escreva sua dúvida para o professor..."
-                          className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#006c55]/30 resize-none"
-                        />
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setIsAskingFaq(false)}
-                            className="h-9 px-3 rounded-full text-xs font-semibold text-slate-500 hover:text-slate-800"
-                          >
-                            Cancelar
-                          </button>
-                          <button
-                            type="submit"
-                            disabled={!newFaqQuestion.trim() || submittingFaq}
-                            className="h-9 px-4 rounded-full bg-[#006c55] text-white text-xs font-semibold disabled:opacity-45"
-                          >
-                            Enviar dúvida
-                          </button>
-                        </div>
-                      </form>
-                    ) : undefined
-                  }
-                  bottomSlot={
-                    canManage && replyingFaqId ? (() => {
-                      const targetFaq: any = faqs.find((f) => f.id === replyingFaqId);
-                      if (!targetFaq) return null;
-                      const draft = faqAnswerDrafts[targetFaq.id] || {
-                        answer: targetFaq.answer || '',
-                        isPublic: targetFaq.isPublic !== false,
-                      };
-                      return (
-                        <div className="mx-4 mb-4 p-3.5 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/75 dark:border-white/10 space-y-2.5">
-                          <p className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100 line-clamp-1">
-                            Respondendo: {targetFaq.question}
-                          </p>
-                          <textarea
-                            rows={2}
-                            value={draft.answer}
-                            onChange={(e) =>
-                              setFaqAnswerDrafts((prev) => ({
-                                ...prev,
-                                [targetFaq.id]: { ...draft, answer: e.target.value },
-                              }))
-                            }
-                            placeholder="Escreva a resposta oficial..."
-                            className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none resize-none"
-                          />
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={draft.isPublic}
-                                onChange={(e) =>
-                                  setFaqAnswerDrafts((prev) => ({
-                                    ...prev,
-                                    [targetFaq.id]: { ...draft, isPublic: e.target.checked },
-                                  }))
-                                }
-                                className="rounded accent-[#006c55]"
-                              />
-                              <Globe size={12} />
-                              Visível para todos
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => handleAnswerFaq(targetFaq.id)}
-                              className="h-9 px-4 rounded-full bg-[#006c55] text-white text-xs font-semibold hover:bg-[#005845]"
-                            >
-                              Salvar resposta
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })() : undefined
-                  }
-                >
-                  {filteredFaqs.map((item: any) => {
-                    const isPending = item.status === 'pending' || !item.answer;
-                    const r = itemReactions[item.id] || {};
-                    const useful = r.useful || [];
-                    const commentsQty = commentCounts[item.id] || 0;
-                    const personal = personalNotesMap[item.id];
-
-                    return (
-                      <DisciplineSocialCard
-                        key={item.id}
-                        leading={
-                          <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-[#006c55] dark:text-emerald-400">
-                            <HelpCircle size={14} strokeWidth={1.9} />
-                          </div>
-                        }
-                        metaTop={item.askedByName || 'Dúvida da Turma'}
-                        metaSub={item.isPublic === false ? 'Privada' : 'Pública para a turma'}
-                        statusLabel={isPending ? 'Pendente' : 'Respondida'}
-                        statusTone={isPending ? 'amber' : 'emerald'}
-                        title={item.question}
-                        description={
-                          item.answer ||
-                          (canManage
-                            ? 'Aguardando sua resposta para o aluno.'
-                            : 'Sua dúvida foi enviada e aguarda resposta do professor.')
-                        }
-                        participationSummary={buildParticipationSummary({
-                          currentUid: user?.uid,
-                          useful,
-                          commentCount: commentsQty,
-                        })}
-                        personalStatus={personal?.studyStatus}
-                        hasPersonalNote={Boolean(personal?.hasNote)}
-                        extraContent={
-                          canManage ? (
-                            <button
-                              type="button"
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setReplyingFaqId(replyingFaqId === item.id ? null : item.id);
-                              }}
-                              className="text-[11px] font-semibold text-[#006c55] dark:text-emerald-400 hover:underline"
-                            >
-                              {replyingFaqId === item.id
-                                ? 'Fechar resposta'
-                                : item.answer
-                                ? 'Editar resposta'
-                                : 'Responder aluno'}
-                            </button>
-                          ) : undefined
-                        }
-                        onOpenDetails={
-                          item.answer
-                            ? () =>
-                                setDetailModal({
-                                  itemId: item.id,
-                                  itemType: 'faq',
-                                  categoryLabel: 'Dúvida Frequente',
-                                  title: item.question,
-                                  subtitle: item.askedByName
-                                    ? `Pergunta de ${item.askedByName}`
-                                    : 'Pergunta da turma',
-                                  description: item.answer,
-                                })
-                            : undefined
-                        }
-                        actions={{
-                          acknowledge: {
-                            mode: 'useful',
-                            label: 'Útil',
-                            count: useful.length,
-                            active: Boolean(user?.uid && useful.includes(user.uid)),
-                            loading: Boolean(pendingReactions[`${item.id}:useful`]),
-                            onClick: () => handleToggleItemReaction(item.id, 'useful'),
-                          },
-                          comment: {
-                            count: commentsQty,
-                            onClick: () =>
-                              setActiveInteraction({
-                                itemId: item.id,
-                                itemType: 'faq',
-                                itemTitle: item.question,
-                                initialTab: 'comments',
-                              }),
-                          },
-                          note: {
-                            hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
-                            label: 'Minha organização sobre esta dúvida',
-                            onClick: () =>
-                              setActiveInteraction({
-                                itemId: item.id,
-                                itemType: 'faq',
-                                itemTitle: item.question,
-                                initialTab: 'note',
-                              }),
-                          },
-                        }}
-                      />
-                    );
-                  })}
-                </DisciplineCarousel>
-              )}
-
-              {/* PARTICIPANTES — CARROSSEL COM CONNECTIONCARD */}
-              <DisciplineCarousel
-                id="section-members"
-                title="Participantes"
-                subtitle="conecte-se com colegas da turma"
-                count={members.length}
-                itemCount={members.length}
-                emptyIcon={<Users size={18} strokeWidth={1.7} />}
-                emptyTitle="Nenhum participante matriculado ainda"
-                headerRightExtra={
-                  canManage ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInitialManagerTab('member');
-                        setIsManagementOpen(true);
-                      }}
-                      className={`min-h-[36px] px-3 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
+                    <span>{tab.label}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums ${
+                        active
+                          ? 'bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300'
+                          : 'bg-slate-100/90 dark:bg-white/[0.06] text-slate-500 dark:text-slate-400'
+                      }`}
                     >
-                      <UserPlus size={13} />
-                      <span>Convidar</span>
-                    </button>
-                  ) : undefined
-                }
-              >
-                {members.map((student) => (
-                  <div key={student.id} className="snap-start shrink-0">
-                    <ConnectionCard
-                      author={student}
-                      currentUid={user?.uid}
-                      currentUserData={currentUserAuthor}
-                      showRemoveOption={false}
-                    />
-                  </div>
-                ))}
-              </DisciplineCarousel>
+                      {tab.count}
+                    </span>
+                    {active && (
+                      <span className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-[#006c55] dark:bg-emerald-400" />
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
-            {/* COLUNA LATERAL (315px) — CHAT DA TURMA, CRONOGRAMA, LEMBRETES E TERMÔMETRO */}
-            <aside className="w-full lg:w-[315px] flex flex-col gap-[20px]">
-              {/* 3. CHAT DA TURMA (SEMPRE VISÍVEL, INDEPENDENTE DO FILTRO) */}
+            {summaryMetrics.totalComments > 0 && (
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0 pb-1 sm:pb-0">
+                {summaryMetrics.totalComments}{' '}
+                {summaryMetrics.totalComments === 1 ? 'comentário na turma' : 'comentários na turma'}
+              </span>
+            )}
+          </div>
+
+          {!hasAnyPersonalFilterResult && (
+            <section className={`${DISCIPLINE_UI.SECTION_SHELL} p-8 text-center space-y-2`}>
+              <Layers size={24} className="mx-auto text-[#006c55]/60 dark:text-emerald-400/60" />
+              <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                {activeFilter === 'mastered'
+                  ? 'Nenhum conteúdo marcado como dominado ainda'
+                  : 'Nenhuma pendência encontrada neste filtro'}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+                Abra o botão <strong>Nota</strong> em qualquer conteúdo para organizar seu status pessoal de estudo.
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveFilter('all')}
+                className="mt-2 h-9 px-4 rounded-full bg-[#006c55] text-white text-xs font-semibold"
+              >
+                Ver feed completo
+              </button>
+            </section>
+          )}
+
+          {/* ================================================================= */}
+          {/* LINHA 1 (PADRÃO HOME): CHAT DA TURMA (660px) + AVISOS (315px)     */}
+          {/* ================================================================= */}
+          <div className="flex flex-col lg:flex-row gap-[24px] lg:gap-[30px] w-full items-stretch">
+            <div className="w-full lg:w-[660px] flex flex-col">
               <section
                 aria-label="Chat da turma"
-                className={`${DISCIPLINE_UI.SECTION_SHELL} flex flex-col h-[390px]`}
+                className={`${DISCIPLINE_UI.SECTION_SHELL} h-[360px]`}
               >
-                <div className="px-4 pt-3.5 pb-2.5 border-b border-slate-200/60 dark:border-white/10 space-y-1.5 shrink-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
-                        Chat da Turma
-                      </h2>
-                      <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1 block">
-                        conversa rápida
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!user) return;
-                        const resolvedChatId = await ChatService.ensureUserInDisciplineChat(
-                          subject,
-                          user.uid
-                        );
-                        if (resolvedChatId) navigate(`/mensagens?chatId=${resolvedChatId}`);
-                      }}
-                      className={`min-h-[34px] px-2.5 rounded-full bg-[#006c55]/10 hover:bg-[#006c55] text-[#006c55] hover:text-white dark:bg-emerald-500/15 dark:text-emerald-300 text-[10.5px] font-semibold inline-flex items-center gap-1 transition-all ${DISCIPLINE_UI.FOCUS_RING}`}
-                      title="Abrir conversa completa em Mensagens"
-                    >
-                      <span>Completo</span>
-                      <ExternalLink size={11} />
-                    </button>
+                <div className="px-4 pt-3.5 pb-2.5 flex items-center justify-between gap-2 shrink-0">
+                  <div className="min-w-0">
+                    <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
+                      Chat da Turma
+                    </h2>
+                    <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1 block">
+                      conversa rápida em tempo real
+                    </span>
                   </div>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
-                    Conversa geral em tempo real. Para debater uma aula ou material específico, use <strong>Comentar</strong> no card.
-                  </p>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!user) return;
+                      const resolvedChatId = await ChatService.ensureUserInDisciplineChat(
+                        subject,
+                        user.uid
+                      );
+                      if (resolvedChatId) navigate(`/mensagens?chatId=${resolvedChatId}`);
+                    }}
+                    className={`h-8 px-3 rounded-full bg-[#006c55]/10 hover:bg-[#006c55] text-[#006c55] hover:text-white dark:bg-emerald-500/15 dark:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all ${DISCIPLINE_UI.FOCUS_RING}`}
+                    title="Abrir conversa completa em Mensagens"
+                  >
+                    <span>Abrir completo</span>
+                    <ExternalLink size={11} />
+                  </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-3 space-y-2.5 no-scrollbar bg-slate-50/40 dark:bg-slate-950/20">
+                <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-2.5 no-scrollbar border-t border-slate-200/50 dark:border-white/[0.06] bg-slate-50/35 dark:bg-slate-950/20">
                   {messages.length > 0 ? (
-                    messages.slice(-25).map((msg) => {
+                    messages.slice(-30).map((msg) => {
                       const isOwn = msg.senderId === user?.uid;
                       const sender = members.find((m) => m.id === msg.senderId);
                       const isProfSender = msg.senderId === subject.teacherId;
@@ -1612,7 +838,7 @@ const SubjectDetail: React.FC = () => {
                             />
                           )}
                           <div
-                            className={`px-3 py-2 rounded-2xl max-w-[82%] text-[12.5px] shadow-sm ${
+                            className={`px-3 py-2 rounded-2xl max-w-[78%] text-[12.5px] shadow-sm ${
                               isOwn
                                 ? 'bg-[#006c55] dark:bg-emerald-600 text-white rounded-br-sm'
                                 : 'bg-white/95 dark:bg-slate-800/95 text-slate-800 dark:text-slate-100 border border-slate-200/75 dark:border-white/10 rounded-bl-sm'
@@ -1652,15 +878,15 @@ const SubjectDetail: React.FC = () => {
                   )}
                 </div>
 
-                <div className="p-2.5 bg-white/85 dark:bg-slate-900/85 border-t border-slate-200/60 dark:border-white/10 flex items-center gap-2 shrink-0">
+                <div className="p-2.5 bg-white/80 dark:bg-slate-900/80 border-t border-slate-200/55 dark:border-white/[0.08] flex items-center gap-2 shrink-0">
                   <input
                     value={chatMsg}
                     onChange={(e) => setChatMsg(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
                     type="text"
                     aria-label="Mensagem no chat da turma"
-                    placeholder="Mensagem para a turma..."
-                    className="flex-1 h-10 px-3 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/70 dark:border-white/10 focus:outline-none focus:border-[#006c55] dark:focus:border-emerald-400 text-[16px] text-slate-900 dark:text-white placeholder:text-slate-400"
+                    placeholder="Enviar mensagem para a turma..."
+                    className="flex-1 h-10 px-3.5 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/70 dark:border-white/10 focus:outline-none focus:border-[#006c55] dark:focus:border-emerald-400 text-[16px] text-slate-900 dark:text-white placeholder:text-slate-400"
                   />
                   <button
                     type="button"
@@ -1673,15 +899,354 @@ const SubjectDetail: React.FC = () => {
                   </button>
                 </div>
               </section>
+            </div>
 
-              {/* CRONOGRAMA */}
+            <div className="w-full lg:w-[315px] flex flex-col">
+              {shouldShowSection('announcements') && (
+                <DisciplineAnnouncementsBox
+                  id="section-announcements"
+                  discipline={subject}
+                  canCreate={canManage}
+                  variant="sidebar"
+                  className="lg:h-[360px]"
+                  commentCounts={commentCounts}
+                  personalNotesMap={personalNotesMap}
+                  onAnnouncementsLoaded={setAnnouncementsList}
+                  onOpenDrawer={(ann, tab) =>
+                    setActiveInteraction({
+                      itemId: ann.id,
+                      itemType: 'announcement',
+                      itemTitle: ann.title || 'Comunicado oficial',
+                      itemSubtitle: `Publicado por ${ann.authorName}`,
+                      itemDescription: ann.content,
+                      initialTab: tab,
+                    })
+                  }
+                  onAnnouncementCreated={() => setAutoRemindersRefreshKey((k) => k + 1)}
+                />
+              )}
+            </div>
+          </div>
+
+          {/* ================================================================= */}
+          {/* LINHA 2 (PADRÃO HOME): CRONOGRAMA (660px) + AVALIAÇÕES (315px)    */}
+          {/* ================================================================= */}
+          <div className="flex flex-col lg:flex-row gap-[24px] lg:gap-[30px] w-full items-stretch">
+            <div className="w-full lg:w-[660px] flex flex-col">
               <UnifiedScheduler filterDisciplineId={id} />
+            </div>
 
-              {/* LEMBRETES AUTOMÁTICOS (MESMO SISTEMA DE CARD SOCIAL) */}
+            <div className="w-full lg:w-[315px] flex flex-col">
+              {shouldShowSection('evaluations') && (
+                <DisciplineCarousel
+                  id="section-evaluations"
+                  title="Avaliações"
+                  subtitle="provas e datas"
+                  count={filteredEvaluations.length}
+                  itemCount={filteredEvaluations.length}
+                  variant="sidebar"
+                  defaultViewMode="list"
+                  className="lg:h-full"
+                  canAdd={canManage}
+                  addLabel="Adicionar avaliação"
+                  onAdd={() => {
+                    setInitialManagerTab('evaluation');
+                    setIsManagementOpen(true);
+                  }}
+                  emptyIcon={<CalendarIcon size={18} strokeWidth={1.7} />}
+                  emptyTitle="Sem avaliações agendadas"
+                  emptyDescription="Datas de provas aparecerão aqui."
+                >
+                  {(boxView) =>
+                    filteredEvaluations.map((evalItem) => {
+                      const r = itemReactions[evalItem.id] || {};
+                      const acks = r.acknowledged || [];
+                      const personal = personalNotesMap[evalItem.id];
+
+                      return (
+                        <DisciplineSocialCard
+                          key={evalItem.id}
+                          variant="sidebar"
+                          viewMode={boxView}
+                          leading={
+                            <div className="w-7 h-7 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200/70 dark:border-rose-400/25 flex items-center justify-center text-rose-600 dark:text-rose-300">
+                              <CalendarIcon size={13.5} strokeWidth={1.9} />
+                            </div>
+                          }
+                          metaTop={evalItem.date || 'Data a definir'}
+                          statusLabel={evalItem.status || 'Agendada'}
+                          statusTone={evalItem.status === 'Concluída' ? 'emerald' : 'rose'}
+                          title={evalItem.title}
+                          personalStatus={personal?.studyStatus}
+                          hasPersonalNote={Boolean(personal?.hasNote)}
+                          onOpenDetails={() =>
+                            setActiveInteraction({
+                              itemId: evalItem.id,
+                              itemType: 'evaluation',
+                              itemTitle: evalItem.title,
+                              itemSubtitle: `Avaliação · ${evalItem.date || 'Data a definir'}`,
+                              initialTab: 'note',
+                            })
+                          }
+                          actions={{
+                            acknowledge: {
+                              label: 'Ciente',
+                              count: acks.length,
+                              active: Boolean(user?.uid && acks.includes(user.uid)),
+                              loading: Boolean(pendingReactions[`${evalItem.id}:acknowledged`]),
+                              onClick: () => handleToggleItemReaction(evalItem.id, 'acknowledged'),
+                            },
+                            note: {
+                              hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
+                              label: 'Plano de estudo privado para esta avaliação',
+                              onClick: () =>
+                                setActiveInteraction({
+                                  itemId: evalItem.id,
+                                  itemType: 'evaluation',
+                                  itemTitle: evalItem.title,
+                                  itemSubtitle: `Avaliação · ${evalItem.date || 'Data a definir'}`,
+                                  initialTab: 'note',
+                                }),
+                            },
+                          }}
+                        />
+                      );
+                    })
+                  }
+                </DisciplineCarousel>
+              )}
+            </div>
+          </div>
+
+          {/* ================================================================= */}
+          {/* LINHA 3 (PADRÃO HOME): AULAS + TRABALHOS (660px) + LEMBRETES (315)*/}
+          {/* ================================================================= */}
+          <div className="flex flex-col lg:flex-row gap-[24px] lg:gap-[30px] w-full items-stretch">
+            <div className="w-full lg:w-[660px] flex flex-col gap-[24px]">
+              {/* ROTEIRO DE AULAS — PADRÃO: CARDS | REAÇÕES: CIENTE, COMENTAR, NOTA */}
+              {shouldShowSection('lessons') && (
+                <DisciplineCarousel
+                  id="section-lessons"
+                  title="Roteiro de Aulas"
+                  subtitle="plano de ensino da turma"
+                  count={filteredLessons.length}
+                  itemCount={filteredLessons.length}
+                  defaultViewMode="cards"
+                  canAdd={canManage}
+                  addLabel="Adicionar aula"
+                  onAdd={() => {
+                    setInitialManagerTab('lesson');
+                    setIsManagementOpen(true);
+                  }}
+                  emptyIcon={<BookOpen size={18} strokeWidth={1.7} />}
+                  emptyTitle="Nenhuma aula registrada ainda"
+                  emptyDescription="As aulas cadastradas pelo professor aparecerão aqui para discussão e anotações."
+                >
+                  {(boxView) =>
+                    filteredLessons.map((lesson, idx) => {
+                      const r = itemReactions[lesson.id] || {};
+                      const acks = r.acknowledged || [];
+                      const commentsQty = commentCounts[lesson.id] || 0;
+                      const personal = personalNotesMap[lesson.id];
+
+                      return (
+                        <DisciplineSocialCard
+                          key={lesson.id}
+                          viewMode={boxView}
+                          leading={
+                            <img
+                              src={resolveUserAvatar(
+                                subject.teacherAvatar,
+                                subject.teacherName || 'Prof'
+                              )}
+                              alt={subject.teacherName}
+                              className="w-7 h-7 rounded-full object-cover border border-white dark:border-slate-700"
+                            />
+                          }
+                          metaTop={`Aula ${String(idx + 1).padStart(2, '0')}`}
+                          metaSub={lesson.date || 'A definir'}
+                          statusLabel={lesson.watched ? 'Concluída' : 'Roteiro'}
+                          statusTone={lesson.watched ? 'emerald' : 'neutral'}
+                          title={lesson.title}
+                          participationSummary={buildParticipationSummary({
+                            currentUid: user?.uid,
+                            acks,
+                            commentCount: commentsQty,
+                          })}
+                          personalStatus={personal?.studyStatus}
+                          hasPersonalNote={Boolean(personal?.hasNote)}
+                          onOpenDetails={() =>
+                            setActiveInteraction({
+                              itemId: lesson.id,
+                              itemType: 'lesson',
+                              itemTitle: lesson.title,
+                              itemSubtitle: `Aula ${String(idx + 1).padStart(2, '0')} · ${lesson.date || 'A definir'}`,
+                              initialTab: 'comments',
+                            })
+                          }
+                          actions={{
+                            acknowledge: {
+                              label: 'Ciente',
+                              count: acks.length,
+                              active: Boolean(user?.uid && acks.includes(user.uid)),
+                              loading: Boolean(pendingReactions[`${lesson.id}:acknowledged`]),
+                              onClick: () => handleToggleItemReaction(lesson.id, 'acknowledged'),
+                            },
+                            comment: {
+                              count: commentsQty,
+                              onClick: () =>
+                                setActiveInteraction({
+                                  itemId: lesson.id,
+                                  itemType: 'lesson',
+                                  itemTitle: lesson.title,
+                                  itemSubtitle: `Aula ${String(idx + 1).padStart(2, '0')} · ${lesson.date || 'A definir'}`,
+                                  initialTab: 'comments',
+                                }),
+                            },
+                            note: {
+                              hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
+                              label: 'Minhas anotações desta aula',
+                              onClick: () =>
+                                setActiveInteraction({
+                                  itemId: lesson.id,
+                                  itemType: 'lesson',
+                                  itemTitle: lesson.title,
+                                  itemSubtitle: `Aula ${String(idx + 1).padStart(2, '0')} · ${lesson.date || 'A definir'}`,
+                                  initialTab: 'note',
+                                }),
+                            },
+                          }}
+                        />
+                      );
+                    })
+                  }
+                </DisciplineCarousel>
+              )}
+
+              {/* ENTREGAS DE TRABALHO — PADRÃO: CARDS | REAÇÕES: CIENTE, COMENTAR, NOTA */}
+              {shouldShowSection('assignments') && (
+                <DisciplineCarousel
+                  id="section-assignments"
+                  title="Entregas de Trabalho"
+                  subtitle="projetos e atividades avaliativas"
+                  count={filteredAssignments.length}
+                  itemCount={filteredAssignments.length}
+                  defaultViewMode="cards"
+                  canAdd={canManage}
+                  addLabel="Adicionar trabalho"
+                  onAdd={() => {
+                    setInitialManagerTab('assignment');
+                    setIsManagementOpen(true);
+                  }}
+                  emptyIcon={<Target size={18} strokeWidth={1.7} />}
+                  emptyTitle="Nenhum trabalho pendente"
+                  emptyDescription="Novas entregas e prazos aparecerão aqui com espaço para dúvidas da turma."
+                >
+                  {(boxView) =>
+                    filteredAssignments.map((assignment) => {
+                      const r = itemReactions[assignment.id] || {};
+                      const acks = r.acknowledged || [];
+                      const commentsQty = commentCounts[assignment.id] || 0;
+                      const personal = personalNotesMap[assignment.id];
+                      const formattedDue = assignment.dueDate
+                        ? assignment.dueDate.split('-').reverse().join('/')
+                        : 'Sem prazo';
+                      const highlightMeta = [
+                        `Prazo: ${formattedDue}${assignment.dueTime ? ` às ${assignment.dueTime}` : ''}`,
+                        Number(assignment.points) > 0 ? `${assignment.points} pts` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+
+                      return (
+                        <DisciplineSocialCard
+                          key={assignment.id}
+                          viewMode={boxView}
+                          leading={
+                            <div className="w-7 h-7 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200/70 dark:border-amber-400/25 flex items-center justify-center text-amber-600 dark:text-amber-300">
+                              <Target size={13.5} strokeWidth={1.9} />
+                            </div>
+                          }
+                          metaTop="Entrega"
+                          metaSub={Number(assignment.points) > 0 ? `${assignment.points} pontos` : 'Atividade'}
+                          statusLabel={assignment.status || 'Aberto'}
+                          statusTone={
+                            assignment.status === 'Entregue' || assignment.status === 'Encerrado'
+                              ? 'emerald'
+                              : 'amber'
+                          }
+                          title={assignment.title}
+                          highlightMeta={highlightMeta}
+                          description={assignment.description}
+                          participationSummary={buildParticipationSummary({
+                            currentUid: user?.uid,
+                            acks,
+                            commentCount: commentsQty,
+                          })}
+                          personalStatus={personal?.studyStatus}
+                          hasPersonalNote={Boolean(personal?.hasNote)}
+                          onOpenDetails={() =>
+                            setActiveInteraction({
+                              itemId: assignment.id,
+                              itemType: 'assignment',
+                              itemTitle: assignment.title,
+                              itemSubtitle: highlightMeta,
+                              itemDescription: assignment.description,
+                              itemAttachments: assignment.attachments,
+                              initialTab: 'comments',
+                            })
+                          }
+                          actions={{
+                            acknowledge: {
+                              label: 'Ciente',
+                              count: acks.length,
+                              active: Boolean(user?.uid && acks.includes(user.uid)),
+                              loading: Boolean(pendingReactions[`${assignment.id}:acknowledged`]),
+                              onClick: () => handleToggleItemReaction(assignment.id, 'acknowledged'),
+                            },
+                            comment: {
+                              count: commentsQty,
+                              onClick: () =>
+                                setActiveInteraction({
+                                  itemId: assignment.id,
+                                  itemType: 'assignment',
+                                  itemTitle: assignment.title,
+                                  itemSubtitle: highlightMeta,
+                                  itemDescription: assignment.description,
+                                  itemAttachments: assignment.attachments,
+                                  initialTab: 'comments',
+                                }),
+                            },
+                            note: {
+                              hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
+                              label: 'Minhas anotações para este trabalho',
+                              onClick: () =>
+                                setActiveInteraction({
+                                  itemId: assignment.id,
+                                  itemType: 'assignment',
+                                  itemTitle: assignment.title,
+                                  itemSubtitle: highlightMeta,
+                                  itemDescription: assignment.description,
+                                  itemAttachments: assignment.attachments,
+                                  initialTab: 'note',
+                                }),
+                            },
+                          }}
+                        />
+                      );
+                    })
+                  }
+                </DisciplineCarousel>
+              )}
+            </div>
+
+            <div className="w-full lg:w-[315px] flex flex-col">
+              {/* LEMBRETES AUTOMÁTICOS (PADRÃO: LISTA — ESTICA NA ALTURA DE AULAS + TRABALHOS) */}
               <DisciplineAutoRemindersBox
                 key={`auto-${autoRemindersRefreshKey}`}
                 discipline={subject}
                 variant="sidebar"
+                className="lg:h-full"
                 personalNotesMap={personalNotesMap}
                 onOpenNote={(rem) =>
                   setActiveInteraction({
@@ -1692,207 +1257,488 @@ const SubjectDetail: React.FC = () => {
                   })
                 }
               />
+            </div>
+          </div>
 
-              {/* TERMÔMETRO SEMANAL */}
+          {/* ================================================================= */}
+          {/* LINHA 4 (PADRÃO HOME): MATERIAIS (660px) + DÚVIDAS (315px)        */}
+          {/* ================================================================= */}
+          <div className="flex flex-col lg:flex-row gap-[24px] lg:gap-[30px] w-full items-stretch">
+            <div className="w-full lg:w-[660px] flex flex-col">
+              {shouldShowSection('materials') && (
+                <DisciplineCarousel
+                  id="section-materials"
+                  title="Materiais"
+                  subtitle="arquivos, slides e leituras"
+                  count={filteredMaterials.length}
+                  itemCount={filteredMaterials.length}
+                  defaultViewMode="cards"
+                  className="lg:h-full"
+                  canAdd={canManage}
+                  addLabel="Adicionar material"
+                  onAdd={() => {
+                    setInitialManagerTab('material');
+                    setIsManagementOpen(true);
+                  }}
+                  emptyIcon={<FileText size={18} strokeWidth={1.7} />}
+                  emptyTitle="Nenhum material disponível"
+                  emptyDescription="Apostilas, slides e links publicados pelo professor aparecerão aqui."
+                >
+                  {(boxView) =>
+                    filteredMaterials.map((file) => {
+                      const r = itemReactions[file.id] || {};
+                      const acks = r.acknowledged || [];
+                      const commentsQty = commentCounts[file.id] || 0;
+                      const personal = personalNotesMap[file.id];
+
+                      return (
+                        <DisciplineSocialCard
+                          key={file.id}
+                          viewMode={boxView}
+                          leading={
+                            <div className="w-7 h-7 rounded-xl bg-sky-50 dark:bg-sky-500/15 border border-sky-200/70 dark:border-sky-400/25 flex items-center justify-center text-sky-600 dark:text-sky-300">
+                              {file.type === 'Slides' ? (
+                                <Paperclip size={13.5} strokeWidth={1.9} />
+                              ) : (
+                                <FileText size={13.5} strokeWidth={1.9} />
+                              )}
+                            </div>
+                          }
+                          metaTop={file.type || 'Material'}
+                          metaSub={file.date || 'Disponível'}
+                          topRightAction={
+                            <button
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                window.open(file.url, '_blank', 'noopener,noreferrer');
+                              }}
+                              aria-label={`Abrir ou baixar ${file.name}`}
+                              title="Abrir / Baixar material"
+                              className={`w-7 h-7 rounded-full bg-slate-100/80 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-colors ${DISCIPLINE_UI.FOCUS_RING}`}
+                            >
+                              <Download size={13} strokeWidth={1.9} />
+                            </button>
+                          }
+                          title={file.name}
+                          participationSummary={buildParticipationSummary({
+                            currentUid: user?.uid,
+                            acks,
+                            commentCount: commentsQty,
+                          })}
+                          personalStatus={personal?.studyStatus}
+                          hasPersonalNote={Boolean(personal?.hasNote)}
+                          onOpenDetails={() =>
+                            setActiveInteraction({
+                              itemId: file.id,
+                              itemType: 'material',
+                              itemTitle: file.name,
+                              itemSubtitle: `${file.type || 'Material'} · ${file.date || 'Disponível'}`,
+                              initialTab: 'note',
+                            })
+                          }
+                          actions={{
+                            acknowledge: {
+                              label: 'Ciente',
+                              count: acks.length,
+                              active: Boolean(user?.uid && acks.includes(user.uid)),
+                              loading: Boolean(pendingReactions[`${file.id}:acknowledged`]),
+                              onClick: () => handleToggleItemReaction(file.id, 'acknowledged'),
+                            },
+                            comment: {
+                              count: commentsQty,
+                              onClick: () =>
+                                setActiveInteraction({
+                                  itemId: file.id,
+                                  itemType: 'material',
+                                  itemTitle: file.name,
+                                  itemSubtitle: `${file.type || 'Material'} · ${file.date || 'Disponível'}`,
+                                  initialTab: 'comments',
+                                }),
+                            },
+                            note: {
+                              hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
+                              label: 'Abrir fichamento privado',
+                              onClick: () =>
+                                setActiveInteraction({
+                                  itemId: file.id,
+                                  itemType: 'material',
+                                  itemTitle: file.name,
+                                  itemSubtitle: `${file.type || 'Material'} · ${file.date || 'Disponível'}`,
+                                  initialTab: 'note',
+                                }),
+                            },
+                          }}
+                        />
+                      );
+                    })
+                  }
+                </DisciplineCarousel>
+              )}
+            </div>
+
+            <div className="w-full lg:w-[315px] flex flex-col">
+              {shouldShowSection('faqs') && (
+                <DisciplineCarousel
+                  id="section-faqs"
+                  title="Dúvidas"
+                  subtitle="perguntas frequentes"
+                  count={filteredFaqs.length}
+                  itemCount={filteredFaqs.length}
+                  variant="sidebar"
+                  defaultViewMode="list"
+                  className="lg:h-full"
+                  canAdd={canManage}
+                  addLabel="Adicionar dúvida ao FAQ"
+                  onAdd={() => {
+                    setInitialManagerTab('faq');
+                    setIsManagementOpen(true);
+                  }}
+                  emptyIcon={<HelpCircle size={18} strokeWidth={1.7} />}
+                  emptyTitle="Nenhuma dúvida registrada"
+                  emptyDescription="Pergunte ao professor ou acompanhe respostas da turma."
+                  headerRightExtra={
+                    !canManage ? (
+                      <button
+                        type="button"
+                        aria-expanded={isAskingFaq}
+                        onClick={() => setIsAskingFaq((v) => !v)}
+                        className={`h-8 px-2.5 rounded-full bg-[#006c55] hover:bg-[#005845] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
+                      >
+                        <HelpCircle size={12} />
+                        <span>Perguntar</span>
+                      </button>
+                    ) : undefined
+                  }
+                  topSlot={
+                    isAskingFaq && !canManage ? (
+                      <form
+                        onSubmit={handleAskFaq}
+                        className="mx-3.5 my-2.5 p-3 rounded-2xl bg-white/90 dark:bg-slate-900/85 border border-slate-200/75 dark:border-white/10 space-y-2"
+                      >
+                        <textarea
+                          rows={2}
+                          value={newFaqQuestion}
+                          onChange={(e) => setNewFaqQuestion(e.target.value)}
+                          placeholder="Escreva sua dúvida para o professor..."
+                          className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#006c55]/30 resize-none"
+                        />
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setIsAskingFaq(false)}
+                            className="h-8 px-2.5 rounded-full text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={!newFaqQuestion.trim() || submittingFaq}
+                            className="h-8 px-3 rounded-full bg-[#006c55] text-white text-[11px] font-semibold disabled:opacity-45"
+                          >
+                            Enviar
+                          </button>
+                        </div>
+                      </form>
+                    ) : undefined
+                  }
+                  bottomSlot={
+                    canManage && replyingFaqId ? (() => {
+                      const targetFaq: any = faqs.find((f) => f.id === replyingFaqId);
+                      if (!targetFaq) return null;
+                      const draft = faqAnswerDrafts[targetFaq.id] || {
+                        answer: targetFaq.answer || '',
+                        isPublic: targetFaq.isPublic !== false,
+                      };
+                      return (
+                        <div className="mx-3.5 my-3 p-3 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/75 dark:border-white/10 space-y-2">
+                          <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 line-clamp-1">
+                            Respondendo: {targetFaq.question}
+                          </p>
+                          <textarea
+                            rows={2}
+                            value={draft.answer}
+                            onChange={(e) =>
+                              setFaqAnswerDrafts((prev) => ({
+                                ...prev,
+                                [targetFaq.id]: { ...draft, answer: e.target.value },
+                              }))
+                            }
+                            placeholder="Escreva a resposta oficial..."
+                            className="w-full p-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none resize-none"
+                          />
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <label className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={draft.isPublic}
+                                onChange={(e) =>
+                                  setFaqAnswerDrafts((prev) => ({
+                                    ...prev,
+                                    [targetFaq.id]: { ...draft, isPublic: e.target.checked },
+                                  }))
+                                }
+                                className="rounded accent-[#006c55]"
+                              />
+                              <Globe size={11} />
+                              Visível para todos
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => handleAnswerFaq(targetFaq.id)}
+                              className="h-8 px-3 rounded-full bg-[#006c55] text-white text-[11px] font-semibold hover:bg-[#005845]"
+                            >
+                              Salvar
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })() : undefined
+                  }
+                >
+                  {(boxView) =>
+                    filteredFaqs.map((item: any) => {
+                      const isPending = item.status === 'pending' || !item.answer;
+                      const r = itemReactions[item.id] || {};
+                      const acks = r.acknowledged || [];
+                      const useful = r.useful || [];
+                      const commentsQty = commentCounts[item.id] || 0;
+                      const personal = personalNotesMap[item.id];
+
+                      return (
+                        <DisciplineSocialCard
+                          key={item.id}
+                          variant="sidebar"
+                          viewMode={boxView}
+                          leading={
+                            <div className="w-7 h-7 rounded-xl bg-violet-50 dark:bg-violet-500/15 border border-violet-200/70 dark:border-violet-400/25 flex items-center justify-center text-violet-600 dark:text-violet-300">
+                              <HelpCircle size={13.5} strokeWidth={1.9} />
+                            </div>
+                          }
+                          metaTop={item.askedByName || 'Dúvida'}
+                          metaSub={item.isPublic === false ? 'Privada' : 'Pública'}
+                          statusLabel={isPending ? 'Pendente' : 'Respondida'}
+                          statusTone={isPending ? 'amber' : 'emerald'}
+                          title={item.question}
+                          description={
+                            item.answer ||
+                            (canManage
+                              ? 'Aguardando sua resposta.'
+                              : 'Aguardando resposta do professor.')
+                          }
+                          personalStatus={personal?.studyStatus}
+                          hasPersonalNote={Boolean(personal?.hasNote)}
+                          extraContent={
+                            canManage ? (
+                              <button
+                                type="button"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setReplyingFaqId(replyingFaqId === item.id ? null : item.id);
+                                }}
+                                className="text-[10.5px] font-semibold text-[#006c55] dark:text-emerald-400 hover:underline"
+                              >
+                                {replyingFaqId === item.id
+                                  ? 'Fechar resposta'
+                                  : item.answer
+                                  ? 'Editar resposta'
+                                  : 'Responder aluno'}
+                              </button>
+                            ) : undefined
+                          }
+                          onOpenDetails={() =>
+                            setActiveInteraction({
+                              itemId: item.id,
+                              itemType: 'faq',
+                              itemTitle: item.question,
+                              itemSubtitle: item.askedByName
+                                ? `Pergunta de ${item.askedByName}`
+                                : 'Pergunta da turma',
+                              itemDescription: item.answer || 'Aguardando resposta do professor.',
+                              initialTab: 'comments',
+                            })
+                          }
+                          actions={{
+                            acknowledge: {
+                              label: 'Ciente',
+                              count: acks.length,
+                              active: Boolean(user?.uid && acks.includes(user.uid)),
+                              loading: Boolean(pendingReactions[`${item.id}:acknowledged`]),
+                              onClick: () => handleToggleItemReaction(item.id, 'acknowledged'),
+                            },
+                            useful: {
+                              count: useful.length,
+                              active: Boolean(user?.uid && useful.includes(user.uid)),
+                              loading: Boolean(pendingReactions[`${item.id}:useful`]),
+                              onClick: () => handleToggleItemReaction(item.id, 'useful'),
+                            },
+                            comment: {
+                              count: commentsQty,
+                              onClick: () =>
+                                setActiveInteraction({
+                                  itemId: item.id,
+                                  itemType: 'faq',
+                                  itemTitle: item.question,
+                                  itemSubtitle: item.askedByName
+                                    ? `Pergunta de ${item.askedByName}`
+                                    : 'Pergunta da turma',
+                                  itemDescription: item.answer || 'Aguardando resposta do professor.',
+                                  initialTab: 'comments',
+                                }),
+                            },
+                          }}
+                        />
+                      );
+                    })
+                  }
+                </DisciplineCarousel>
+              )}
+            </div>
+          </div>
+
+          {/* ================================================================= */}
+          {/* LINHA 5 (PADRÃO HOME): PARTICIPANTES (660px) + TERMÔMETRO (315px) */}
+          {/* ================================================================= */}
+          <div className="flex flex-col lg:flex-row gap-[24px] lg:gap-[30px] w-full items-stretch">
+            <div className="w-full lg:w-[660px] flex flex-col">
+              <DisciplineCarousel
+                id="section-members"
+                title="Participantes"
+                subtitle="conecte-se com colegas da turma"
+                count={members.length}
+                itemCount={members.length}
+                defaultViewMode="cards"
+                allowViewToggle={false}
+                className="lg:h-full"
+                emptyIcon={<Users size={18} strokeWidth={1.7} />}
+                emptyTitle="Nenhum participante matriculado ainda"
+                headerRightExtra={
+                  canManage ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInitialManagerTab('member');
+                        setIsManagementOpen(true);
+                      }}
+                      className={`h-8 px-3 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
+                    >
+                      <UserPlus size={13} />
+                      <span>Convidar</span>
+                    </button>
+                  ) : undefined
+                }
+              >
+                {members.map((student) => (
+                  <div key={student.id} className="snap-start shrink-0">
+                    <ConnectionCard
+                      author={student}
+                      currentUid={user?.uid}
+                      currentUserData={currentUserAuthor}
+                      showRemoveOption={false}
+                    />
+                  </div>
+                ))}
+              </DisciplineCarousel>
+            </div>
+
+            <div className="w-full lg:w-[315px] flex flex-col">
               <section
                 aria-label="Termômetro semanal da turma"
-                className="liquid-glass rounded-[24px] p-4 border border-white/40 dark:border-white/10 shadow-2xl"
+                className="liquid-glass rounded-[24px] p-4 border border-white/40 dark:border-white/10 shadow-xl lg:h-full flex flex-col justify-between"
               >
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <div className="flex items-center gap-1.5">
-                    <Smile size={14} strokeWidth={1.9} className="text-[#006c55] dark:text-emerald-400" />
-                    <h3 className="text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 tracking-[0.16em]">
-                      Termômetro Semanal
-                    </h3>
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <div>
+                      <h2 className="text-[17px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-none">
+                        Termômetro
+                      </h2>
+                      <span className="text-[9.5px] uppercase tracking-[0.22em] font-medium text-[#006c55] dark:text-emerald-400 mt-1 block">
+                        clima semanal da turma
+                      </span>
+                    </div>
+                    {canManage && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#006c55]/10 text-[#006c55] dark:text-emerald-300 tabular-nums shrink-0">
+                        {moodStats.total} {moodStats.total === 1 ? 'resposta' : 'respostas'}
+                      </span>
+                    )}
                   </div>
-                  {canManage && (
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#006c55]/10 text-[#006c55] dark:text-emerald-300 tabular-nums">
-                      {moodStats.total} {moodStats.total === 1 ? 'resposta' : 'respostas'}
-                    </span>
-                  )}
+
+                  <p className="text-[11.5px] font-medium text-slate-500 dark:text-slate-400 leading-snug mt-2 mb-3">
+                    {canManage
+                      ? 'Retorno consolidado de como a turma está se sentindo:'
+                      : 'Como você está se sentindo nesta disciplina hoje?'}
+                  </p>
                 </div>
 
                 {canManage ? (
-                  <>
-                    <p className="text-[11.5px] font-medium text-slate-600 dark:text-slate-300 leading-snug mb-3">
-                      Retorno consolidado de como a turma está se sentindo:
-                    </p>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {(
-                        [
-                          { icon: Smile, label: 'Bem', type: 'happy' as MoodType, color: 'text-emerald-500', bar: 'bg-emerald-500' },
-                          { icon: Meh, label: 'Neutro', type: 'neutral' as MoodType, color: 'text-amber-500', bar: 'bg-amber-500' },
-                          { icon: Frown, label: 'Desmot.', type: 'unmotivated' as MoodType, color: 'text-sky-500', bar: 'bg-sky-500' },
-                          { icon: Angry, label: 'Difícil', type: 'frustrated' as MoodType, color: 'text-rose-500', bar: 'bg-rose-500' },
-                        ]
-                      ).map((item) => {
-                        const stat = moodStats.items[item.type];
-                        return (
-                          <div
-                            key={item.type}
-                            className="flex flex-col items-center gap-1 p-2 rounded-xl border bg-white/80 dark:bg-slate-900/65 border-slate-200/70 dark:border-white/10"
-                            title={`${stat.count} aluno(s) (${stat.percentage}%)`}
-                          >
-                            <item.icon size={17} strokeWidth={1.8} className={item.color} />
-                            <span className="text-[11px] font-bold text-slate-900 dark:text-white tabular-nums leading-none">
-                              {stat.percentage}%
-                            </span>
-                            <div className="w-full h-1 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${item.bar} transition-all duration-300`}
-                                style={{ width: `${stat.percentage}%` }}
-                              />
-                            </div>
-                            <span className="text-[9px] font-medium text-slate-500 dark:text-slate-400">
-                              {item.label}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <p className="text-[12px] font-medium text-slate-700 dark:text-slate-200 leading-snug mb-3">
-                      Como você está se sentindo nesta disciplina hoje?
-                    </p>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {(
-                        [
-                          { icon: Smile, label: 'Bem', type: 'happy' as MoodType, color: 'text-emerald-500' },
-                          { icon: Meh, label: 'Neutro', type: 'neutral' as MoodType, color: 'text-amber-500' },
-                          { icon: Frown, label: 'Desmot.', type: 'unmotivated' as MoodType, color: 'text-sky-500' },
-                          { icon: Angry, label: 'Difícil', type: 'frustrated' as MoodType, color: 'text-rose-500' },
-                        ]
-                      ).map((item) => (
-                        <button
-                          type="button"
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { icon: Smile, label: 'Bem', type: 'happy' as MoodType, color: 'text-emerald-500', bar: 'bg-emerald-500' },
+                        { icon: Meh, label: 'Neutro', type: 'neutral' as MoodType, color: 'text-amber-500', bar: 'bg-amber-500' },
+                        { icon: Frown, label: 'Desmot.', type: 'unmotivated' as MoodType, color: 'text-sky-500', bar: 'bg-sky-500' },
+                        { icon: Angry, label: 'Difícil', type: 'frustrated' as MoodType, color: 'text-rose-500', bar: 'bg-rose-500' },
+                      ]
+                    ).map((item) => {
+                      const stat = moodStats.items[item.type];
+                      return (
+                        <div
                           key={item.type}
-                          aria-pressed={feedback === item.type}
-                          onClick={() => handleSubmitMood(item.type)}
-                          className={`flex flex-col items-center gap-1 p-2 rounded-xl border transition-all ${DISCIPLINE_UI.FOCUS_RING} ${
-                            feedback === item.type
-                              ? 'bg-white dark:bg-slate-800 border-[#006c55] dark:border-emerald-400 shadow-sm'
-                              : 'bg-white/60 dark:bg-slate-900/50 border-slate-200/70 dark:border-white/10 hover:bg-white dark:hover:bg-slate-800'
-                          }`}
+                          className="flex flex-col items-center gap-1 p-2.5 rounded-2xl border bg-white/85 dark:bg-slate-900/65 border-slate-200/70 dark:border-white/10"
+                          title={`${stat.count} aluno(s) (${stat.percentage}%)`}
                         >
                           <item.icon size={17} strokeWidth={1.8} className={item.color} />
-                          <span className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400">
+                          <span className="text-[11px] font-bold text-slate-900 dark:text-white tabular-nums leading-none">
+                            {stat.percentage}%
+                          </span>
+                          <div className="w-full h-1 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${item.bar} transition-all duration-300`}
+                              style={{ width: `${stat.percentage}%` }}
+                            />
+                          </div>
+                          <span className="text-[9px] font-medium text-slate-500 dark:text-slate-400">
                             {item.label}
                           </span>
-                        </button>
-                      ))}
-                    </div>
-                  </>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { icon: Smile, label: 'Bem', type: 'happy' as MoodType, color: 'text-emerald-500' },
+                        { icon: Meh, label: 'Neutro', type: 'neutral' as MoodType, color: 'text-amber-500' },
+                        { icon: Frown, label: 'Desmot.', type: 'unmotivated' as MoodType, color: 'text-sky-500' },
+                        { icon: Angry, label: 'Difícil', type: 'frustrated' as MoodType, color: 'text-rose-500' },
+                      ]
+                    ).map((item) => (
+                      <button
+                        type="button"
+                        key={item.type}
+                        aria-pressed={feedback === item.type}
+                        onClick={() => handleSubmitMood(item.type)}
+                        className={`flex flex-col items-center gap-1.5 p-2.5 rounded-2xl border transition-all ${DISCIPLINE_UI.FOCUS_RING} ${
+                          feedback === item.type
+                            ? 'bg-white dark:bg-slate-800 border-[#006c55] dark:border-emerald-400 shadow-sm'
+                            : 'bg-white/65 dark:bg-slate-900/50 border-slate-200/70 dark:border-white/10 hover:bg-white dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <item.icon size={18} strokeWidth={1.8} className={item.color} />
+                        <span className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400">
+                          {item.label}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 )}
               </section>
-            </aside>
+            </div>
           </div>
         </>
-      )}
-
-      {/* MODAL DE DETALHES DO CONTEÚDO ("Ver detalhes") */}
-      {detailModal && (
-        <div
-          className="fixed inset-0 z-[115] bg-slate-950/50 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setDetailModal(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full sm:max-w-lg bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-t-[28px] sm:rounded-[28px] border border-white/50 dark:border-white/10 shadow-2xl p-5 space-y-4 max-h-[85dvh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200/70 dark:border-white/10">
-              <div className="min-w-0">
-                <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#006c55] dark:text-emerald-400">
-                  {detailModal.categoryLabel}
-                </span>
-                <h3 className="text-[16px] font-semibold text-slate-900 dark:text-white leading-snug mt-0.5">
-                  {detailModal.title}
-                </h3>
-                {detailModal.subtitle && (
-                  <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    {detailModal.subtitle}
-                  </p>
-                )}
-              </div>
-              <button
-                type="button"
-                aria-label="Fechar detalhes"
-                onClick={() => setDetailModal(null)}
-                className="w-9 h-9 rounded-full bg-slate-100 dark:bg-white/10 text-slate-500 flex items-center justify-center shrink-0"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {detailModal.description && (
-              <p className="text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
-                {detailModal.description}
-              </p>
-            )}
-
-            {detailModal.attachments && detailModal.attachments.length > 0 && (
-              <div className="space-y-1.5">
-                <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                  Anexos
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {detailModal.attachments.map((att, idx) => (
-                    <a
-                      key={idx}
-                      href={att.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-[#006c55] dark:text-emerald-300 hover:underline"
-                    >
-                      <Paperclip size={12} />
-                      <span>{att.name}</span>
-                    </a>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-center gap-2 pt-2 border-t border-slate-200/70 dark:border-white/10">
-              <button
-                type="button"
-                onClick={() => {
-                  const target = detailModal;
-                  setDetailModal(null);
-                  setActiveInteraction({
-                    itemId: target.itemId,
-                    itemType: target.itemType,
-                    itemTitle: target.title,
-                    initialTab: 'comments',
-                  });
-                }}
-                className="flex-1 min-h-[40px] rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
-              >
-                <MessageCircle size={14} />
-                <span>Discussão da turma</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = detailModal;
-                  setDetailModal(null);
-                  setActiveInteraction({
-                    itemId: target.itemId,
-                    itemType: target.itemType,
-                    itemTitle: target.title,
-                    initialTab: 'note',
-                  });
-                }}
-                className="flex-1 min-h-[40px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
-              >
-                <CheckCircle2 size={14} />
-                <span>Minha organização</span>
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {/* MODAL DE GERENCIAMENTO RESPONSIVO */}
@@ -1919,6 +1765,9 @@ const SubjectDetail: React.FC = () => {
           itemId={activeInteraction.itemId}
           itemType={activeInteraction.itemType}
           itemTitle={activeInteraction.itemTitle}
+          itemSubtitle={activeInteraction.itemSubtitle}
+          itemDescription={activeInteraction.itemDescription}
+          itemAttachments={activeInteraction.itemAttachments}
           initialTab={activeInteraction.initialTab}
           isTeacher={canManage}
           onCommentAdded={handleCommentAdded}

@@ -218,7 +218,7 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
   // Modo individual na página de disciplina: usa DisciplineCarousel + DisciplineSocialCard
   if (isSingleMode) {
     return (
-      <div className={`relative ${className || ''}`}>
+      <div className={`relative flex flex-col ${className || ''}`}>
         <DisciplineCarousel
           title="Lembretes"
           subtitle="alterações desta disciplina"
@@ -226,6 +226,8 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
           loading={loading}
           itemCount={filteredItems.length}
           variant={variant}
+          defaultViewMode="list"
+          className="h-full"
           emptyIcon={<Bell size={18} strokeWidth={1.7} />}
           emptyTitle="Sem alterações recentes"
           emptyDescription="Mudanças em aulas, entregas, provas e materiais aparecem aqui automaticamente."
@@ -236,69 +238,65 @@ const DisciplineAutoRemindersBox: React.FC<DisciplineAutoRemindersBoxProps> = ({
               disabled={refreshing}
               aria-label="Atualizar lembretes"
               title="Atualizar lembretes"
-              className={`w-9 h-9 rounded-full bg-white/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 border border-slate-200/75 dark:border-white/10 flex items-center justify-center transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
+              className={`w-8 h-8 rounded-full bg-white/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 border border-slate-200/75 dark:border-white/10 flex items-center justify-center transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
             >
-              <RefreshCw size={14} strokeWidth={1.9} className={refreshing ? 'animate-spin' : ''} />
+              <RefreshCw size={13.5} strokeWidth={1.9} className={refreshing ? 'animate-spin' : ''} />
             </button>
           }
         >
-          {filteredItems.map((item) => {
-            const meta = CATEGORY_META[item.category] || CATEGORY_META.update;
-            const reactionDocId = `rem_${item.id}`;
-            const r = reactionsMap[reactionDocId] || {};
-            const ackList = r.acknowledged || [];
-            const personal = personalNotesMap[reactionDocId];
+          {(viewMode) =>
+            filteredItems.map((item) => {
+              const meta = CATEGORY_META[item.category] || CATEGORY_META.update;
+              const CategoryIcon = meta.icon;
+              const reactionDocId = `rem_${item.id}`;
+              const r = reactionsMap[reactionDocId] || {};
+              const ackList = r.acknowledged || [];
+              const personal = personalNotesMap[reactionDocId];
 
-            return (
-              <DisciplineSocialCard
-                key={item.id}
-                variant={variant}
-                leading={
-                  <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 text-[#006c55] dark:text-emerald-400 flex items-center justify-center">
-                    <Bell size={14} strokeWidth={1.9} />
-                  </div>
-                }
-                metaTop={meta.label}
-                metaSub={formatRelative(item.createdAt)}
-                statusLabel={meta.label}
-                statusTone={
-                  item.category === 'assignment'
-                    ? 'amber'
-                    : item.category === 'evaluation'
-                    ? 'rose'
-                    : item.category === 'lesson'
-                    ? 'emerald'
-                    : 'neutral'
-                }
-                title={item.title}
-                description={item.message}
-                participationSummary={buildParticipationSummary({
-                  currentUid: user?.uid,
-                  acks: ackList,
-                })}
-                personalStatus={personal?.studyStatus}
-                hasPersonalNote={Boolean(personal?.hasNote)}
-                onOpenDetails={() => setSelectedItem(item)}
-                actions={{
-                  acknowledge: {
-                    mode: 'ack',
-                    label: 'Ciente',
-                    count: ackList.length,
-                    active: Boolean(user?.uid && ackList.includes(user.uid)),
-                    loading: Boolean(pendingKeys[`${reactionDocId}:acknowledged`]),
-                    onClick: () => handleToggleReminderReaction(null, item, 'acknowledged'),
-                  },
-                  note: onOpenNote
-                    ? {
-                        hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
-                        label: 'Minha organização sobre este lembrete',
-                        onClick: () => onOpenNote(item),
-                      }
-                    : undefined,
-                }}
-              />
-            );
-          })}
+              return (
+                <DisciplineSocialCard
+                  key={item.id}
+                  variant={variant}
+                  viewMode={viewMode}
+                  leading={
+                    <div
+                      className={`w-7 h-7 rounded-xl border flex items-center justify-center ${meta.pill}`}
+                    >
+                      <CategoryIcon size={13.5} strokeWidth={1.9} />
+                    </div>
+                  }
+                  metaTop={formatRelative(item.createdAt)}
+                  statusLabel={meta.label}
+                  statusTone={
+                    item.category === 'assignment'
+                      ? 'amber'
+                      : item.category === 'evaluation'
+                      ? 'rose'
+                      : item.category === 'lesson'
+                      ? 'emerald'
+                      : 'neutral'
+                  }
+                  title={item.title}
+                  description={item.message}
+                  participationSummary={buildParticipationSummary({
+                    currentUid: user?.uid,
+                    acks: ackList,
+                  })}
+                  personalStatus={personal?.studyStatus}
+                  hasPersonalNote={Boolean(personal?.hasNote)}
+                  actions={{
+                    acknowledge: {
+                      label: 'Ciente',
+                      count: ackList.length,
+                      active: Boolean(user?.uid && ackList.includes(user.uid)),
+                      loading: Boolean(pendingKeys[`${reactionDocId}:acknowledged`]),
+                      onClick: () => handleToggleReminderReaction(null, item, 'acknowledged'),
+                    },
+                  }}
+                />
+              );
+            })
+          }
         </DisciplineCarousel>
 
         <AnimatePresence>

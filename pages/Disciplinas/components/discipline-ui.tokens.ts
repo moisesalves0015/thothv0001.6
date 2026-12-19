@@ -5,6 +5,7 @@
  */
 
 export type PersonalStudyStatus = 'to_study' | 'reviewing' | 'mastered';
+export type DisciplineViewMode = 'cards' | 'list';
 
 export type DisciplineItemType =
   | 'material'
@@ -23,25 +24,25 @@ export interface PersonalNoteSummary {
 }
 
 export const DISCIPLINE_UI = {
-  /** Largura única e previsível para cards do feed principal (mobile: 100vw - 32px até 320px; desktop: 320px) */
-  CARD_WIDTH_MAIN: 'w-[min(calc(100vw-32px),320px)] sm:w-[320px]',
-  /** Largura adaptada exclusivamente para a coluna lateral estreita no desktop (315px) */
-  CARD_WIDTH_SIDEBAR: 'w-[min(calc(100vw-32px),300px)] sm:w-[300px] lg:w-[276px]',
-  /** Altura mínima consistente para alinhar fileiras horizontais */
-  CARD_MIN_HEIGHT: 'min-h-[214px]',
+  /** Largura padronizada para caber 2 cards confortavelmente na coluna principal de 660px */
+  CARD_WIDTH_MAIN: 'w-[min(calc(100vw-32px),304px)] sm:w-[304px]',
+  /** Largura adaptada para a coluna lateral estreita no desktop (315px) */
+  CARD_WIDTH_SIDEBAR: 'w-[min(calc(100vw-32px),280px)] sm:w-[280px] lg:w-[282px]',
+  /** Altura mínima enxuta e proporcional (sem espaço morto vertical) */
+  CARD_MIN_HEIGHT: 'min-h-[168px]',
   /** Superfície editorial padrão herdada do PostCard da Home */
   CARD_SURFACE:
-    'thoth-card-surface select-none flex-shrink-0 snap-center sm:snap-start flex flex-col justify-between bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-[22px] p-4 border border-slate-200/70 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition-all duration-200',
-  /** Container de seção padrão */
+    'thoth-card-surface select-none flex-shrink-0 snap-center sm:snap-start flex flex-col justify-between bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-[22px] p-4 border border-slate-200/75 dark:border-white/[0.09] shadow-[0_2px_10px_-4px_rgba(15,23,42,0.07)] hover:shadow-[0_12px_28px_-14px_rgba(0,108,85,0.2)] hover:border-slate-300/90 dark:hover:border-white/20 transition-all duration-200',
+  /** Container de seção padrão (espelho exato das caixas da Home) */
   SECTION_SHELL:
-    'liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-2xl',
+    'liquid-glass rounded-[24px] overflow-hidden border border-white/40 dark:border-white/10 shadow-xl flex flex-col',
   /** Espaçamento padrão do viewport horizontal */
   CAROUSEL_TRACK:
-    'px-4 pb-4 pt-1.5 flex items-stretch gap-3.5 overflow-x-auto snap-x snap-mandatory no-scrollbar touch-pan-x touch-pan-y',
+    'px-4 pb-4 pt-1 flex items-stretch gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar touch-pan-x touch-pan-y',
   /** Padrão de ícones de interação */
-  ICON_SIZE: 14,
+  ICON_SIZE: 13.5,
   ICON_STROKE: 1.9,
-  /** Área clicável mínima de 36x36px para acessibilidade e toque mobile */
+  /** Área clicável acessível e compacta */
   TOUCH_TARGET: 'min-w-[36px] min-h-[36px]',
   /** Foco visível acessível */
   FOCUS_RING:

@@ -10,16 +10,15 @@ export interface ReactionButtonProps {
   loading?: boolean;
   disabled?: boolean;
   activeClassName?: string;
-  hideLabelOnMobile?: boolean;
+  showLabel?: boolean;
   ariaLabel?: string;
   onClick: () => void;
 }
 
 /**
- * Botão padronizado de reação/ação social da disciplina:
- * - Área clicável mínima de 36x36px
- * - Estados completos: padrão, hover, focus-visible, pressed, ativo, loading e desabilitado
- * - Acessibilidade: aria-label, title e aria-pressed
+ * Botão compacto e acessível de reação/ação da disciplina:
+ * - Nunca ultrapassa a margem do card em nenhum breakpoint
+ * - Acessibilidade completa: aria-label, title, aria-pressed e foco visível
  * - Bloqueia propagação para não acionar clique/arraste do card pai
  */
 const ReactionButton: React.FC<ReactionButtonProps> = ({
@@ -30,7 +29,7 @@ const ReactionButton: React.FC<ReactionButtonProps> = ({
   loading = false,
   disabled = false,
   activeClassName = 'text-[#006c55] dark:text-emerald-400 font-semibold',
-  hideLabelOnMobile = false,
+  showLabel = false,
   ariaLabel,
   onClick,
 }) => {
@@ -48,18 +47,16 @@ const ReactionButton: React.FC<ReactionButtonProps> = ({
         e.stopPropagation();
         if (!isDisabled) onClick();
       }}
-      className={`${DISCIPLINE_UI.TOUCH_TARGET} ${DISCIPLINE_UI.FOCUS_RING} inline-flex items-center justify-center gap-1.5 px-2 rounded-full text-[11px] transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none ${
+      className={`h-7 min-w-[28px] ${DISCIPLINE_UI.FOCUS_RING} inline-flex items-center justify-center gap-1 px-2 rounded-full text-[10.5px] whitespace-nowrap transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none ${
         active
-          ? activeClassName
-          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-medium'
+          ? `${activeClassName} bg-[#006c55]/[0.08] dark:bg-emerald-500/15`
+          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] font-medium'
       }`}
     >
       <span className="inline-flex items-center justify-center shrink-0" aria-hidden="true">
         {loading ? <Loader2 size={DISCIPLINE_UI.ICON_SIZE} className="animate-spin" /> : icon}
       </span>
-      <span className={hideLabelOnMobile ? 'hidden sm:inline leading-none' : 'leading-none'}>
-        {label}
-      </span>
+      {showLabel && <span className="leading-none">{label}</span>}
       {typeof count === 'number' && count > 0 && (
         <span className="text-[11px] font-semibold tabular-nums leading-none">{count}</span>
       )}

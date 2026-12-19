@@ -1,31 +1,34 @@
 import React from 'react';
-import { Heart, CheckCircle2, Lightbulb, MessageCircle, Bookmark } from 'lucide-react';
+import { CheckCircle2, Lightbulb, MessageCircle, NotebookPen, Share2 } from 'lucide-react';
 import { DISCIPLINE_UI } from './discipline-ui.tokens';
 import ReactionButton from './ReactionButton';
 
 export interface DisciplineCardActionsConfig {
-  /** Slot 1: Curtir (Heart) */
-  like?: {
-    count: number;
-    active: boolean;
-    loading?: boolean;
-    onClick: () => void;
-  };
-  /** Slot 2: Ciente/Entendi (CheckCircle2) — ou Útil (Lightbulb) quando mode='useful' */
+  /** Padrão universal em todos os conteúdos: Ciente (CheckCircle2) */
   acknowledge?: {
-    mode?: 'ack' | 'useful';
     label?: string;
     count: number;
     active: boolean;
     loading?: boolean;
     onClick: () => void;
   };
-  /** Slot 3: Comentar (MessageCircle) */
+  /** Reação específica para Dúvidas: Útil (Lightbulb) */
+  useful?: {
+    count: number;
+    active: boolean;
+    loading?: boolean;
+    onClick: () => void;
+  };
+  /** Discussão contextual da turma (apenas nos tipos pertinentes) */
   comment?: {
     count: number;
     onClick: () => void;
   };
-  /** Slot 4: Minha nota / organização privada (Bookmark) */
+  /** Compartilhamento rápido (ex: Avisos oficiais) */
+  share?: {
+    onClick: () => void;
+  };
+  /** Organização pessoal privada (NotebookPen em vez de ícone de salvar) */
   note?: {
     hasSavedState?: boolean;
     label?: string;
@@ -35,77 +38,68 @@ export interface DisciplineCardActionsConfig {
 
 interface DisciplineCardActionsProps {
   actions: DisciplineCardActionsConfig;
+  compact?: boolean;
 }
 
 /**
- * Barra de ações social padronizada (inspirada no dock em pílula do PostCard da Home).
- * Mantém a ordem fixa:
- * 1. Curtir (Heart)
- * 2. Ciente (CheckCircle2) ou Útil (Lightbulb)
- * 3. Comentar (MessageCircle)
- * 4. Nota / Organização privada (Bookmark, separado à direita)
+ * Barra de ações contextual por tipo de conteúdo (sem overflow no desktop ou mobile):
+ * - Compartilha "Ciente" (CheckCircle2) como base universal
+ * - Cada tipo recebe apenas as ações pertinentes (Comentar, Útil, Compartilhar, Nota)
+ * - Ícone de Nota atualizado para NotebookPen (caderno de anotações/fichamento)
  */
-const DisciplineCardActions: React.FC<DisciplineCardActionsProps> = ({ actions }) => {
-  const { like, acknowledge, comment, note } = actions;
+const DisciplineCardActions: React.FC<DisciplineCardActionsProps> = ({
+  actions,
+  compact = false,
+}) => {
+  const { acknowledge, useful, comment, share, note } = actions;
 
-  const isUsefulMode = acknowledge?.mode === 'useful';
-  const secondSlotLabel = acknowledge?.label || (isUsefulMode ? 'Útil' : 'Ciente');
-
-  const socialButtons: React.ReactNode[] = [];
-
-  if (like) {
-    socialButtons.push(
-      <ReactionButton
-        key="like"
-        icon={
-          <Heart
-            size={DISCIPLINE_UI.ICON_SIZE}
-            strokeWidth={DISCIPLINE_UI.ICON_STROKE}
-            fill={like.active ? 'currentColor' : 'none'}
-          />
-        }
-        label="Curtir"
-        count={like.count}
-        active={like.active}
-        loading={like.loading}
-        activeClassName="text-rose-600 dark:text-rose-400 font-semibold"
-        hideLabelOnMobile
-        onClick={like.onClick}
-      />
-    );
-  }
+  const leftButtons: React.ReactNode[] = [];
 
   if (acknowledge) {
-    socialButtons.push(
+    leftButtons.push(
       <ReactionButton
         key="ack"
         icon={
-          isUsefulMode ? (
-            <Lightbulb
-              size={DISCIPLINE_UI.ICON_SIZE}
-              strokeWidth={DISCIPLINE_UI.ICON_STROKE}
-              fill={acknowledge.active ? 'currentColor' : 'none'}
-            />
-          ) : (
-            <CheckCircle2
-              size={DISCIPLINE_UI.ICON_SIZE}
-              strokeWidth={DISCIPLINE_UI.ICON_STROKE}
-            />
-          )
+          <CheckCircle2
+            size={DISCIPLINE_UI.ICON_SIZE}
+            strokeWidth={DISCIPLINE_UI.ICON_STROKE}
+          />
         }
-        label={secondSlotLabel}
+        label={acknowledge.label || 'Ciente'}
         count={acknowledge.count}
         active={acknowledge.active}
         loading={acknowledge.loading}
+        showLabel={!compact || acknowledge.count === 0}
         activeClassName="text-[#006c55] dark:text-emerald-400 font-semibold"
-        hideLabelOnMobile
         onClick={acknowledge.onClick}
       />
     );
   }
 
+  if (useful) {
+    leftButtons.push(
+      <ReactionButton
+        key="useful"
+        icon={
+          <Lightbulb
+            size={DISCIPLINE_UI.ICON_SIZE}
+            strokeWidth={DISCIPLINE_UI.ICON_STROKE}
+            fill={useful.active ? 'currentColor' : 'none'}
+          />
+        }
+        label="Útil"
+        count={useful.count}
+        active={useful.active}
+        loading={useful.loading}
+        showLabel={!compact && useful.count === 0}
+        activeClassName="text-amber-600 dark:text-amber-400 font-semibold"
+        onClick={useful.onClick}
+      />
+    );
+  }
+
   if (comment) {
-    socialButtons.push(
+    leftButtons.push(
       <ReactionButton
         key="comment"
         icon={
@@ -116,31 +110,59 @@ const DisciplineCardActions: React.FC<DisciplineCardActionsProps> = ({ actions }
         }
         label="Comentar"
         count={comment.count}
-        hideLabelOnMobile
+        showLabel={false}
         onClick={comment.onClick}
       />
     );
   }
 
+  if (share) {
+    leftButtons.push(
+      <ReactionButton
+        key="share"
+        icon={
+          <Share2
+            size={DISCIPLINE_UI.ICON_SIZE}
+            strokeWidth={DISCIPLINE_UI.ICON_STROKE}
+          />
+        }
+        label="Compartilhar"
+        showLabel={false}
+        onClick={share.onClick}
+      />
+    );
+  }
+
   return (
-    <div className="flex items-center justify-between gap-2 pt-2.5 mt-3 border-t border-slate-100 dark:border-white/10">
-      {/* Dock em pílula unificado (espelho do PostCard da Home) */}
+    <div
+      className={`w-full max-w-full overflow-hidden flex items-center justify-between gap-2 ${
+        compact ? 'pt-0.5' : 'pt-2.5 mt-3 border-t border-slate-100/90 dark:border-white/[0.07]'
+      }`}
+    >
+      {/* Dock em pílula no modo Cards (espelho do PostCard da Home); inline leve no modo Lista */}
       <div
         role="group"
-        aria-label="Ações sociais do conteúdo"
-        className="inline-flex items-center gap-0.5 px-1.5 rounded-full bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200/60 dark:border-white/10"
+        aria-label="Ações do conteúdo"
+        className={
+          compact
+            ? 'inline-flex items-center gap-1 min-w-0 max-w-full overflow-hidden -ml-1.5'
+            : 'inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200/60 dark:border-white/10 min-w-0 max-w-full overflow-hidden'
+        }
       >
-        {socialButtons.map((btn, idx) => (
+        {leftButtons.map((btn, idx) => (
           <React.Fragment key={idx}>
-            {idx > 0 && (
-              <span className="w-px h-3.5 bg-slate-200/90 dark:bg-white/10 shrink-0" aria-hidden="true" />
+            {!compact && idx > 0 && (
+              <span
+                className="w-px h-3 bg-slate-200/90 dark:bg-white/10 shrink-0"
+                aria-hidden="true"
+              />
             )}
             {btn}
           </React.Fragment>
         ))}
       </div>
 
-      {/* Área pessoal claramente separada à direita */}
+      {/* Ação de Nota / Organização Privada com ícone NotebookPen */}
       {note && (
         <button
           type="button"
@@ -150,21 +172,22 @@ const DisciplineCardActions: React.FC<DisciplineCardActionsProps> = ({ actions }
             note.onClick();
           }}
           aria-pressed={Boolean(note.hasSavedState)}
-          aria-label={note.label || 'Minha nota privada'}
-          title={note.label || 'Minha nota privada'}
-          className={`${DISCIPLINE_UI.TOUCH_TARGET} ${DISCIPLINE_UI.FOCUS_RING} inline-flex items-center justify-center gap-1.5 px-2.5 rounded-full border text-[11px] font-semibold transition-all active:scale-95 shrink-0 ${
+          aria-label={note.label || 'Minhas anotações privadas'}
+          title={note.label || 'Minhas anotações privadas'}
+          className={`h-7 min-w-[28px] ${DISCIPLINE_UI.FOCUS_RING} inline-flex items-center justify-center gap-1 px-2.5 rounded-full border text-[10.5px] font-semibold transition-all active:scale-95 shrink-0 ${
             note.hasSavedState
               ? 'bg-[#006c55]/10 dark:bg-emerald-500/15 border-[#006c55]/30 dark:border-emerald-400/35 text-[#006c55] dark:text-emerald-300'
+              : compact
+              ? 'bg-transparent border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-[#006c55] dark:hover:text-emerald-400'
               : 'bg-slate-100/80 dark:bg-slate-900/70 border-slate-200/60 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 hover:border-[#006c55]/35'
           }`}
         >
-          <Bookmark
+          <NotebookPen
             size={DISCIPLINE_UI.ICON_SIZE}
             strokeWidth={DISCIPLINE_UI.ICON_STROKE}
-            fill={note.hasSavedState ? 'currentColor' : 'none'}
             aria-hidden="true"
           />
-          <span className="hidden sm:inline leading-none">Nota</span>
+          {!compact && <span className="leading-none">Nota</span>}
         </button>
       )}
     </div>
