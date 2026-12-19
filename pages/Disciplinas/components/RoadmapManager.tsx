@@ -24,6 +24,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../../firebase';
 import { useAuth } from '../../../contexts/AuthContext';
 import { DisciplineService } from '../../../modules/discipline/discipline.service';
+import { renderPdfFileFirstPageBlob } from '../../../modules/discipline/pdf-cover.utils';
 import { SearchService } from '../../../modules/search/search.service';
 import { StorageService } from '../../../modules/storage/storage.service';
 import { resolveUserAvatar } from '../../../modules/user/avatar.utils';
@@ -108,7 +109,7 @@ const RoadmapManager: React.FC<RoadmapManagerProps> = ({
   const [loadingMembersSearch, setLoadingMembersSearch] = useState(false);
   const [selectedNewMembers, setSelectedNewMembers] = useState<Author[]>([]);
   const [files, setFiles] = useState<
-    { name: string; url: string; type: 'mandatory' | 'complementary' | 'normal' }[]
+    { name: string; url: string; coverUrl?: string; type: 'mandatory' | 'complementary' | 'normal' }[]
   >([]);
 
   const existingMemberIds = useMemo(() => new Set(members.map((m) => m.id)), [members]);
@@ -190,9 +191,24 @@ const RoadmapManager: React.FC<RoadmapManagerProps> = ({
     if (!file) return;
     try {
       setUploading(true);
-      const path = `disciplines/${disciplineId}/materials/${Date.now()}_${file.name}`;
+      const ts = Date.now();
+      const path = `disciplines/${disciplineId}/materials/${ts}_${file.name}`;
       const url = await StorageService.uploadFile(path, file);
-      setFiles((prev) => [...prev, { name: file.name, url, type: fileType }]);
+
+      // Gera automaticamente a imagem da 1ª página (PDF ou imagem) para capa do livro sem depender de CORS
+      let coverUrl: string | undefined;
+      if (file.type.startsWith('image/')) {
+        coverUrl = url;
+      } else {
+        const coverBlob = await renderPdfFileFirstPageBlob(file).catch(() => null);
+        if (coverBlob) {
+          const coverFile = new File([coverBlob], `${ts}_cover.jpg`, { type: 'image/jpeg' });
+          const coverPath = `disciplines/${disciplineId}/materials/covers/${ts}_cover.jpg`;
+          coverUrl = await StorageService.uploadFile(coverPath, coverFile).catch(() => undefined);
+        }
+      }
+
+      setFiles((prev) => [...prev, { name: file.name, url, coverUrl, type: fileType }]);
       toast.success(`Arquivo "${file.name}" anexado!`);
     } catch (error) {
       console.error('Error uploading file:', error);
@@ -275,7 +291,8 @@ const RoadmapManager: React.FC<RoadmapManagerProps> = ({
             type: 'PDF',
             date: new Date().toLocaleDateString('pt-BR'),
             url: file.url,
-          });
+            ...(file.coverUrl ? { coverUrl: file.coverUrl } : {}),
+          } as any);
         }
         toast.success('Aula publicada no roteiro!');
       } else if (activeTab === 'assignment') {
@@ -318,7 +335,8 @@ const RoadmapManager: React.FC<RoadmapManagerProps> = ({
             type: materialCategory,
             date: new Date().toLocaleDateString('pt-BR'),
             url: file.url,
-          });
+            ...(file.coverUrl ? { coverUrl: file.coverUrl } : {}),
+          } as any);
         }
         if (materialExternalUrl.trim()) {
           await DisciplineService.addMaterial(disciplineId, {

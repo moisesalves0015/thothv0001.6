@@ -1,20 +1,30 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Reorder, AnimatePresence, motion } from 'framer-motion';
 import {
   BookOpen,
   Calendar as CalendarIcon,
+  Check,
+  CheckSquare,
+  ChevronDown,
+  ChevronLeft,
+  ChevronUp,
   CornerDownRight,
   FileText,
   Flag,
   GripVertical,
+  Heading2,
   HelpCircle,
+  List,
+  Loader2,
   Lock,
+  Maximize2,
   Megaphone,
+  Minimize2,
   NotebookPen,
-  Pencil,
   Plus,
-  Save,
+  Quote,
   Search,
+  SlidersHorizontal,
   Target,
   Trash2,
   X,
@@ -31,7 +41,6 @@ import { DisciplineService } from '../../../modules/discipline/discipline.servic
 import {
   DISCIPLINE_UI,
   DisciplineItemType,
-  PERSONAL_STATUS_META,
   PersonalNoteSummary,
   PersonalStudyStatus,
 } from './discipline-ui.tokens';
@@ -49,7 +58,15 @@ interface DisciplineMyNotesWorkspaceProps {
   onNotesMapChange: React.Dispatch<React.SetStateAction<Record<string, PersonalNoteSummary>>>;
 }
 
-type OriginFilter = 'all' | 'lesson' | 'assignment' | 'evaluation' | 'material' | 'faq' | 'announcement' | 'custom';
+type OriginFilter =
+  | 'all'
+  | 'lesson'
+  | 'material'
+  | 'assignment'
+  | 'evaluation'
+  | 'faq'
+  | 'announcement'
+  | 'custom';
 type StatusFilter = 'all' | 'priority' | PersonalStudyStatus;
 
 interface EnrichedNoteItem {
@@ -72,9 +89,9 @@ const ORIGIN_META: Record<
   { label: string; icon: React.ComponentType<any> }
 > = {
   lesson: { label: 'Aula', icon: BookOpen },
+  material: { label: 'Livro / Material', icon: FileText },
   assignment: { label: 'Trabalho', icon: Target },
   evaluation: { label: 'Avaliação', icon: CalendarIcon },
-  material: { label: 'Material', icon: FileText },
   faq: { label: 'Dúvida', icon: HelpCircle },
   announcement: { label: 'Aviso', icon: Megaphone },
   reminder: { label: 'Notificação', icon: Megaphone },
@@ -87,12 +104,18 @@ const STATUS_CHOICES: Array<{ id: PersonalStudyStatus; label: string }> = [
   { id: 'mastered', label: 'Dominado' },
 ];
 
+function formatShortDate(ts?: number): string {
+  if (!ts) return '';
+  return new Date(ts).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+}
+
 /**
- * Workspace pessoal "Minhas notas" da disciplina (estilo Apple Notes / Notion):
- * - Visão consolidada de todas as anotações do período, identificando exatamente a origem
- *   (Aula, Trabalho, Avaliação, Material, Dúvida, Aviso ou Nota livre)
- * - Arrastar para reordenar (Reorder.Group), priorizar, editar inline, mudar status e criar
- *   "notas das notas" (subnotas derivadas) ou notas livres da disciplina
+ * Workspace profissional de Notas da Disciplina (estilo Apple Notes / Bear / Craft):
+ * - Layout Master-Detail (lista lateral arrastável + canvas editorial profissional)
+ * - Painel de filtros retrátil (abre/fecha sob demanda — sem poluição visual)
+ * - Modo Foco (expande o editor para 100% da largura, recolhendo a lista lateral)
+ * - Barra de formatação rápida (Título, Lista, Checklist, Citação) + autosave silencioso
+ * - Gaveta retrátil de Subnotas ("notas das notas") conectada ao rodapé do documento
  */
 const DisciplineMyNotesWorkspace: React.FC<DisciplineMyNotesWorkspaceProps> = ({
   disciplineId,
@@ -109,27 +132,27 @@ const DisciplineMyNotesWorkspace: React.FC<DisciplineMyNotesWorkspaceProps> = ({
   const [originFilter, setOriginFilter] = useState<OriginFilter>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [searchTerm, setSearchTerm] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
-  // Criação de nota livre
-  const [isCreatingFree, setIsCreatingFree] = useState(false);
-  const [freeTitle, setFreeTitle] = useState('');
-  const [freeContent, setFreeContent] = useState('');
-  const [freePriority, setFreePriority] = useState<'normal' | 'high'>('normal');
-  const [savingFree, setSavingFree] = useState(false);
+  // Master-Detail & Modo Foco
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const [isFocusExpanded, setIsFocusExpanded] = useState(false);
+  const [mobileShowEditor, setMobileShowEditor] = useState(false);
 
-  // Edição inline
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editContent, setEditContent] = useState('');
-  const [savingEdit, setSavingEdit] = useState(false);
+  // Estado do editor ativo + autosave
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftContent, setDraftContent] = useState('');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const autosaveTimerRef = useRef<number | null>(null);
 
-  // Subnota ("nota da nota")
-  const [subnoteParentId, setSubnoteParentId] = useState<string | null>(null);
+  // Subnotas retráteis ("notas das notas")
+  const [subnotesExpanded, setSubnotesExpanded] = useState(false);
   const [subnoteTitle, setSubnoteTitle] = useState('');
   const [subnoteContent, setSubnoteContent] = useState('');
   const [savingSubnote, setSavingSubnote] = useState(false);
 
-  // Mapa de resolução de origem real dos itens da disciplina
+  // Mapa de resolução da origem real (Aula, Livro/Material, Trabalho, Avaliação, Aviso, Dúvida)
   const originLookup = useMemo(() => {
     const map: Record<string, { itemType: DisciplineItemType; title: string; sub?: string }> = {};
     lessons.forEach((l, i) => {
@@ -137,6 +160,13 @@ const DisciplineMyNotesWorkspace: React.FC<DisciplineMyNotesWorkspaceProps> = ({
         itemType: 'lesson',
         title: l.title,
         sub: `Aula ${String(i + 1).padStart(2, '0')}${l.date ? ` · ${l.date}` : ''}`,
+      };
+    });
+    materials.forEach((m) => {
+      map[m.id] = {
+        itemType: 'material',
+        title: m.name,
+        sub: m.type || 'Livro / PDF',
       };
     });
     assignments.forEach((a) => {
@@ -154,13 +184,6 @@ const DisciplineMyNotesWorkspace: React.FC<DisciplineMyNotesWorkspaceProps> = ({
         sub: ev.date || 'Avaliação',
       };
     });
-    materials.forEach((m) => {
-      map[m.id] = {
-        itemType: 'material',
-        title: m.name,
-        sub: m.type || 'Material',
-      };
-    });
     announcements.forEach((ann) => {
       map[ann.id] = {
         itemType: 'announcement',
@@ -176,13 +199,12 @@ const DisciplineMyNotesWorkspace: React.FC<DisciplineMyNotesWorkspaceProps> = ({
       };
     });
     return map;
-  }, [lessons, assignments, evaluations, materials, announcements, faqs]);
+  }, [lessons, materials, assignments, evaluations, announcements, faqs]);
 
-  // Lista enriquecida de todas as notas e subnotas
   const allEnrichedNotes = useMemo<EnrichedNoteItem[]>(() => {
     const list: EnrichedNoteItem[] = [];
     Object.entries(personalNotesMap).forEach(([id, rec]) => {
-      if (!rec.hasNote && !rec.studyStatus && !rec.content?.trim()) return;
+      if (!rec.hasNote && !rec.studyStatus && !rec.content?.trim() && !rec.title?.trim()) return;
       const resolved = originLookup[id];
       const itemType: DisciplineItemType = resolved?.itemType || rec.itemType || 'custom';
       const meta = ORIGIN_META[itemType] || ORIGIN_META.custom;
@@ -190,7 +212,7 @@ const DisciplineMyNotesWorkspace: React.FC<DisciplineMyNotesWorkspaceProps> = ({
         id,
         itemType,
         originLabel: rec.parentNoteId ? 'Subnota' : meta.label,
-        originTitle: rec.title || resolved?.title || 'Anotação pessoal',
+        originTitle: rec.title || resolved?.title || 'Sem título',
         originSub: resolved?.sub,
         content: rec.content || '',
         studyStatus: rec.studyStatus,
@@ -226,6 +248,9 @@ const DisciplineMyNotesWorkspace: React.FC<DisciplineMyNotesWorkspaceProps> = ({
     return map;
   }, [allEnrichedNotes]);
 
+  const activeFiltersCount =
+    (originFilter !== 'all' ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0);
+
   const filteredRootNotes = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return rootNotes.filter((n) => {
@@ -253,15 +278,126 @@ const DisciplineMyNotesWorkspace: React.FC<DisciplineMyNotesWorkspaceProps> = ({
     });
   }, [rootNotes, originFilter, statusFilter, searchTerm, subnotesByParent]);
 
-  const stats = useMemo(() => {
-    const total = rootNotes.length;
-    const priorityCount = rootNotes.filter((n) => n.priority === 'high').length;
-    const masteredCount = rootNotes.filter((n) => n.studyStatus === 'mastered').length;
-    const subCount = allEnrichedNotes.length - rootNotes.length;
-    return { total, priorityCount, masteredCount, subCount };
-  }, [rootNotes, allEnrichedNotes]);
+  // Seleciona automaticamente a primeira nota disponível no desktop
+  const selectedNote = useMemo(
+    () => rootNotes.find((n) => n.id === selectedNoteId) || filteredRootNotes[0] || null,
+    [rootNotes, selectedNoteId, filteredRootNotes]
+  );
 
-  const handleReorder = async (newOrder: EnrichedNoteItem[]) => {
+  // Sincroniza rascunho ao trocar de nota selecionada
+  useEffect(() => {
+    if (!selectedNote) {
+      setDraftTitle('');
+      setDraftContent('');
+      setSaveState('idle');
+      return;
+    }
+    setSelectedNoteId(selectedNote.id);
+    setDraftTitle(selectedNote.originTitle);
+    setDraftContent(selectedNote.content);
+    setSaveState('idle');
+    setSubnotesExpanded((subnotesByParent[selectedNote.id]?.length || 0) > 0);
+  }, [selectedNote?.id]);
+
+  // Limpa timer de autosave ao desmontar
+  useEffect(() => {
+    return () => {
+      if (autosaveTimerRef.current) window.clearTimeout(autosaveTimerRef.current);
+    };
+  }, []);
+
+  const persistActiveNote = async (
+    target: EnrichedNoteItem,
+    nextTitle: string,
+    nextContent: string
+  ) => {
+    if (!userId) return;
+    setSaveState('saving');
+    try {
+      const updatedAt = await DisciplineService.savePersonalNote(
+        disciplineId,
+        userId,
+        target.id,
+        target.itemType,
+        nextContent,
+        target.studyStatus,
+        target.itemType === 'custom'
+          ? { title: nextTitle.trim() || 'Nota sem título', priority: target.priority }
+          : { priority: target.priority }
+      );
+      onNotesMapChange((prev) => ({
+        ...prev,
+        [target.id]: {
+          ...prev[target.id],
+          ...(target.itemType === 'custom'
+            ? { title: nextTitle.trim() || 'Nota sem título' }
+            : {}),
+          content: nextContent,
+          hasNote: nextContent.trim().length > 0,
+          updatedAt,
+        },
+      }));
+      setSaveState('saved');
+    } catch {
+      setSaveState('idle');
+      toast.error('Não foi possível salvar a nota.');
+    }
+  };
+
+  const scheduleAutosave = (nextTitle: string, nextContent: string) => {
+    if (!selectedNote) return;
+    setSaveState('saving');
+    if (autosaveTimerRef.current) window.clearTimeout(autosaveTimerRef.current);
+    const snapshotNote = selectedNote;
+    autosaveTimerRef.current = window.setTimeout(() => {
+      persistActiveNote(snapshotNote, nextTitle, nextContent);
+    }, 850);
+  };
+
+  const handleCreateNewNote = async () => {
+    if (!userId) return;
+    const newId = `custom_${Date.now()}`;
+    const initialTitle = 'Nova anotação';
+    const updatedAt = Date.now();
+    onNotesMapChange((prev) => ({
+      ...prev,
+      [newId]: {
+        itemId: newId,
+        itemType: 'custom',
+        title: initialTitle,
+        content: '',
+        hasNote: true,
+        studyStatus: 'to_study',
+        priority: 'normal',
+        order: 0,
+        updatedAt,
+      },
+    }));
+    setOriginFilter('all');
+    setStatusFilter('all');
+    setSearchTerm('');
+    setSelectedNoteId(newId);
+    setDraftTitle(initialTitle);
+    setDraftContent('');
+    setMobileShowEditor(true);
+
+    try {
+      await DisciplineService.savePersonalNote(
+        disciplineId,
+        userId,
+        newId,
+        'custom',
+        '',
+        'to_study',
+        { title: initialTitle, priority: 'normal', order: 0 }
+      );
+      window.setTimeout(() => textareaRef.current?.focus(), 60);
+    } catch {
+      toast.error('Erro ao criar nova nota.');
+    }
+  };
+
+  const handleReorder = (newOrder: EnrichedNoteItem[]) => {
     const orderedIds = newOrder.map((n) => n.id);
     onNotesMapChange((prev) => {
       const next = { ...prev };
@@ -275,45 +411,64 @@ const DisciplineMyNotesWorkspace: React.FC<DisciplineMyNotesWorkspaceProps> = ({
     }
   };
 
-  const handleCreateFreeNote = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!userId || !freeContent.trim() || savingFree) return;
-    setSavingFree(true);
-    const newId = `custom_${Date.now()}`;
-    const title = freeTitle.trim() || 'Anotação da disciplina';
+  const handleTogglePriority = async (note: EnrichedNoteItem) => {
+    if (!userId) return;
+    const nextPriority: 'normal' | 'high' = note.priority === 'high' ? 'normal' : 'high';
+    onNotesMapChange((prev) => ({
+      ...prev,
+      [note.id]: { ...prev[note.id], priority: nextPriority },
+    }));
     try {
-      const updatedAt = await DisciplineService.savePersonalNote(
+      await DisciplineService.savePersonalNote(
         disciplineId,
         userId,
-        newId,
-        'custom',
-        freeContent.trim(),
-        'to_study',
-        { title, priority: freePriority, order: 0 }
+        note.id,
+        note.itemType,
+        note.id === selectedNote?.id ? draftContent : note.content,
+        note.studyStatus,
+        { priority: nextPriority }
       );
-      onNotesMapChange((prev) => ({
-        ...prev,
-        [newId]: {
-          itemId: newId,
-          itemType: 'custom',
-          title,
-          content: freeContent.trim(),
-          hasNote: true,
-          studyStatus: 'to_study',
-          priority: freePriority,
-          order: 0,
-          updatedAt,
-        },
-      }));
-      setFreeTitle('');
-      setFreeContent('');
-      setFreePriority('normal');
-      setIsCreatingFree(false);
-      toast.success('Nota criada no seu caderno!');
     } catch {
-      toast.error('Não foi possível salvar a nota.');
-    } finally {
-      setSavingFree(false);
+      toast.error('Erro ao alterar prioridade.');
+    }
+  };
+
+  const handleChangeStatus = async (note: EnrichedNoteItem, nextStatus: PersonalStudyStatus) => {
+    if (!userId) return;
+    onNotesMapChange((prev) => ({
+      ...prev,
+      [note.id]: { ...prev[note.id], studyStatus: nextStatus },
+    }));
+    try {
+      await DisciplineService.savePersonalNote(
+        disciplineId,
+        userId,
+        note.id,
+        note.itemType,
+        note.id === selectedNote?.id ? draftContent : note.content,
+        nextStatus
+      );
+    } catch {
+      toast.error('Erro ao atualizar status.');
+    }
+  };
+
+  const handleDeleteNote = async (noteId: string) => {
+    if (!userId) return;
+    try {
+      await DisciplineService.deletePersonalNote(disciplineId, userId, noteId);
+      onNotesMapChange((prev) => {
+        const next = { ...prev };
+        delete next[noteId];
+        return next;
+      });
+      if (selectedNoteId === noteId) {
+        setSelectedNoteId(null);
+        setMobileShowEditor(false);
+      }
+      toast.success('Nota removida.');
+    } catch {
+      toast.error('Erro ao remover nota.');
     }
   };
 
@@ -346,552 +501,598 @@ const DisciplineMyNotesWorkspace: React.FC<DisciplineMyNotesWorkspaceProps> = ({
           updatedAt,
         },
       }));
-      setSubnoteParentId(null);
       setSubnoteTitle('');
       setSubnoteContent('');
-      toast.success('Subnota vinculada!');
+      toast.success('Subnota adicionada!');
     } catch {
-      toast.error('Erro ao criar subnota.');
+      toast.error('Erro ao adicionar subnota.');
     } finally {
       setSavingSubnote(false);
     }
   };
 
-  const handleTogglePriority = async (note: EnrichedNoteItem) => {
-    if (!userId) return;
-    const nextPriority: 'normal' | 'high' = note.priority === 'high' ? 'normal' : 'high';
-    onNotesMapChange((prev) => ({
-      ...prev,
-      [note.id]: { ...prev[note.id], priority: nextPriority },
-    }));
-    try {
-      await DisciplineService.savePersonalNote(
-        disciplineId,
-        userId,
-        note.id,
-        note.itemType,
-        note.content,
-        note.studyStatus,
-        { priority: nextPriority }
-      );
-    } catch {
-      toast.error('Não foi possível atualizar a prioridade.');
+  const insertFormatSnippet = (snippet: string) => {
+    const el = textareaRef.current;
+    if (!el) {
+      const next = draftContent ? `${draftContent}\n${snippet}` : snippet;
+      setDraftContent(next);
+      scheduleAutosave(draftTitle, next);
+      return;
     }
+    const start = el.selectionStart ?? draftContent.length;
+    const end = el.selectionEnd ?? draftContent.length;
+    const prefix = start > 0 && draftContent[start - 1] !== '\n' ? '\n' : '';
+    const next = draftContent.slice(0, start) + prefix + snippet + draftContent.slice(end);
+    setDraftContent(next);
+    scheduleAutosave(draftTitle, next);
+    window.setTimeout(() => {
+      el.focus();
+      const pos = start + prefix.length + snippet.length;
+      el.setSelectionRange(pos, pos);
+    }, 10);
   };
 
-  const handleChangeStatus = async (note: EnrichedNoteItem, nextStatus: PersonalStudyStatus) => {
-    if (!userId) return;
-    onNotesMapChange((prev) => ({
-      ...prev,
-      [note.id]: { ...prev[note.id], studyStatus: nextStatus },
-    }));
-    try {
-      await DisciplineService.savePersonalNote(
-        disciplineId,
-        userId,
-        note.id,
-        note.itemType,
-        note.content,
-        nextStatus
-      );
-    } catch {
-      toast.error('Não foi possível atualizar o status.');
-    }
-  };
+  const wordCount = useMemo(() => {
+    const trimmed = draftContent.trim();
+    return trimmed ? trimmed.split(/\s+/).length : 0;
+  }, [draftContent]);
 
-  const handleSaveInlineEdit = async (note: EnrichedNoteItem) => {
-    if (!userId || savingEdit) return;
-    setSavingEdit(true);
-    try {
-      const updatedAt = await DisciplineService.savePersonalNote(
-        disciplineId,
-        userId,
-        note.id,
-        note.itemType,
-        editContent.trim(),
-        note.studyStatus,
-        note.itemType === 'custom' ? { title: editTitle.trim() || note.originTitle } : undefined
-      );
-      onNotesMapChange((prev) => ({
-        ...prev,
-        [note.id]: {
-          ...prev[note.id],
-          ...(note.itemType === 'custom' ? { title: editTitle.trim() || note.originTitle } : {}),
-          content: editContent.trim(),
-          hasNote: editContent.trim().length > 0,
-          updatedAt,
-        },
-      }));
-      setEditingId(null);
-      toast.success('Nota atualizada.');
-    } catch {
-      toast.error('Erro ao salvar alterações.');
-    } finally {
-      setSavingEdit(false);
-    }
-  };
-
-  const handleDeleteNote = async (noteId: string) => {
-    if (!userId) return;
-    try {
-      await DisciplineService.deletePersonalNote(disciplineId, userId, noteId);
-      onNotesMapChange((prev) => {
-        const next = { ...prev };
-        delete next[noteId];
-        return next;
-      });
-      toast.success('Nota removida.');
-    } catch {
-      toast.error('Erro ao remover nota.');
-    }
-  };
-
-  const originTabs: Array<{ id: OriginFilter; label: string; count: number }> = [
-    { id: 'all', label: 'Todas', count: rootNotes.length },
-    { id: 'lesson', label: 'Aulas', count: rootNotes.filter((n) => n.itemType === 'lesson').length },
-    { id: 'assignment', label: 'Trabalhos', count: rootNotes.filter((n) => n.itemType === 'assignment').length },
-    { id: 'evaluation', label: 'Avaliações', count: rootNotes.filter((n) => n.itemType === 'evaluation').length },
-    { id: 'material', label: 'Materiais', count: rootNotes.filter((n) => n.itemType === 'material').length },
-    { id: 'faq', label: 'Dúvidas', count: rootNotes.filter((n) => n.itemType === 'faq').length },
-    { id: 'announcement', label: 'Avisos', count: rootNotes.filter((n) => n.itemType === 'announcement').length },
-    { id: 'custom', label: 'Livres', count: rootNotes.filter((n) => n.itemType === 'custom').length },
-  ];
+  const selectedSubnotes = selectedNote ? subnotesByParent[selectedNote.id] || [] : [];
+  const SelectedOriginIcon = selectedNote
+    ? (ORIGIN_META[selectedNote.itemType] || ORIGIN_META.custom).icon
+    : NotebookPen;
 
   return (
-    <div className="space-y-5 animate-in fade-in duration-300">
-      {/* Cabeçalho do Caderno Pessoal + Controles de Organização */}
-      <section className={`${DISCIPLINE_UI.SECTION_SHELL} p-4 sm:p-5 space-y-4`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#006c55] dark:text-emerald-400">
-              <Lock size={11} />
-              <span>Caderno privado da disciplina</span>
-            </div>
-            <h2 className="text-[19px] sm:text-[21px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] mt-0.5">
-              Minhas Notas & Organização
-            </h2>
-            <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Arraste para reordenar, priorize o que importa, edite e crie subnotas ligadas aos seus estudos.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsCreatingFree((v) => !v)}
-            className="h-9 px-4 rounded-full bg-[#006c55] hover:bg-[#005a46] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95 shrink-0"
-          >
-            <Plus size={14} />
-            <span>Nova nota livre</span>
-          </button>
-        </div>
-
-        {/* Métricas enxutas do período */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {[
-            { label: 'Anotações', value: stats.total },
-            { label: 'Prioritárias', value: stats.priorityCount },
-            { label: 'Dominadas', value: stats.masteredCount },
-            { label: 'Subnotas', value: stats.subCount },
-          ].map((m) => (
-            <div
-              key={m.label}
-              className="px-3 py-2 rounded-2xl bg-white/80 dark:bg-slate-900/55 border border-slate-200/70 dark:border-white/10 flex items-baseline justify-between"
-            >
-              <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                {m.label}
-              </span>
-              <span className="text-[16px] font-bold text-slate-900 dark:text-white tabular-nums">
-                {m.value}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        {/* Formulário expansível de nova nota livre */}
-        <AnimatePresence>
-          {isCreatingFree && (
-            <motion.form
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              onSubmit={handleCreateFreeNote}
-              className="overflow-hidden"
-            >
-              <div className="p-3.5 rounded-2xl bg-white/90 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#006c55] dark:text-emerald-400">
-                    Nova nota livre
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsCreatingFree(false)}
-                    className="w-6 h-6 rounded-lg text-slate-400 hover:text-slate-700 flex items-center justify-center"
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={freeTitle}
-                  onChange={(e) => setFreeTitle(e.target.value)}
-                  placeholder="Título da nota (ex: Resumo para P1)"
-                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none focus:border-[#006c55]"
-                />
-                <textarea
-                  rows={3}
-                  value={freeContent}
-                  onChange={(e) => setFreeContent(e.target.value)}
-                  placeholder="Escreva sua anotação, síntese ou checklist pessoal..."
-                  className="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none focus:border-[#006c55] resize-none"
-                />
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => setFreePriority((p) => (p === 'high' ? 'normal' : 'high'))}
-                    className={`h-8 px-3 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all ${
-                      freePriority === 'high'
-                        ? 'bg-[#006c55]/10 border-[#006c55]/40 text-[#006c55] dark:text-emerald-300'
-                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500'
-                    }`}
-                  >
-                    <Flag size={12} />
-                    <span>{freePriority === 'high' ? 'Prioridade alta' : 'Marcar prioridade'}</span>
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!freeContent.trim() || savingFree}
-                    className="h-8 px-4 rounded-xl bg-[#006c55] hover:bg-[#005a46] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45"
-                  >
-                    <Save size={13} />
-                    <span>{savingFree ? 'Salvando...' : 'Salvar nota'}</span>
-                  </button>
-                </div>
+    <section
+      aria-label="Workspace profissional de Minhas Notas"
+      className={`${DISCIPLINE_UI.SECTION_SHELL} min-h-[560px] lg:h-[640px] flex flex-col lg:flex-row overflow-hidden animate-in fade-in duration-300`}
+    >
+      {/* ================================================================= */}
+      {/* PAINEL ESQUERDO (SIDEBAR DE NOTAS — RETRÁTIL NO MODO FOCO)        */}
+      {/* ================================================================= */}
+      {!isFocusExpanded && (
+        <aside
+          className={`w-full lg:w-[310px] shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r border-slate-200/65 dark:border-white/[0.08] bg-white/45 dark:bg-slate-950/25 ${
+            mobileShowEditor ? 'hidden lg:flex' : 'flex'
+          }`}
+        >
+          {/* Topo compacto: Busca + Botão Filtros retrátil + Nova nota */}
+          <div className="p-3 border-b border-slate-200/60 dark:border-white/[0.07] space-y-2 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Lock size={12} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
+                <span className="text-[12px] font-semibold text-slate-900 dark:text-white truncate">
+                  Minhas notas
+                </span>
+                <span className="text-[10.5px] font-semibold text-slate-400 tabular-nums">
+                  ({rootNotes.length})
+                </span>
               </div>
-            </motion.form>
-          )}
-        </AnimatePresence>
 
-        {/* Busca + Filtros por Origem e Status */}
-        <div className="space-y-2.5 pt-1 border-t border-slate-200/55 dark:border-white/[0.07]">
-          <div className="flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen((v) => !v)}
+                  aria-expanded={filtersOpen}
+                  aria-label="Abrir ou fechar filtros"
+                  title="Filtros"
+                  className={`relative h-8 px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1 transition-all ${
+                    filtersOpen || activeFiltersCount > 0
+                      ? 'bg-slate-900 dark:bg-white border-slate-900 dark:border-white text-white dark:text-slate-900'
+                      : 'bg-white/80 dark:bg-slate-800/80 border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <SlidersHorizontal size={12.5} />
+                  <span>Filtros</span>
+                  {activeFiltersCount > 0 && (
+                    <span className="text-[9.5px] tabular-nums opacity-85">
+                      ({activeFiltersCount})
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCreateNewNote}
+                  aria-label="Criar nova nota"
+                  title="Nova nota"
+                  className="w-8 h-8 rounded-xl bg-[#006c55] hover:bg-[#005a46] text-white flex items-center justify-center transition-all active:scale-95"
+                >
+                  <Plus size={15} strokeWidth={2.2} />
+                </button>
+              </div>
+            </div>
+
+            {/* Busca limpa */}
+            <div className="relative">
+              <Search
+                size={13.5}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+              />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar nas suas notas..."
-                className="w-full h-9 pl-9 pr-3 rounded-xl bg-white/85 dark:bg-slate-800/80 border border-slate-200/75 dark:border-white/10 text-[16px] sm:text-[13px] text-slate-900 dark:text-white outline-none focus:border-[#006c55]"
+                placeholder="Buscar em notas e livros..."
+                className="w-full h-9 pl-8 pr-8 rounded-xl bg-white/85 dark:bg-slate-800/80 border border-slate-200/70 dark:border-white/10 text-[16px] sm:text-[12.5px] text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-[#006c55]"
               />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="Limpar busca"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full text-slate-400 hover:text-slate-700 flex items-center justify-center"
+                >
+                  <X size={12} />
+                </button>
+              )}
             </div>
 
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-              {[
-                { id: 'all' as StatusFilter, label: 'Todos' },
-                { id: 'priority' as StatusFilter, label: 'Prioritárias' },
-                { id: 'to_study' as StatusFilter, label: 'A estudar' },
-                { id: 'reviewing' as StatusFilter, label: 'Revisando' },
-                { id: 'mastered' as StatusFilter, label: 'Dominado' },
-              ].map((st) => (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => setStatusFilter(st.id)}
-                  className={`h-9 px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap transition-all shrink-0 ${
-                    statusFilter === st.id
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                      : 'bg-white/75 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-white/10'
-                  }`}
+            {/* Painel retrátil de filtros (abre e fecha dinamicamente) */}
+            <AnimatePresence initial={false}>
+              {filtersOpen && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.18 }}
+                  className="overflow-hidden"
                 >
-                  {st.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {originTabs.map((tab) => {
-              const active = originFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setOriginFilter(tab.id)}
-                  className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 transition-all shrink-0 ${
-                    active
-                      ? 'bg-[#006c55] text-white'
-                      : 'bg-slate-100/85 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span className="text-[10px] opacity-80 tabular-nums">{tab.count}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* Lista arrastável e personalizável de Notas + Subnotas */}
-      {filteredRootNotes.length === 0 ? (
-        <section className={`${DISCIPLINE_UI.SECTION_SHELL} p-10 text-center space-y-2`}>
-          <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-white/10 flex items-center justify-center mx-auto text-slate-500">
-            <NotebookPen size={20} />
-          </div>
-          <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-            Nenhuma anotação encontrada
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto leading-relaxed">
-            Crie uma <strong>Nova nota livre</strong> acima ou abra o botão <strong>Nota</strong> em qualquer aula, trabalho, avaliação, material ou dúvida no <strong>Feed da turma</strong>.
-          </p>
-        </section>
-      ) : (
-        <Reorder.Group
-          axis="y"
-          values={filteredRootNotes}
-          onReorder={handleReorder}
-          className="space-y-3"
-        >
-          {filteredRootNotes.map((note) => {
-            const meta = ORIGIN_META[note.itemType] || ORIGIN_META.custom;
-            const OriginIcon = meta.icon;
-            const childSubnotes = subnotesByParent[note.id] || [];
-            const isEditing = editingId === note.id;
-
-            return (
-              <Reorder.Item
-                key={note.id}
-                value={note}
-                className={`liquid-glass rounded-[22px] border shadow-sm overflow-hidden transition-shadow hover:shadow-md ${
-                  note.priority === 'high'
-                    ? 'border-[#006c55]/45 dark:border-emerald-400/40 border-l-[3.5px] border-l-[#006c55] dark:border-l-emerald-400'
-                    : 'border-white/50 dark:border-white/10'
-                }`}
-              >
-                <div className="p-4 space-y-3">
-                  {/* Topo: Alça de arrasto + Origem clara + Prioridade + Ações */}
-                  <div className="flex items-start justify-between gap-2.5 pb-2.5 border-b border-slate-200/60 dark:border-white/[0.07]">
-                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                      <div
-                        className="mt-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing shrink-0"
-                        title="Arraste para reordenar"
-                      >
-                        <GripVertical size={16} />
+                  <div className="pt-2 space-y-2.5 border-t border-slate-200/55 dark:border-white/[0.07]">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                          Origem
+                        </span>
+                        {activeFiltersCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOriginFilter('all');
+                              setStatusFilter('all');
+                            }}
+                            className="text-[10px] font-semibold text-[#006c55] dark:text-emerald-400 hover:underline"
+                          >
+                            Limpar
+                          </button>
+                        )}
                       </div>
-                      <div className="w-7 h-7 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0">
-                        <OriginIcon size={13.5} strokeWidth={1.8} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-[#006c55] dark:text-emerald-400">
-                            {note.originLabel}
-                          </span>
-                          {note.originSub && (
-                            <span className="text-[10px] text-slate-400 tabular-nums">
-                              · {note.originSub}
-                            </span>
-                          )}
-                          {note.priority === 'high' && (
-                            <span className="inline-flex items-center gap-1 text-[9.5px] font-semibold uppercase tracking-[0.11em] text-[#006c55] dark:text-emerald-400">
-                              <span className="w-[2px] h-2.5 bg-[#006c55] dark:bg-emerald-400" />
-                              Prioritária
-                            </span>
-                          )}
-                        </div>
-                        <h3 className="text-[14px] font-semibold text-slate-900 dark:text-white leading-snug mt-0.5">
-                          {note.originTitle}
-                        </h3>
+                      <div className="flex flex-wrap gap-1">
+                        {(
+                          [
+                            { id: 'all', label: 'Todas' },
+                            { id: 'lesson', label: 'Aulas' },
+                            { id: 'material', label: 'Livros' },
+                            { id: 'assignment', label: 'Trabalhos' },
+                            { id: 'evaluation', label: 'Avaliações' },
+                            { id: 'faq', label: 'Dúvidas' },
+                            { id: 'announcement', label: 'Avisos' },
+                            { id: 'custom', label: 'Livres' },
+                          ] as Array<{ id: OriginFilter; label: string }>
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setOriginFilter(opt.id)}
+                            className={`h-6 px-2 rounded-md text-[10.5px] font-semibold transition-colors ${
+                              originFilter === opt.id
+                                ? 'bg-[#006c55] text-white'
+                                : 'bg-slate-100/90 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleTogglePriority(note)}
-                        title={note.priority === 'high' ? 'Remover prioridade' : 'Priorizar nota'}
-                        aria-label="Priorizar nota"
-                        className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
-                          note.priority === 'high'
-                            ? 'bg-[#006c55]/12 text-[#006c55] dark:text-emerald-400'
-                            : 'text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10'
-                        }`}
-                      >
-                        <Flag size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingId(note.id);
-                          setEditTitle(note.originTitle);
-                          setEditContent(note.content);
-                        }}
-                        title="Editar nota"
-                        aria-label="Editar nota"
-                        className="w-7 h-7 rounded-lg text-slate-400 hover:text-[#006c55] hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition-colors"
-                      >
-                        <Pencil size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteNote(note.id)}
-                        title="Excluir nota"
-                        aria-label="Excluir nota"
-                        className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 flex items-center justify-center transition-colors"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Corpo editável ou leitura limpa */}
-                  {isEditing ? (
-                    <div className="space-y-2">
-                      {note.itemType === 'custom' && (
-                        <input
-                          type="text"
-                          value={editTitle}
-                          onChange={(e) => setEditTitle(e.target.value)}
-                          className="w-full h-9 px-3 rounded-xl bg-white dark:bg-slate-800 border border-[#006c55]/40 text-[16px] text-slate-900 dark:text-white outline-none"
-                        />
-                      )}
-                      <textarea
-                        rows={3}
-                        value={editContent}
-                        onChange={(e) => setEditContent(e.target.value)}
-                        className="w-full p-3 rounded-xl bg-white dark:bg-slate-800 border border-[#006c55]/40 text-[16px] text-slate-900 dark:text-white outline-none resize-none"
-                      />
-                      <div className="flex justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setEditingId(null)}
-                          className="h-8 px-3 rounded-lg text-xs font-semibold text-slate-500"
-                        >
-                          Cancelar
-                        </button>
-                        <button
-                          type="button"
-                          disabled={savingEdit}
-                          onClick={() => handleSaveInlineEdit(note)}
-                          className="h-8 px-3.5 rounded-lg bg-[#006c55] text-white text-xs font-semibold"
-                        >
-                          {savingEdit ? 'Salvando...' : 'Salvar'}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-[12.5px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
-                      {note.content || 'Sem texto escrito — apenas status de estudo marcado.'}
-                    </p>
-                  )}
-
-                  {/* Rodapé delimitado: Status pessoal + Botão + Subnota */}
-                  <div className="pt-2.5 border-t border-slate-200/60 dark:border-white/[0.07] flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1">
-                      {STATUS_CHOICES.map((st) => {
-                        const active = note.studyStatus === st.id;
-                        return (
+                    <div>
+                      <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-400 block mb-1">
+                        Status
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {(
+                          [
+                            { id: 'all', label: 'Todos' },
+                            { id: 'priority', label: 'Prioritárias' },
+                            { id: 'to_study', label: 'A estudar' },
+                            { id: 'reviewing', label: 'Revisando' },
+                            { id: 'mastered', label: 'Dominado' },
+                          ] as Array<{ id: StatusFilter; label: string }>
+                        ).map((st) => (
                           <button
                             key={st.id}
                             type="button"
-                            onClick={() => handleChangeStatus(note, st.id)}
-                            className={`h-7 px-2.5 rounded-lg text-[10.5px] font-semibold transition-all ${
-                              active
-                                ? 'bg-[#006c55] text-white'
-                                : 'bg-slate-100/80 dark:bg-white/[0.06] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            onClick={() => setStatusFilter(st.id)}
+                            className={`h-6 px-2 rounded-md text-[10.5px] font-semibold transition-colors ${
+                              statusFilter === st.id
+                                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                                : 'bg-slate-100/90 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300'
                             }`}
                           >
                             {st.label}
                           </button>
-                        );
-                      })}
+                        ))}
+                      </div>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSubnoteParentId(subnoteParentId === note.id ? null : note.id);
-                        setSubnoteTitle('');
-                        setSubnoteContent('');
-                      }}
-                      className="h-7 px-2.5 rounded-lg bg-slate-100/80 dark:bg-white/[0.06] hover:bg-slate-200/70 dark:hover:bg-white/10 text-[11px] font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 transition-colors"
-                    >
-                      <CornerDownRight size={12} />
-                      <span>Subnota</span>
-                    </button>
                   </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
 
-                  {/* Composer de "nota da nota" (Subnota) */}
-                  {subnoteParentId === note.id && (
-                    <div className="ml-4 pl-3.5 border-l-2 border-[#006c55]/40 space-y-2 pt-1">
-                      <input
-                        type="text"
-                        value={subnoteTitle}
-                        onChange={(e) => setSubnoteTitle(e.target.value)}
-                        placeholder="Título da subnota (ex: Pontos-chave para revisar)"
-                        className="w-full h-9 px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none focus:border-[#006c55]"
-                      />
-                      <textarea
-                        rows={2}
-                        value={subnoteContent}
-                        onChange={(e) => setSubnoteContent(e.target.value)}
-                        placeholder="Escreva a anotação derivada desta nota..."
-                        className="w-full p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[16px] text-slate-900 dark:text-white outline-none focus:border-[#006c55] resize-none"
-                      />
-                      <div className="flex justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setSubnoteParentId(null)}
-                          className="h-7 px-2.5 rounded-lg text-[11px] font-semibold text-slate-500"
-                        >
-                          Cancelar
-                        </button>
+          {/* Lista arrastável de notas estilo Apple Notes */}
+          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-2">
+            {filteredRootNotes.length === 0 ? (
+              <div className="py-12 px-4 text-center space-y-2">
+                <NotebookPen size={22} className="mx-auto text-slate-300 dark:text-slate-600" />
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Nenhuma nota encontrada
+                </p>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Toque em <strong>+</strong> acima ou faça anotações em aulas, livros e trabalhos no Feed.
+                </p>
+              </div>
+            ) : (
+              <Reorder.Group
+                axis="y"
+                values={filteredRootNotes}
+                onReorder={handleReorder}
+                className="space-y-1"
+              >
+                {filteredRootNotes.map((note) => {
+                  const isActive = selectedNote?.id === note.id;
+                  const subCount = subnotesByParent[note.id]?.length || 0;
+                  return (
+                    <Reorder.Item
+                      key={note.id}
+                      value={note}
+                      onClick={() => {
+                        setSelectedNoteId(note.id);
+                        setMobileShowEditor(true);
+                      }}
+                      className={`group/item rounded-2xl p-2.5 border transition-all cursor-pointer select-none flex items-start gap-2 ${
+                        isActive
+                          ? 'bg-white dark:bg-slate-800/95 border-[#006c55]/35 dark:border-emerald-400/35 shadow-sm'
+                          : 'bg-transparent border-transparent hover:bg-white/65 dark:hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <div
+                        className="mt-0.5 text-slate-300 dark:text-slate-600 group-hover/item:text-slate-500 cursor-grab active:cursor-grabbing shrink-0"
+                        title="Arraste para reordenar"
+                      >
+                        <GripVertical size={13.5} />
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[#006c55] dark:text-emerald-400 truncate">
+                            {note.originLabel}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {note.priority === 'high' && (
+                              <Flag size={10} className="text-[#006c55] dark:text-emerald-400" />
+                            )}
+                            <span className="text-[9.5px] text-slate-400 tabular-nums">
+                              {formatShortDate(note.updatedAt)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <h4 className="text-[12.5px] font-semibold text-slate-900 dark:text-white leading-snug line-clamp-1 mt-0.5">
+                          {note.originTitle}
+                        </h4>
+
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
+                          {note.content || 'Comece a escrever...'}
+                        </p>
+
+                        {subCount > 0 && (
+                          <span className="inline-flex items-center gap-1 text-[9.5px] font-medium text-slate-400 mt-1">
+                            <CornerDownRight size={10} />
+                            {subCount} {subCount === 1 ? 'subnota' : 'subnotas'}
+                          </span>
+                        )}
+                      </div>
+                    </Reorder.Item>
+                  );
+                })}
+              </Reorder.Group>
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* ================================================================= */}
+      {/* PAINEL DIREITO (CANVAS EDITORIAL PROFISSIONAL DA NOTA)            */}
+      {/* ================================================================= */}
+      <div
+        className={`flex-1 min-w-0 flex flex-col bg-white/75 dark:bg-slate-900/55 ${
+          !mobileShowEditor && !isFocusExpanded ? 'hidden lg:flex' : 'flex'
+        }`}
+      >
+        {!selectedNote ? (
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-500">
+              <NotebookPen size={22} />
+            </div>
+            <div className="space-y-1 max-w-sm">
+              <h3 className="text-[15px] font-semibold text-slate-800 dark:text-slate-100">
+                Seu caderno da disciplina
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                Selecione uma anotação ao lado ou crie uma nova nota livre para organizar seus resumos, fichamentos de livros e revisões.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleCreateNewNote}
+              className="h-9 px-4 rounded-full bg-[#006c55] hover:bg-[#005a46] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
+            >
+              <Plus size={14} />
+              <span>Criar primeira nota</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Barra superior do documento */}
+            <div className="px-4 py-2.5 border-b border-slate-200/60 dark:border-white/[0.07] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileShowEditor(false)}
+                  aria-label="Voltar para lista de notas"
+                  className="lg:hidden w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+
+                <div className="w-7 h-7 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0">
+                  <SelectedOriginIcon size={13.5} strokeWidth={1.8} />
+                </div>
+
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#006c55] dark:text-emerald-400 truncate">
+                    <span>{selectedNote.originLabel}</span>
+                    {selectedNote.originSub && (
+                      <span className="text-slate-400 font-medium normal-case tracking-normal">
+                        · {selectedNote.originSub}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Ações do editor: Status + Prioridade + Modo Foco + Excluir */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="hidden sm:inline-flex items-center gap-1 text-[10.5px] font-medium text-slate-400 mr-1">
+                  {saveState === 'saving' ? (
+                    <>
+                      <Loader2 size={11} className="animate-spin" />
+                      <span>Salvando</span>
+                    </>
+                  ) : saveState === 'saved' ? (
+                    <>
+                      <Check size={11} className="text-[#006c55] dark:text-emerald-400" />
+                      <span>Salvo</span>
+                    </>
+                  ) : null}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => handleTogglePriority(selectedNote)}
+                  title={selectedNote.priority === 'high' ? 'Remover prioridade' : 'Marcar como prioritária'}
+                  aria-label="Priorizar nota"
+                  className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-colors ${
+                    selectedNote.priority === 'high'
+                      ? 'bg-[#006c55]/12 border-[#006c55]/35 text-[#006c55] dark:text-emerald-400'
+                      : 'bg-white/80 dark:bg-slate-800/80 border-slate-200/70 dark:border-white/10 text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Flag size={13.5} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsFocusExpanded((v) => !v)}
+                  title={isFocusExpanded ? 'Mostrar lista de notas' : 'Expandir editor (Modo foco)'}
+                  aria-label={isFocusExpanded ? 'Recolher modo foco' : 'Expandir modo foco'}
+                  className="hidden lg:flex w-8 h-8 rounded-xl border bg-white/80 dark:bg-slate-800/80 border-slate-200/70 dark:border-white/10 text-slate-500 hover:text-slate-900 dark:hover:text-white items-center justify-center transition-colors"
+                >
+                  {isFocusExpanded ? <Minimize2 size={13.5} /> : <Maximize2 size={13.5} />}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDeleteNote(selectedNote.id)}
+                  title="Excluir nota"
+                  aria-label="Excluir nota"
+                  className="w-8 h-8 rounded-xl border bg-white/80 dark:bg-slate-800/80 border-slate-200/70 dark:border-white/10 text-slate-400 hover:text-rose-500 hover:border-rose-300 flex items-center justify-center transition-colors"
+                >
+                  <Trash2 size={13.5} />
+                </button>
+              </div>
+            </div>
+
+            {/* Barra secundária enxuta: Status de estudo + Formatação rápida */}
+            <div className="px-4 py-2 border-b border-slate-200/50 dark:border-white/[0.06] flex items-center justify-between gap-2 flex-wrap shrink-0 bg-slate-50/40 dark:bg-slate-950/20">
+              <div className="flex items-center gap-1">
+                {STATUS_CHOICES.map((st) => {
+                  const active = selectedNote.studyStatus === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => handleChangeStatus(selectedNote, st.id)}
+                      className={`h-6 px-2.5 rounded-md text-[10.5px] font-semibold transition-all ${
+                        active
+                          ? 'bg-[#006c55] text-white'
+                          : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-white/10'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1">
+                {[
+                  { icon: Heading2, label: 'Título', snippet: '## ' },
+                  { icon: List, label: 'Lista', snippet: '• ' },
+                  { icon: CheckSquare, label: 'Checklist', snippet: '[ ] ' },
+                  { icon: Quote, label: 'Citação', snippet: '> ' },
+                ].map((fmt) => {
+                  const Icon = fmt.icon;
+                  return (
+                    <button
+                      key={fmt.label}
+                      type="button"
+                      onClick={() => insertFormatSnippet(fmt.snippet)}
+                      title={`Inserir ${fmt.label}`}
+                      aria-label={`Inserir ${fmt.label}`}
+                      className="w-7 h-7 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 flex items-center justify-center transition-colors"
+                    >
+                      <Icon size={13.5} strokeWidth={1.9} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Canvas editorial de escrita */}
+            <div className="flex-1 min-h-0 flex flex-col px-5 sm:px-7 py-4 overflow-y-auto no-scrollbar">
+              {selectedNote.itemType === 'custom' ? (
+                <input
+                  type="text"
+                  value={draftTitle}
+                  onChange={(e) => {
+                    setDraftTitle(e.target.value);
+                    scheduleAutosave(e.target.value, draftContent);
+                  }}
+                  placeholder="Título da nota..."
+                  className="w-full bg-transparent text-[20px] sm:text-[22px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] outline-none placeholder:text-slate-300 dark:placeholder:text-slate-600 mb-3"
+                />
+              ) : (
+                <h2 className="text-[19px] sm:text-[21px] font-semibold text-slate-900 dark:text-white tracking-[-0.02em] leading-snug mb-3">
+                  {selectedNote.originTitle}
+                </h2>
+              )}
+
+              <textarea
+                ref={textareaRef}
+                value={draftContent}
+                onChange={(e) => {
+                  setDraftContent(e.target.value);
+                  scheduleAutosave(draftTitle, e.target.value);
+                }}
+                placeholder="Escreva suas anotações, fichamento do livro, resumo da aula ou pontos para revisão..."
+                className="flex-1 min-h-[220px] w-full bg-transparent text-[16px] sm:text-[14.5px] text-slate-700 dark:text-slate-200 leading-[1.72] outline-none resize-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
+              />
+            </div>
+
+            {/* Gaveta retrátil de Subnotas ("Notas desta nota") + Contagem de palavras */}
+            <div className="border-t border-slate-200/60 dark:border-white/[0.08] bg-slate-50/55 dark:bg-slate-950/30 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSubnotesExpanded((v) => !v)}
+                aria-expanded={subnotesExpanded}
+                className="w-full px-5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/60 dark:hover:bg-white/[0.03] transition-colors"
+              >
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  <CornerDownRight size={13} className="text-[#006c55] dark:text-emerald-400" />
+                  <span>Subnotas desta nota ({selectedSubnotes.length})</span>
+                </span>
+                <div className="flex items-center gap-3">
+                  <span className="text-[10px] text-slate-400 tabular-nums">
+                    {wordCount} {wordCount === 1 ? 'palavra' : 'palavras'}
+                  </span>
+                  {subnotesExpanded ? (
+                    <ChevronDown size={14} className="text-slate-400" />
+                  ) : (
+                    <ChevronUp size={14} className="text-slate-400" />
+                  )}
+                </div>
+              </button>
+
+              <AnimatePresence initial={false}>
+                {subnotesExpanded && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.18 }}
+                    className="overflow-hidden border-t border-slate-200/50 dark:border-white/[0.06]"
+                  >
+                    <div className="px-5 py-3 space-y-2.5 max-h-[210px] overflow-y-auto no-scrollbar">
+                      {selectedSubnotes.length > 0 && (
+                        <div className="space-y-1.5">
+                          {selectedSubnotes.map((sub) => (
+                            <div
+                              key={sub.id}
+                              className="p-2.5 rounded-xl bg-white/85 dark:bg-slate-900/70 border border-slate-200/70 dark:border-white/10 flex items-start justify-between gap-2"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
+                                  {sub.originTitle}
+                                </p>
+                                <p className="text-[11.5px] text-slate-600 dark:text-slate-300 leading-snug mt-0.5 whitespace-pre-wrap">
+                                  {sub.content}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteNote(sub.id)}
+                                aria-label="Excluir subnota"
+                                className="w-6 h-6 rounded-md text-slate-400 hover:text-rose-500 flex items-center justify-center shrink-0"
+                              >
+                                <Trash2 size={11.5} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex flex-col sm:flex-row gap-1.5">
+                        <input
+                          type="text"
+                          value={subnoteTitle}
+                          onChange={(e) => setSubnoteTitle(e.target.value)}
+                          placeholder="Título da subnota..."
+                          className="sm:w-44 h-9 px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[16px] sm:text-[12px] text-slate-900 dark:text-white outline-none focus:border-[#006c55]"
+                        />
+                        <input
+                          type="text"
+                          value={subnoteContent}
+                          onChange={(e) => setSubnoteContent(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && subnoteContent.trim()) {
+                              e.preventDefault();
+                              handleCreateSubnote(selectedNote.id);
+                            }
+                          }}
+                          placeholder="Adicionar síntese ou checklist derivado..."
+                          className="flex-1 h-9 px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[16px] sm:text-[12px] text-slate-900 dark:text-white outline-none focus:border-[#006c55]"
+                        />
                         <button
                           type="button"
                           disabled={!subnoteContent.trim() || savingSubnote}
-                          onClick={() => handleCreateSubnote(note.id)}
-                          className="h-7 px-3 rounded-lg bg-[#006c55] text-white text-[11px] font-semibold disabled:opacity-45"
+                          onClick={() => handleCreateSubnote(selectedNote.id)}
+                          className="h-9 px-3.5 rounded-xl bg-[#006c55] hover:bg-[#005a46] text-white text-[11.5px] font-semibold disabled:opacity-45 shrink-0"
                         >
-                          {savingSubnote ? 'Salvando...' : 'Adicionar subnota'}
+                          {savingSubnote ? '...' : 'Adicionar'}
                         </button>
                       </div>
                     </div>
-                  )}
-
-                  {/* Subnotas vinculadas (ramo conectado abaixo da nota principal) */}
-                  {childSubnotes.length > 0 && (
-                    <div className="ml-4 pl-3.5 border-l-2 border-slate-200/80 dark:border-white/10 space-y-2 pt-1">
-                      {childSubnotes.map((sub) => (
-                        <div
-                          key={sub.id}
-                          className="p-2.5 rounded-xl bg-white/75 dark:bg-slate-900/55 border border-slate-200/70 dark:border-white/[0.08] flex items-start justify-between gap-2"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
-                              {sub.originTitle}
-                            </p>
-                            <p className="text-[11.5px] text-slate-600 dark:text-slate-300 leading-snug mt-0.5 whitespace-pre-wrap">
-                              {sub.content}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteNote(sub.id)}
-                            aria-label="Excluir subnota"
-                            className="w-6 h-6 rounded-md text-slate-400 hover:text-rose-500 flex items-center justify-center shrink-0"
-                          >
-                            <Trash2 size={11.5} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </Reorder.Item>
-            );
-          })}
-        </Reorder.Group>
-      )}
-    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
   );
 };
 

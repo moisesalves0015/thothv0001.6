@@ -56,6 +56,8 @@ import DisciplineAnnouncementsBox from './components/DisciplineAnnouncementsBox'
 import LessonRoadmapBox from './components/LessonRoadmapBox';
 import DisciplineThermometerBox, { ExtendedMoodVoteRecord } from './components/DisciplineThermometerBox';
 import DisciplineMyNotesWorkspace from './components/DisciplineMyNotesWorkspace';
+import MaterialBookCard from './components/MaterialBookCard';
+import ThothPreviewModal from './components/ThothPreviewModal';
 import ItemInteractionDrawer from './components/ItemInteractionDrawer';
 import {
   buildParticipationSummary,
@@ -140,6 +142,7 @@ const SubjectDetail: React.FC = () => {
   const [isManagementOpen, setIsManagementOpen] = useState(false);
   const [initialManagerTab, setInitialManagerTab] = useState<any>('lesson');
   const [viewMode, setViewMode] = useState<'professor' | 'student' | 'crm'>('professor');
+  const [previewFile, setPreviewFile] = useState<(DisciplineMaterial & { coverUrl?: string }) | null>(null);
 
   const currentUserAuthor = useMemo<Author | undefined>(() => {
     if (!user) return undefined;
@@ -396,7 +399,13 @@ const SubjectDetail: React.FC = () => {
   };
 
   const handleNoteSaved = (itemId: string, summary: PersonalNoteSummary) => {
-    setPersonalNotesMap((prev) => ({ ...prev, [itemId]: summary }));
+    setPersonalNotesMap((prev) => ({
+      ...prev,
+      [itemId]: {
+        ...(prev[itemId] || {}),
+        ...summary,
+      },
+    }));
   };
 
   const moodStats = calculateMoodDistribution(moodVotes);
@@ -861,6 +870,7 @@ const SubjectDetail: React.FC = () => {
                   initialTab: 'note',
                 })
               }
+              onOpenFilePreview={(file) => setPreviewFile(file)}
               onAddLesson={() => {
                 setInitialManagerTab('lesson');
                 setIsManagementOpen(true);
@@ -1431,7 +1441,7 @@ const SubjectDetail: React.FC = () => {
                 <DisciplineCarousel
                   id="section-materials"
                   title="Materiais"
-                  subtitle="arquivos, slides e leituras"
+                  subtitle="livros, slides e fichamento"
                   count={filteredMaterials.length}
                   itemCount={filteredMaterials.length}
                   defaultViewMode="cards"
@@ -1454,44 +1464,29 @@ const SubjectDetail: React.FC = () => {
                       const personal = personalNotesMap[file.id];
 
                       return (
-                        <DisciplineSocialCard
+                        <MaterialBookCard
                           key={file.id}
+                          file={file}
                           viewMode={boxView}
-                          leading={
-                            <div className="w-7 h-7 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300">
-                              {file.type === 'Slides' ? (
-                                <Paperclip size={13.5} strokeWidth={1.8} />
-                              ) : (
-                                <FileText size={13.5} strokeWidth={1.8} />
-                              )}
-                            </div>
-                          }
-                          metaTop={file.type || 'Material'}
-                          metaSub={file.date || 'Disponível'}
-                          topRightAction={
-                            <button
-                              type="button"
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                window.open(file.url, '_blank', 'noopener,noreferrer');
-                              }}
-                              aria-label={`Abrir ou baixar ${file.name}`}
-                              title="Abrir / Baixar material"
-                              className={`w-7 h-7 rounded-full bg-slate-100/80 dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400 flex items-center justify-center transition-colors ${DISCIPLINE_UI.FOCUS_RING}`}
-                            >
-                              <Download size={13} strokeWidth={1.9} />
-                            </button>
-                          }
-                          title={file.name}
-                          participationSummary={buildParticipationSummary({
-                            currentUid: user?.uid,
-                            acks,
-                            commentCount: commentsQty,
-                          })}
+                          accentColor={subject.themeColor}
+                          ackCount={acks.length}
+                          ackActive={Boolean(user?.uid && acks.includes(user.uid))}
+                          ackLoading={Boolean(pendingReactions[`${file.id}:acknowledged`])}
+                          commentCount={commentsQty}
                           personalStatus={personal?.studyStatus}
                           hasPersonalNote={Boolean(personal?.hasNote)}
-                          onOpenDetails={() =>
+                          onOpenPreview={() => setPreviewFile(file)}
+                          onToggleAck={() => handleToggleItemReaction(file.id, 'acknowledged')}
+                          onOpenComments={() =>
+                            setActiveInteraction({
+                              itemId: file.id,
+                              itemType: 'material',
+                              itemTitle: file.name,
+                              itemSubtitle: `${file.type || 'Material'} · ${file.date || 'Disponível'}`,
+                              initialTab: 'comments',
+                            })
+                          }
+                          onOpenNote={() =>
                             setActiveInteraction({
                               itemId: file.id,
                               itemType: 'material',
@@ -1500,38 +1495,6 @@ const SubjectDetail: React.FC = () => {
                               initialTab: 'note',
                             })
                           }
-                          actions={{
-                            acknowledge: {
-                              label: 'Ciente',
-                              count: acks.length,
-                              active: Boolean(user?.uid && acks.includes(user.uid)),
-                              loading: Boolean(pendingReactions[`${file.id}:acknowledged`]),
-                              onClick: () => handleToggleItemReaction(file.id, 'acknowledged'),
-                            },
-                            comment: {
-                              count: commentsQty,
-                              onClick: () =>
-                                setActiveInteraction({
-                                  itemId: file.id,
-                                  itemType: 'material',
-                                  itemTitle: file.name,
-                                  itemSubtitle: `${file.type || 'Material'} · ${file.date || 'Disponível'}`,
-                                  initialTab: 'comments',
-                                }),
-                            },
-                            note: {
-                              hasSavedState: Boolean(personal?.hasNote || personal?.studyStatus),
-                              label: 'Abrir fichamento privado',
-                              onClick: () =>
-                                setActiveInteraction({
-                                  itemId: file.id,
-                                  itemType: 'material',
-                                  itemTitle: file.name,
-                                  itemSubtitle: `${file.type || 'Material'} · ${file.date || 'Disponível'}`,
-                                  initialTab: 'note',
-                                }),
-                            },
-                          }}
                         />
                       );
                     })
@@ -1609,6 +1572,18 @@ const SubjectDetail: React.FC = () => {
           initialTab={initialManagerTab}
           onClose={() => setIsManagementOpen(false)}
           onSuccess={() => window.location.reload()}
+        />
+      )}
+
+      {/* THOTH PREVIEW — LEITOR E FICHAMENTO IN-APP DE PDFS E DOCUMENTOS */}
+      {previewFile && id && (
+        <ThothPreviewModal
+          disciplineId={id}
+          userId={user?.uid}
+          file={previewFile}
+          initialNote={personalNotesMap[previewFile.id]}
+          onNoteSaved={handleNoteSaved}
+          onClose={() => setPreviewFile(null)}
         />
       )}
 

@@ -51,6 +51,7 @@ interface LessonRoadmapBoxProps {
   personalNotesMap: Record<string, PersonalNoteSummary>;
   onToggleAck: (lessonId: string) => void;
   onOpenNote: (lesson: DisciplineLesson, index: number) => void;
+  onOpenFilePreview?: (file: DisciplineMaterial) => void;
   onAddLesson: () => void;
   onCommentAdded: (lessonId: string) => void;
 }
@@ -83,6 +84,7 @@ const LessonRoadmapBox: React.FC<LessonRoadmapBoxProps> = ({
   personalNotesMap,
   onToggleAck,
   onOpenNote,
+  onOpenFilePreview,
   onAddLesson,
   onCommentAdded,
 }) => {
@@ -484,15 +486,19 @@ const LessonRoadmapBox: React.FC<LessonRoadmapBoxProps> = ({
                         {lesson.title}
                       </h3>
 
-                      {/* Arquivos anexados à aula */}
+                      {/* Arquivos anexados à aula (abre no Thoth Preview in-app) */}
                       {linkedFiles.length > 0 && (
                         <div className="mt-1 flex items-center flex-wrap gap-1.5">
                           {linkedFiles.map((file) => (
-                            <a
+                            <button
                               key={file.id}
-                              href={file.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
+                              type="button"
+                              onClick={() =>
+                                onOpenFilePreview
+                                  ? onOpenFilePreview(file)
+                                  : window.open(file.url, '_blank', 'noopener,noreferrer')
+                              }
+                              title={`Abrir ${file.name} no Thoth Preview`}
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100/90 dark:bg-white/[0.07] border border-slate-200/75 dark:border-white/10 text-[10.5px] font-medium text-slate-700 dark:text-slate-200 hover:border-[#006c55]/50 hover:text-[#006c55] dark:hover:text-emerald-300 transition-colors max-w-[220px]"
                             >
                               {file.type === 'Slides' ? (
@@ -502,7 +508,7 @@ const LessonRoadmapBox: React.FC<LessonRoadmapBoxProps> = ({
                               )}
                               <span className="truncate">{file.name}</span>
                               <Download size={10} className="shrink-0 opacity-70" />
-                            </a>
+                            </button>
                           ))}
                         </div>
                       )}

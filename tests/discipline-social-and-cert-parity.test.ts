@@ -150,6 +150,15 @@ test('Convite multi-seleção com aceite do aluno, busca de disciplinas e layout
   assert.ok(notesWorkspaceSrc.includes('Reorder.Group') && notesWorkspaceSrc.includes('Reorder.Item'), 'Minhas notas deve suportar arrastar para reordenar');
   assert.ok(notesWorkspaceSrc.includes('handleTogglePriority') && notesWorkspaceSrc.includes('handleCreateSubnote'), 'Minhas notas deve suportar priorização e criação de subnotas (notas das notas)');
   assert.ok(notesWorkspaceSrc.includes('savePersonalNotesOrder') && notesWorkspaceSrc.includes('deletePersonalNote'), 'Minhas notas deve persistir ordem e permitir excluir notas');
+  assert.ok(notesWorkspaceSrc.includes('filtersOpen') && notesWorkspaceSrc.includes('isFocusExpanded'), 'Minhas notas deve ter filtros retráteis e Modo Foco expansível');
+  assert.ok(notesWorkspaceSrc.includes('scheduleAutosave') && notesWorkspaceSrc.includes('insertFormatSnippet'), 'Minhas notas deve ter autosave e formatação rápida editorial');
+
+  const bookCardSrc = readRepoFile('pages/Disciplinas/components/MaterialBookCard.tsx');
+  assert.ok(bookCardSrc.includes('extractPdfFirstPageCover') && bookCardSrc.includes('preserve-3d'), 'MaterialBookCard deve renderizar livro 3D com capa extraída do PDF e fallback capa-dura');
+  assert.ok(subjectDetailSrc.includes('MaterialBookCard'), 'SubjectDetail deve exibir Materiais em formato de livro 3D');
+
+  const pdfCoverSrc = readRepoFile('modules/discipline/pdf-cover.utils.ts');
+  assert.ok(pdfCoverSrc.includes('pdfjs-dist') && pdfCoverSrc.includes('extractPdfFirstPageCover'), 'Extrator de capa PDF deve usar pdfjs-dist sob demanda com cache');
 
   const searchServiceSrc = readRepoFile('modules/search/search.service.ts');
   assert.ok(searchServiceSrc.includes('normalizeSearchText'), 'SearchService deve normalizar acentos e maiúsculas na busca');
@@ -169,4 +178,50 @@ test('Convite multi-seleção com aceite do aluno, busca de disciplinas e layout
   const searchPageSrc = readRepoFile('pages/Search/SearchPage.tsx');
   assert.ok(searchPageSrc.includes("activeTab === 'disciplines'"), 'SearchPage deve incluir aba Disciplinas');
   assert.ok(searchPageSrc.includes('DisciplineService.searchDisciplines'), 'SearchPage deve buscar disciplinas por nome e código na busca global');
+});
+
+test('Capa real de Livro 3D (sem travar, título 1 linha) e Thoth Preview in-app com fichamento e marcações', () => {
+  const proxySrc = readRepoFile('api/pdf-proxy.ts');
+  assert.ok(proxySrc.includes('isAllowedStorageUrl') && proxySrc.includes('thothv0001-4'), 'api/pdf-proxy deve aceitar apenas URLs do bucket oficial do projeto');
+
+  const viteCfgSrc = readRepoFile('vite.config.ts');
+  assert.ok(viteCfgSrc.includes('thothPdfProxyPlugin') && viteCfgSrc.includes('/api/pdf-proxy'), 'vite.config.ts deve expor /api/pdf-proxy em dev e preview para eliminar CORS localmente');
+
+  const pdfCoverSrc = readRepoFile('modules/discipline/pdf-cover.utils.ts');
+  assert.ok(pdfCoverSrc.includes('renderPdfFileFirstPageBlob'), 'pdf-cover.utils deve gerar miniatura local da 1ª página do PDF no upload');
+  assert.ok(pdfCoverSrc.includes('fetchPdfBytesWithFallback') && pdfCoverSrc.includes('/api/pdf-proxy'), 'pdf-cover.utils deve carregar bytes de PDF via proxy seguro sem bloqueio de CORS');
+  assert.ok(pdfCoverSrc.includes('buildDocumentEmbedUrl'), 'pdf-cover.utils deve fornecer embed in-app para PDF/Word/Slides/Excel');
+  assert.ok(pdfCoverSrc.includes('withTimeout'), 'pdf-cover.utils deve aplicar timeout estrito para nunca travar carregando');
+
+  const annotateSrc = readRepoFile('modules/discipline/pdf-annotate.utils.ts');
+  assert.ok(annotateSrc.includes("import('pdf-lib')") && annotateSrc.includes('exportAnnotatedPdfBlob'), 'pdf-annotate.utils deve gravar marcações e exportar PDF editado usando pdf-lib');
+
+  const managerSrc = readRepoFile('pages/Disciplinas/components/RoadmapManager.tsx');
+  assert.ok(managerSrc.includes('renderPdfFileFirstPageBlob') && managerSrc.includes('coverUrl'), 'RoadmapManager deve gerar e persistir coverUrl da 1ª página no upload de PDF');
+
+  const bookCardSrc = readRepoFile('pages/Disciplinas/components/MaterialBookCard.tsx');
+  assert.ok(!bookCardSrc.includes('<iframe'), 'MaterialBookCard não deve carregar o PDF completo em iframe na capa (apenas 1ª página renderizada)');
+  assert.ok(bookCardSrc.includes('object-cover object-top'), 'Capa da 1ª página deve preencher 100% do card sem encolher no celular');
+  assert.ok(bookCardSrc.includes('w-[118px] sm:w-[152px]') && bookCardSrc.includes('aspect-[3/4]'), 'MaterialBookCard deve ser compacto no celular e preencher 100% da capa');
+  assert.ok(!bookCardSrc.includes('-right-[7px]'), 'MaterialBookCard não deve exibir a faixa lateral artificial saindo à direita');
+  assert.ok(bookCardSrc.includes('truncate'), 'Título abaixo do livro deve ficar em 1 única linha com reticências (truncate)');
+  assert.ok(bookCardSrc.includes('onOpenPreview'), 'Clique no livro deve abrir o Thoth Preview dentro da aplicação');
+
+  const previewSrc = readRepoFile('pages/Disciplinas/components/ThothPreviewModal.tsx');
+  assert.ok(previewSrc.includes('Thoth Preview'), 'ThothPreviewModal deve exibir identidade Thoth Preview');
+  assert.ok(previewSrc.includes('z-[9999] w-screen h-[100dvh]'), 'ThothPreviewModal deve abrir em tela cheia total acima da Topbar');
+  assert.ok(previewSrc.includes('ResizeObserver') && previewSrc.includes("fitMode === 'width'"), 'ThothPreviewModal deve ajustar o PDF automaticamente à largura da tela');
+  assert.ok(previewSrc.includes('exportAnnotatedPdfBlob') && previewSrc.includes('Grifar') && previewSrc.includes('Caneta') && previewSrc.includes('Texto'), 'ThothPreviewModal deve oferecer ferramentas de marca-texto, caneta, texto e exportação pdf-lib');
+  assert.ok(previewSrc.includes('PageAnnotation') && previewSrc.includes('handleAddAnnotation'), 'ThothPreviewModal deve permitir marcações por página');
+  assert.ok(previewSrc.includes('savePersonalNote') && previewSrc.includes('onNoteSaved'), 'ThothPreviewModal deve salvar fichamento no Firestore e sincronizar com Minhas notas');
+  assert.ok(previewSrc.includes('buildDocumentEmbedUrl'), 'ThothPreviewModal deve suportar fallback in-app sem redirecionar para navegador nativo');
+  assert.ok(previewSrc.includes('text-[16px]'), 'Inputs e textarea do ThothPreviewModal devem ter no mínimo 16px');
+
+  const subjectSrc = readRepoFile('pages/Disciplinas/SubjectDetail.tsx');
+  assert.ok(subjectSrc.includes('<ThothPreviewModal'), 'SubjectDetail deve renderizar ThothPreviewModal in-app');
+  assert.ok(subjectSrc.includes('onOpenPreview={() => setPreviewFile(file)}'), 'SubjectDetail deve abrir livros de Materiais no Thoth Preview');
+  assert.ok(subjectSrc.includes('onOpenFilePreview={(file) => setPreviewFile(file)}'), 'SubjectDetail deve abrir anexos do Roteiro de Aulas no Thoth Preview');
+
+  const lessonBoxSrc = readRepoFile('pages/Disciplinas/components/LessonRoadmapBox.tsx');
+  assert.ok(lessonBoxSrc.includes('onOpenFilePreview'), 'LessonRoadmapBox deve delegar clique em anexos para o Thoth Preview');
 });
