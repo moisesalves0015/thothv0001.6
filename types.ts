@@ -360,6 +360,150 @@ export interface DisciplineMaterial {
   type: 'PDF' | 'Slides' | 'Video' | 'Link' | 'Other';
   date: string;
   url: string;
+  coverUrl?: string;
+  section?: string;
+  pageCount?: number;
+  mimeType?: string;
+  sizeBytes?: number;
+  description?: string;
+}
+
+export type StudyProgressStatus = 'not_started' | 'in_progress' | 'review' | 'completed';
+
+export interface StudyDocumentProgress {
+  id: string;
+  userId: string;
+  disciplineId: string;
+  materialId: string;
+  lastPage: number;
+  lastScrollRatio?: number;
+  totalPages?: number;
+  progressPercent: number;
+  status: StudyProgressStatus;
+  totalFocusedSeconds?: number;
+  lastOpenedAt: number;
+  updatedAt: number;
+}
+
+export type StudyAnnotationKind =
+  | 'highlight'
+  | 'note'
+  | 'bookmark'
+  | 'question'
+  | 'concept'
+  | 'review';
+
+export type StudyAnnotationColor = 'yellow' | 'green' | 'blue' | 'rose';
+
+export type StudyBookmarkTag = 'important' | 'review_later' | 'doubt' | 'mastered' | 'exam';
+
+export type StudyReviewState = 'new' | 'review' | 'remembered' | 'mastered';
+
+export interface StudyDocumentAnnotation {
+  id: string;
+  userId: string;
+  disciplineId: string;
+  materialId: string;
+  pageNumber: number;
+  kind: StudyAnnotationKind;
+  color?: StudyAnnotationColor;
+  bookmarkTag?: StudyBookmarkTag;
+  selectedText?: string;
+  anchor?: {
+    startOffset?: number;
+    endOffset?: number;
+    rects?: Array<{ x: number; y: number; width: number; height: number }>;
+    quote?: string;
+  };
+  title?: string;
+  content?: string;
+  answer?: string;
+  tags?: string[];
+  reviewState?: StudyReviewState;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StudySession {
+  id: string;
+  userId: string;
+  disciplineId: string;
+  materialId: string;
+  startedAt: number;
+  endedAt?: number;
+  focusedSeconds: number;
+  startPage: number;
+  endPage?: number;
+  pagesVisited?: number[];
+}
+
+export interface StudyReadingPreferences {
+  uiFontScale: 'sm' | 'md' | 'lg';
+  defaultFitMode: 'width' | 'page';
+  viewMode: 'single' | 'continuous';
+  contrastMode: 'normal' | 'sepia' | 'high';
+  reducedMotion: boolean;
+  lastOpenRailTab?: string | null;
+  updatedAt?: number;
+}
+
+export type StudyNoteStatus = 'to_study' | 'in_progress' | 'reviewing' | 'mastered' | 'paused';
+export type StudyNoteColor = 'yellow' | 'blue' | 'green' | 'rose' | 'lilac' | 'cream';
+export type StudyNoteSourceType =
+  | 'lesson'
+  | 'material'
+  | 'announcement'
+  | 'assignment'
+  | 'evaluation'
+  | 'faq'
+  | 'reminder'
+  | 'discipline';
+
+export interface StudyNoteSource {
+  itemId?: string;
+  itemType?: StudyNoteSourceType;
+  itemTitle?: string;
+  materialId?: string;
+  pageNumber?: number;
+  selectedText?: string;
+  anchor?: Record<string, unknown>;
+}
+
+export interface StudyNote {
+  id: string;
+  userId: string;
+  disciplineId: string;
+  disciplineName?: string;
+  title: string;
+  content: string;
+  contentFormat?: 'plain' | 'rich_text' | 'markdown';
+  source?: StudyNoteSource;
+  status: StudyNoteStatus;
+  color: StudyNoteColor;
+  tags: string[];
+  groupId?: string;
+  position?: number;
+  importance?: 'low' | 'normal' | 'high';
+  isPinned?: boolean;
+  isArchived?: boolean;
+  reviewAt?: number;
+  lastReviewedAt?: number;
+  linkedNoteIds?: string[];
+  attachments?: Array<{ label: string; url: string }>;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StudyNoteGroup {
+  id: string;
+  userId: string;
+  disciplineId: string;
+  title: string;
+  color?: string;
+  position: number;
+  collapsed?: boolean;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface DisciplineFAQ {

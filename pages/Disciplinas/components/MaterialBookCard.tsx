@@ -4,13 +4,16 @@ import {
   BookOpen,
   CheckCircle2,
   Download,
+  ExternalLink,
   FileText,
+  Highlighter,
   MessageCircle,
   MoreHorizontal,
   NotebookPen,
   X,
 } from 'lucide-react';
-import { DisciplineMaterial } from '../../../types';
+import { DisciplineMaterial, StudyDocumentProgress } from '../../../types';
+import { MaterialPrivateStudySummary } from '../../../modules/study-preview/study-preview.service';
 import {
   detectFileTypeLabel,
   extractPdfFirstPageCover,
@@ -28,6 +31,8 @@ interface MaterialBookCardProps {
   commentCount: number;
   personalStatus?: PersonalStudyStatus;
   hasPersonalNote?: boolean;
+  studyProgress?: StudyDocumentProgress;
+  privateStudySummary?: MaterialPrivateStudySummary;
   onToggleAck: () => void;
   onOpenPreview: () => void;
   onOpenComments: () => void;
@@ -52,6 +57,8 @@ const MaterialBookCard: React.FC<MaterialBookCardProps> = ({
   commentCount,
   personalStatus,
   hasPersonalNote = false,
+  studyProgress,
+  privateStudySummary,
   onToggleAck,
   onOpenPreview,
   onOpenComments,
@@ -180,8 +187,18 @@ const MaterialBookCard: React.FC<MaterialBookCardProps> = ({
             </div>
 
             <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
-              {file.date || 'Disponível'}
+              {studyProgress && studyProgress.progressPercent > 0
+                ? `${studyProgress.progressPercent}% estudado · Retomar na página ${studyProgress.lastPage}`
+                : file.date || 'Disponível'}
             </p>
+            {studyProgress && studyProgress.progressPercent > 0 && (
+              <div className="mt-1 h-1 w-full max-w-[180px] rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#006c55] dark:bg-emerald-400"
+                  style={{ width: `${studyProgress.progressPercent}%` }}
+                />
+              </div>
+            )}
 
             <div className="mt-1.5 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.07] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -247,7 +264,7 @@ const MaterialBookCard: React.FC<MaterialBookCardProps> = ({
                   className="h-8 px-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold inline-flex items-center gap-1"
                 >
                   <BookOpen size={12} />
-                  <span>Ler no Preview</span>
+                  <span>Abrir estudo</span>
                 </button>
                 <button
                   type="button"
@@ -295,8 +312,8 @@ const MaterialBookCard: React.FC<MaterialBookCardProps> = ({
                   }}
                   className="h-8 px-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1"
                 >
-                  <Download size={12} />
-                  <span>Baixar</span>
+                  <ExternalLink size={12} />
+                  <span>Nova aba / Baixar</span>
                 </button>
               </div>
             </motion.div>
@@ -400,10 +417,10 @@ const MaterialBookCard: React.FC<MaterialBookCardProps> = ({
                       setIsDrawerOpen(false);
                       onOpenPreview();
                     }}
-                    className="h-7 px-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[10px] font-semibold inline-flex items-center justify-center gap-1"
+                    className="h-7 px-2 rounded-lg bg-[#006c55] text-white text-[10px] font-semibold inline-flex items-center justify-center gap-1"
                   >
                     <BookOpen size={11} />
-                    <span>Preview</span>
+                    <span>Estudar</span>
                   </button>
 
                   <button
@@ -454,10 +471,19 @@ const MaterialBookCard: React.FC<MaterialBookCardProps> = ({
               </motion.div>
             )}
           </AnimatePresence>
+          {/* Barra discreta de progresso privado na base da capa (sem expor conteúdo) */}
+          {studyProgress && studyProgress.progressPercent > 0 && (
+            <div className="absolute inset-x-0 bottom-0 h-1.5 bg-slate-900/25 z-20 pointer-events-none">
+              <div
+                className="h-full bg-[#006c55] dark:bg-emerald-400"
+                style={{ width: `${studyProgress.progressPercent}%` }}
+              />
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Título em 1 única linha com reticências (...) + Data abaixo da capa */}
+      {/* Título em 1 única linha com reticências (...) + Progresso privado / Data abaixo da capa */}
       <div className="px-0.5 space-y-0.5 min-w-0">
         <h3
           title={file.name}
@@ -465,10 +491,23 @@ const MaterialBookCard: React.FC<MaterialBookCardProps> = ({
         >
           {file.name}
         </h3>
+        {studyProgress && studyProgress.progressPercent > 0 ? (
+          <p className="text-[9.5px] font-semibold text-[#006c55] dark:text-emerald-400 truncate tabular-nums">
+            {studyProgress.progressPercent}% estudado · Pág. {studyProgress.lastPage}
+          </p>
+        ) : null}
         <div className="flex items-center justify-between gap-1">
-          <span className="text-[9.5px] sm:text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate tabular-nums">
-            {file.date || 'Disponível'}
-            {summaryParts.length > 0 ? ` · ${summaryParts.join(' · ')}` : ''}
+          <span className="text-[9.5px] sm:text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate tabular-nums inline-flex items-center gap-1">
+            <span>{file.date || 'Disponível'}</span>
+            {privateStudySummary && (privateStudySummary.highlightsCount > 0 || privateStudySummary.doubtsCount > 0) && (
+              <span
+                title="Suas marcações privadas"
+                className="inline-flex items-center gap-0.5 text-[#006c55] dark:text-emerald-400 font-semibold"
+              >
+                · <Highlighter size={9} /> {privateStudySummary.highlightsCount}
+                {privateStudySummary.doubtsCount > 0 ? ` · ${privateStudySummary.doubtsCount}?` : ''}
+              </span>
+            )}
           </span>
           {(personalStatus || hasPersonalNote) && (
             <PersonalStudyBadge

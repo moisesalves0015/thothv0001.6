@@ -26,6 +26,8 @@ const Home = lazy(() => import('./pages/Home/Home'));
 const Estudos = lazy(() => import('./pages/Estudos/Estudos'));
 const Disciplinas = lazy(() => import('./pages/Disciplinas/Disciplinas'));
 const SubjectDetail = lazy(() => import('./pages/Disciplinas/SubjectDetail'));
+const StudyPreviewPage = lazy(() => import('./pages/Disciplinas/StudyPreview/StudyPreviewPage'));
+const StudyNotesWorkspacePage = lazy(() => import('./pages/Disciplinas/StudyNotes/StudyNotesWorkspacePage'));
 const Conexoes = lazy(() => import('./pages/Conexoes/Conexoes'));
 const SearchPage = lazy(() => import('./pages/Search/SearchPage'));
 const Eventos = lazy(() => import('./pages/Eventos/Eventos'));
@@ -209,6 +211,38 @@ const AppRoutes: React.FC = () => {
                 <AdminRoute allowedRoles={['admin', 'moderator']}>
                   <AdminPortal />
                 </AdminRoute>
+              }
+            />
+            <Route
+              path="/disciplinas/:disciplineId/estudar/:materialId"
+              element={
+                <ProtectedRoute>
+                  <StudyPreviewPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/disciplinas/:disciplineId/preview/:materialId"
+              element={
+                <ProtectedRoute>
+                  <StudyPreviewPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/disciplinas/:disciplineId/notas"
+              element={
+                <ProtectedRoute>
+                  <StudyNotesWorkspacePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/notas"
+              element={
+                <ProtectedRoute>
+                  <StudyNotesWorkspacePage />
+                </ProtectedRoute>
               }
             />
             <Route element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>

@@ -43,7 +43,12 @@ import {
   DisciplineEvaluation,
   DisciplineAnnouncement,
   ChatMessage,
+  StudyDocumentProgress,
 } from '../../types';
+import {
+  MaterialPrivateStudySummary,
+  StudyPreviewService,
+} from '../../modules/study-preview/study-preview.service';
 import AppLoadingPage from '../../components/AppLoadingPage';
 import ConnectionCard from '../../components/shared/ConnectionCard';
 import DisciplineCarousel from './components/DisciplineCarousel';
@@ -66,7 +71,7 @@ import {
   PersonalNoteSummary,
 } from './components/discipline-ui.tokens';
 
-type DisciplinePageTab = 'feed' | 'notes';
+type DisciplinePageTab = 'discipline' | 'feed' | 'notes';
 
 const formatChatTime = (ts: any): string => {
   if (!ts) return '';
@@ -92,13 +97,15 @@ const SubjectDetail: React.FC = () => {
   const [feedback, setFeedback] = useState<MoodType | null>(null);
   const [moodVotes, setMoodVotes] = useState<ExtendedMoodVoteRecord[]>([]);
   const [autoRemindersRefreshKey, setAutoRemindersRefreshKey] = useState(0);
-  const [activeTab, setActiveTab] = useState<DisciplinePageTab>('feed');
+  const [activeTab, setActiveTab] = useState<DisciplinePageTab>('discipline');
 
   // Reações sociais, contadores de comentários e organização pessoal privada
   const [itemReactions, setItemReactions] = useState<Record<string, Record<string, string[]>>>({});
   const [pendingReactions, setPendingReactions] = useState<Record<string, boolean>>({});
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
   const [personalNotesMap, setPersonalNotesMap] = useState<Record<string, PersonalNoteSummary>>({});
+  const [studyProgressMap, setStudyProgressMap] = useState<Record<string, StudyDocumentProgress>>({});
+  const [studySummaryMap, setStudySummaryMap] = useState<Record<string, MaterialPrivateStudySummary>>({});
   const [announcementsList, setAnnouncementsList] = useState<DisciplineAnnouncement[]>([]);
 
   // Drawer unificado de Discussão da Turma / Organização Pessoal (sem pop-ups encadeados)
@@ -218,6 +225,12 @@ const SubjectDetail: React.FC = () => {
           if (user?.uid) {
             DisciplineService.getAllPersonalNotesForUser(id, user.uid)
               .then((notes) => mounted && setPersonalNotesMap(notes))
+              .catch(() => {});
+            StudyPreviewService.listDisciplineProgress(user.uid, id)
+              .then((prog) => mounted && setStudyProgressMap(prog))
+              .catch(() => {});
+            StudyPreviewService.listDisciplineAnnotationSummary(user.uid, id)
+              .then((sum) => mounted && setStudySummaryMap(sum))
               .catch(() => {});
           }
         }
@@ -724,11 +737,12 @@ const SubjectDetail: React.FC = () => {
         />
       ) : (
         <>
-          {/* BARRA PRINCIPAL DE VISÃO: FEED DA TURMA | MINHAS NOTAS */}
+          {/* BARRA PRINCIPAL DE VISÃO: FEED DA DISCIPLINA | FEED DA TURMA | MINHAS NOTAS */}
           <div className="liquid-glass rounded-[22px] px-4 py-2 border border-white/40 dark:border-white/10 shadow-sm flex items-center justify-between gap-3">
-            <div className="flex items-center gap-6 overflow-x-auto no-scrollbar" role="tablist" aria-label="Visão da disciplina">
+            <div className="flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar" role="tablist" aria-label="Visão da disciplina">
               {[
-                { id: 'feed' as DisciplinePageTab, label: 'Feed da turma', count: summaryMetrics.totalContents },
+                { id: 'discipline' as DisciplinePageTab, label: 'Feed da disciplina', count: summaryMetrics.totalContents },
+                { id: 'feed' as DisciplinePageTab, label: 'Feed da turma', count: summaryMetrics.totalComments + announcementsList.length },
                 { id: 'notes' as DisciplinePageTab, label: 'Minhas notas', count: summaryMetrics.totalNotesCount },
               ].map((tab) => {
                 const active = activeTab === tab.id;
@@ -763,27 +777,49 @@ const SubjectDetail: React.FC = () => {
               })}
             </div>
 
-            {activeTab === 'feed' && summaryMetrics.totalComments > 0 && (
-              <span className="hidden sm:inline text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                {summaryMetrics.totalComments}{' '}
-                {summaryMetrics.totalComments === 1 ? 'comentário na turma' : 'comentários na turma'}
-              </span>
-            )}
+            <button
+              type="button"
+              onClick={() => navigate(`/disciplinas/${id}/notas`)}
+              className="hidden sm:inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#006c55]/10 hover:bg-[#006c55] text-[#006c55] hover:text-white dark:bg-emerald-500/15 dark:text-emerald-300 text-[11px] font-semibold transition-colors shrink-0"
+            >
+              <span>Abrir Canvas de Notas</span>
+              <ExternalLink size={11.5} />
+            </button>
           </div>
 
           {activeTab === 'notes' ? (
-            <DisciplineMyNotesWorkspace
-              disciplineId={id!}
-              userId={user?.uid}
-              lessons={lessons}
-              assignments={assignments}
-              evaluations={evaluations}
-              materials={materials}
-              announcements={announcementsList}
-              faqs={visibleFaqs}
-              personalNotesMap={personalNotesMap}
-              onNotesMapChange={setPersonalNotesMap}
-            />
+            <div className="space-y-3">
+              <div className="liquid-glass rounded-[20px] px-4 py-3 border border-white/40 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    Seu espaço privado de estudo · Caderno vivo & Canvas acadêmico
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Organize cartões coloridos, grupos, revisão agendada e sua ementa personalizada em tela dedicada.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/disciplinas/${id}/notas`)}
+                  className="h-9 px-3.5 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
+                >
+                  <span>Abrir Minhas notas completo</span>
+                  <ExternalLink size={12.5} />
+                </button>
+              </div>
+              <DisciplineMyNotesWorkspace
+                disciplineId={id!}
+                userId={user?.uid}
+                lessons={lessons}
+                assignments={assignments}
+                evaluations={evaluations}
+                materials={materials}
+                announcements={announcementsList}
+                faqs={visibleFaqs}
+                personalNotesMap={personalNotesMap}
+                onNotesMapChange={setPersonalNotesMap}
+              />
+            </div>
           ) : (
             <>
 
@@ -870,7 +906,11 @@ const SubjectDetail: React.FC = () => {
                   initialTab: 'note',
                 })
               }
-              onOpenFilePreview={(file) => setPreviewFile(file)}
+              onOpenFilePreview={(file) =>
+                navigate(`/disciplinas/${id}/estudar/${file.id}`, {
+                  state: { material: file, disciplineName: subject.name },
+                })
+              }
               onAddLesson={() => {
                 setInitialManagerTab('lesson');
                 setIsManagementOpen(true);
@@ -1475,7 +1515,13 @@ const SubjectDetail: React.FC = () => {
                           commentCount={commentsQty}
                           personalStatus={personal?.studyStatus}
                           hasPersonalNote={Boolean(personal?.hasNote)}
-                          onOpenPreview={() => setPreviewFile(file)}
+                          studyProgress={studyProgressMap[file.id]}
+                          privateStudySummary={studySummaryMap[file.id]}
+                          onOpenPreview={() =>
+                            navigate(`/disciplinas/${id}/estudar/${file.id}`, {
+                              state: { material: file, disciplineName: subject.name },
+                            })
+                          }
                           onToggleAck={() => handleToggleItemReaction(file.id, 'acknowledged')}
                           onOpenComments={() =>
                             setActiveInteraction({

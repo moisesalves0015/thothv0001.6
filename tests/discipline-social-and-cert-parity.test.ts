@@ -218,9 +218,8 @@ test('Capa real de Livro 3D (sem travar, título 1 linha) e Thoth Preview in-app
   assert.ok(previewSrc.includes('text-[16px]'), 'Inputs e textarea do ThothPreviewModal devem ter no mínimo 16px');
 
   const subjectSrc = readRepoFile('pages/Disciplinas/SubjectDetail.tsx');
-  assert.ok(subjectSrc.includes('<ThothPreviewModal'), 'SubjectDetail deve renderizar ThothPreviewModal in-app');
-  assert.ok(subjectSrc.includes('onOpenPreview={() => setPreviewFile(file)}'), 'SubjectDetail deve abrir livros de Materiais no Thoth Preview');
-  assert.ok(subjectSrc.includes('onOpenFilePreview={(file) => setPreviewFile(file)}'), 'SubjectDetail deve abrir anexos do Roteiro de Aulas no Thoth Preview');
+  assert.ok(subjectSrc.includes('<ThothPreviewModal'), 'SubjectDetail deve manter suporte ao ThothPreviewModal');
+  assert.ok(subjectSrc.includes('/estudar/'), 'SubjectDetail deve abrir livros de Materiais e anexos no Toffee Study Preview');
 
   const lessonBoxSrc = readRepoFile('pages/Disciplinas/components/LessonRoadmapBox.tsx');
   assert.ok(lessonBoxSrc.includes('onOpenFilePreview'), 'LessonRoadmapBox deve delegar clique em anexos para o Thoth Preview');

@@ -121,6 +121,28 @@ service cloud.firestore {
       match /connections/{connectionId} {
         allow read, write: if isOwner(userId);
       }
+
+      // Toffee Study Preview — Dados de estudo 100% privados por usuário (bloqueia acesso cruzado)
+      match /studyProgress/{progressId} {
+        allow read, write: if isOwner(userId);
+      }
+      match /studyAnnotations/{annotationId} {
+        allow read, write: if isOwner(userId);
+      }
+      match /studySessions/{sessionId} {
+        allow read, write: if isOwner(userId);
+      }
+      match /studyPreferences/{prefId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // Toffee Minhas notas — Notas acadêmicas e grupos 100% privados por usuário
+      match /studyNotes/{noteId} {
+        allow read, write: if isOwner(userId);
+      }
+      match /studyNoteGroups/{groupId} {
+        allow read, write: if isOwner(userId);
+      }
     }
 
     // Coleção de Conexões (Raiz)

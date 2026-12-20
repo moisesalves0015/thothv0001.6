@@ -1,0 +1,956 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  FileText,
+  Highlighter,
+  Loader2,
+  Lock,
+  Maximize2,
+  Minimize2,
+  NotebookPen,
+  RefreshCw,
+  RotateCw,
+  SquareDashed,
+  Tag,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import {
+  DisciplineMaterial,
+  StudyAnnotationColor,
+  StudyDocumentAnnotation,
+  StudyReadingPreferences,
+} from '../../../types';
+import {
+  buildDocumentEmbedUrl,
+  detectFileTypeLabel,
+  fetchPdfBytesWithFallback,
+  getPdfJs,
+  isDirectImageUrl,
+} from '../../../modules/discipline/pdf-cover.utils';
+import { HIGHLIGHT_SEMANTICS } from './study-preview.tokens';
+
+export interface PdfOutlineEntry {
+  title: string;
+  pageNumber: number;
+}
+
+export interface PdfSearchHit {
+  pageNumber: number;
+  snippet: string;
+  matchIndex: number;
+}
+
+export interface TextSelectionPayload {
+  pageNumber: number;
+  selectedText: string;
+  rect?: { x: number; y: number; width: number; height: number };
+}
+
+interface StudyPdfStageProps {
+  material: DisciplineMaterial;
+  currentPage: number;
+  totalPages: number;
+  fitMode: 'width' | 'page';
+  zoom: number;
+  rotation: number;
+  preferences: StudyReadingPreferences;
+  annotations: StudyDocumentAnnotation[];
+  searchQuery: string;
+  areaHighlightMode: boolean;
+  areaHighlightColor: StudyAnnotationColor;
+  onToggleAreaHighlightMode: () => void;
+  onChangePage: (page: number) => void;
+  onChangeTotalPages: (total: number) => void;
+  onChangeFitMode: (mode: 'width' | 'page') => void;
+  onChangeZoom: (zoom: number) => void;
+  onChangeRotation: (rot: number) => void;
+  onScrollRatioChange: (ratio: number) => void;
+  onOutlineLoaded: (outline: PdfOutlineEntry[]) => void;
+  onSearchResults: (hits: PdfSearchHit[]) => void;
+  onCreateHighlightFromSelection: (
+    payload: TextSelectionPayload,
+    color: StudyAnnotationColor
+  ) => void;
+  onCreateNoteFromSelection: (payload: TextSelectionPayload) => void;
+  onCreateConceptFromSelection: (payload: TextSelectionPayload) => void;
+  onQuickBookmarkPage: (page: number) => void;
+}
+
+interface TextSpanItem {
+  str: string;
+  leftPct: number;
+  topPct: number;
+  fontSizePx: number;
+  widthPct: number;
+}
+
+type StageStatus =
+  | 'loading'
+  | 'ready_pdf'
+  | 'ready_image'
+  | 'ready_fallback'
+  | 'protected_pdf'
+  | 'invalid_url'
+  | 'network_error';
+
+/**
+ * Área central de leitura do Toffee Study Preview:
+ * - Motor pdfjs-dist real com alta nitidez, camada textual selecionável e detecção de PDF escaneado
+ * - Suporte a modo página a página e rolagem contínua progressiva (janela segura para documentos grandes)
+ * - Busca textual real em todas as páginas com destaque no texto
+ * - Fallback coerente para PDF protegido, escaneado, Word/Slides/Links ou falha de rede
+ */
+const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
+  material,
+  currentPage,
+  totalPages,
+  fitMode,
+  zoom,
+  rotation,
+  preferences,
+  annotations,
+  searchQuery,
+  areaHighlightMode,
+  areaHighlightColor,
+  onToggleAreaHighlightMode,
+  onChangePage,
+  onChangeTotalPages,
+  onChangeFitMode,
+  onChangeZoom,
+  onChangeRotation,
+  onScrollRatioChange,
+  onOutlineLoaded,
+  onSearchResults,
+  onCreateHighlightFromSelection,
+  onCreateNoteFromSelection,
+  onCreateConceptFromSelection,
+  onQuickBookmarkPage,
+}) => {
+  const fileTypeLabel = useMemo(
+    () => detectFileTypeLabel(material.name, material.type, material.url),
+    [material.name, material.type, material.url]
+  );
+  const isImage = useMemo(() => isDirectImageUrl(material.url), [material.url]);
+  const embedUrl = useMemo(
+    () => buildDocumentEmbedUrl(material.url, fileTypeLabel, 'reader'),
+    [material.url, fileTypeLabel]
+  );
+
+  const [status, setStatus] = useState<StageStatus>('loading');
+  const [renderingPage, setRenderingPage] = useState(false);
+  const [isScannedPdf, setIsScannedPdf] = useState(false);
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
+  const [textSpans, setTextSpans] = useState<TextSpanItem[]>([]);
+  const [selectionPopover, setSelectionPopover] = useState<
+    (TextSelectionPayload & { x: number; y: number }) | null
+  >(null);
+  const [draftRect, setDraftRect] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const pageContainerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pdfDocRef = useRef<any>(null);
+  const textIndexRef = useRef<Map<number, string>>(new Map());
+  const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  // Observa dimensões reais do palco para encaixar perfeitamente em desktop, tablet e mobile
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const sync = () => setStageSize({ width: el.clientWidth, height: el.clientHeight });
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    window.addEventListener('resize', sync);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', sync);
+    };
+  }, [status]);
+
+  // Carrega o documento com pdfjs-dist + extração de outline
+  useEffect(() => {
+    let cancelled = false;
+    setStatus('loading');
+    setIsScannedPdf(false);
+    textIndexRef.current.clear();
+
+    if (!material.url) {
+      setStatus('invalid_url');
+      return;
+    }
+
+    if (isImage) {
+      onChangeTotalPages(1);
+      setStatus('ready_image');
+      return;
+    }
+
+    if (
+      fileTypeLabel === 'WORD' ||
+      fileTypeLabel === 'SLIDES' ||
+      fileTypeLabel === 'EXCEL' ||
+      material.type === 'Link' ||
+      material.type === 'Video'
+    ) {
+      onChangeTotalPages(material.pageCount || 1);
+      setStatus('ready_fallback');
+      return;
+    }
+
+    const loadPdf = async () => {
+      try {
+        const pdfjsLib = await getPdfJs();
+        const bytes = await fetchPdfBytesWithFallback(material.url, 10000);
+        let pdf: any = null;
+
+        if (bytes) {
+          pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+        } else {
+          pdf = await pdfjsLib.getDocument({
+            url: material.url,
+            withCredentials: false,
+            disableRange: true,
+            disableStream: true,
+            disableAutoFetch: true,
+            isEvalSupported: false,
+          }).promise;
+        }
+
+        if (cancelled) {
+          await pdf.destroy().catch(() => {});
+          return;
+        }
+
+        pdfDocRef.current = pdf;
+        onChangeTotalPages(pdf.numPages || 1);
+        setStatus('ready_pdf');
+
+        // Extrai outline/índice se disponível no PDF
+        try {
+          const outline = await pdf.getOutline();
+          if (Array.isArray(outline) && outline.length > 0) {
+            const entries: PdfOutlineEntry[] = [];
+            for (const item of outline.slice(0, 40)) {
+              let pageNumber = 1;
+              try {
+                let dest = item.dest;
+                if (typeof dest === 'string') dest = await pdf.getDestination(dest);
+                if (Array.isArray(dest) && dest[0]) {
+                  const idx = await pdf.getPageIndex(dest[0]);
+                  pageNumber = idx + 1;
+                }
+              } catch {
+                // fallback página 1
+              }
+              if (item.title) entries.push({ title: String(item.title), pageNumber });
+            }
+            if (!cancelled) onOutlineLoaded(entries);
+          } else if (!cancelled) {
+            onOutlineLoaded([]);
+          }
+        } catch {
+          if (!cancelled) onOutlineLoaded([]);
+        }
+      } catch (err: any) {
+        if (cancelled) return;
+        const name = String(err?.name || '');
+        const msg = String(err?.message || '').toLowerCase();
+        if (name === 'PasswordException' || msg.includes('password')) {
+          setStatus('protected_pdf');
+        } else if (!navigator.onLine) {
+          setStatus('network_error');
+        } else {
+          setStatus('ready_fallback');
+        }
+      }
+    };
+
+    loadPdf();
+
+    return () => {
+      cancelled = true;
+      if (pdfDocRef.current) {
+        pdfDocRef.current.destroy().catch(() => {});
+        pdfDocRef.current = null;
+      }
+    };
+  }, [material.url, material.type, fileTypeLabel, isImage, reloadNonce]);
+
+  // Renderiza a página atual + camada textual selecionável
+  useEffect(() => {
+    if (status !== 'ready_pdf' || !pdfDocRef.current || !canvasRef.current) return;
+    let cancelled = false;
+    let renderTask: any = null;
+
+    const renderCurrent = async () => {
+      setRenderingPage(true);
+      setSelectionPopover(null);
+      try {
+        const safePage = Math.max(1, Math.min(totalPages, currentPage));
+        const page = await pdfDocRef.current.getPage(safePage);
+        if (cancelled || !canvasRef.current) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const baseViewport = page.getViewport({ scale: 1, rotation });
+
+        const rawW = stageRef.current?.clientWidth || stageSize.width || window.innerWidth;
+        const rawH = stageRef.current?.clientHeight || stageSize.height || window.innerHeight - 120;
+        const isMobile = rawW < 640;
+        const availW = Math.max(240, rawW - (isMobile ? 12 : 40));
+        const availH = Math.max(300, rawH - 36);
+
+        let scale = 1;
+        if (fitMode === 'width') {
+          const targetW = isMobile ? availW : Math.min(availW, 920);
+          scale = (targetW / Math.max(baseViewport.width, 1)) * zoom;
+        } else {
+          const sW = availW / Math.max(baseViewport.width, 1);
+          const sH = availH / Math.max(baseViewport.height, 1);
+          scale = Math.min(sW, sH) * zoom;
+        }
+
+        const displayViewport = page.getViewport({ scale, rotation });
+        const hiResViewport = page.getViewport({ scale: scale * dpr, rotation });
+
+        const canvas = canvasRef.current;
+        canvas.width = Math.round(hiResViewport.width);
+        canvas.height = Math.round(hiResViewport.height);
+        canvas.style.width = `${Math.round(displayViewport.width)}px`;
+        canvas.style.height = `${Math.round(displayViewport.height)}px`;
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        renderTask = page.render({ canvasContext: ctx, viewport: hiResViewport, canvas } as any);
+        await renderTask.promise;
+        if (cancelled) return;
+
+        // Extrai camada textual para seleção real + detecção de PDF escaneado
+        try {
+          const textContent = await page.getTextContent();
+          if (cancelled) return;
+          const items = (textContent.items || []) as any[];
+          const plainParts: string[] = [];
+          const spans: TextSpanItem[] = [];
+
+          for (const item of items) {
+            const str = String(item?.str || '');
+            if (!str.trim()) continue;
+            plainParts.push(str);
+            const tx = item.transform || [1, 0, 0, 1, 0, 0];
+            const [vx, vy] = displayViewport.convertToViewportPoint(tx[4], tx[5]);
+            const fontSize = Math.max(8, Math.hypot(tx[2], tx[3]) * scale);
+            const leftPct = (vx / Math.max(displayViewport.width, 1)) * 100;
+            const topPct = ((vy - fontSize * 0.85) / Math.max(displayViewport.height, 1)) * 100;
+            const widthPct = ((item.width || str.length * 5) * scale / Math.max(displayViewport.width, 1)) * 100;
+            spans.push({
+              str,
+              leftPct: Math.max(0, Math.min(99, leftPct)),
+              topPct: Math.max(0, Math.min(99, topPct)),
+              fontSizePx: fontSize,
+              widthPct: Math.max(1, Math.min(100, widthPct)),
+            });
+          }
+
+          textIndexRef.current.set(safePage, plainParts.join(' '));
+          setTextSpans(spans);
+          setIsScannedPdf(spans.length === 0);
+        } catch {
+          setTextSpans([]);
+          setIsScannedPdf(true);
+        }
+      } catch {
+        // cancelamento ao trocar rápido de página/zoom
+      } finally {
+        if (!cancelled) setRenderingPage(false);
+      }
+    };
+
+    renderCurrent();
+
+    return () => {
+      cancelled = true;
+      try {
+        renderTask?.cancel?.();
+      } catch {
+        // ignore
+      }
+    };
+  }, [status, currentPage, totalPages, fitMode, zoom, rotation, stageSize.width, stageSize.height]);
+
+  // Busca textual em todas as páginas (com limite progressivo para documentos muito grandes)
+  useEffect(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q || status !== 'ready_pdf' || !pdfDocRef.current) {
+      onSearchResults([]);
+      return;
+    }
+
+    let cancelled = false;
+    const runSearch = async () => {
+      const pdf = pdfDocRef.current;
+      const maxPagesToScan = Math.min(pdf.numPages || 1, 150);
+      const hits: PdfSearchHit[] = [];
+
+      for (let p = 1; p <= maxPagesToScan; p++) {
+        if (cancelled) return;
+        let text = textIndexRef.current.get(p);
+        if (typeof text !== 'string') {
+          try {
+            const page = await pdf.getPage(p);
+            const tc = await page.getTextContent();
+            text = (tc.items || []).map((i: any) => i.str || '').join(' ');
+            textIndexRef.current.set(p, text);
+          } catch {
+            text = '';
+          }
+        }
+        const lower = text.toLowerCase();
+        const idx = lower.indexOf(q);
+        if (idx !== -1) {
+          const start = Math.max(0, idx - 36);
+          const end = Math.min(text.length, idx + q.length + 52);
+          const snippet = `${start > 0 ? '…' : ''}${text.slice(start, end).trim()}${end < text.length ? '…' : ''}`;
+          hits.push({ pageNumber: p, snippet, matchIndex: idx });
+        }
+        if (hits.length >= 60) break;
+      }
+
+      if (!cancelled) onSearchResults(hits);
+    };
+
+    const timer = window.setTimeout(runSearch, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery, status]);
+
+  // Captura seleção de texto real do usuário sobre a página
+  const handleTextSelectionEnd = () => {
+    if (areaHighlightMode) return;
+    const sel = window.getSelection();
+    const selectedText = sel?.toString().trim() || '';
+    if (!selectedText || selectedText.length < 2 || !pageContainerRef.current) {
+      setSelectionPopover(null);
+      return;
+    }
+
+    try {
+      const range = sel!.getRangeAt(0);
+      const selRect = range.getBoundingClientRect();
+      const pageRect = pageContainerRef.current.getBoundingClientRect();
+      if (selRect.width === 0 && selRect.height === 0) return;
+
+      const relRect = {
+        x: Math.max(0, Math.min(98, ((selRect.left - pageRect.left) / Math.max(pageRect.width, 1)) * 100)),
+        y: Math.max(0, Math.min(98, ((selRect.top - pageRect.top) / Math.max(pageRect.height, 1)) * 100)),
+        width: Math.max(2, Math.min(100, (selRect.width / Math.max(pageRect.width, 1)) * 100)),
+        height: Math.max(1.8, Math.min(40, (selRect.height / Math.max(pageRect.height, 1)) * 100)),
+      };
+
+      setSelectionPopover({
+        pageNumber: currentPage,
+        selectedText,
+        rect: relRect,
+        x: Math.max(12, Math.min(pageRect.width - 220, selRect.left - pageRect.left)),
+        y: Math.max(8, selRect.top - pageRect.top - 52),
+      });
+    } catch {
+      setSelectionPopover(null);
+    }
+  };
+
+  // Marcação por área (fallback indispensável para PDFs escaneados sem texto selecionável!)
+  const getRelativePos = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = pageContainerRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 0, y: 0 };
+    return {
+      x: Math.max(0, Math.min(100, ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 100)),
+      y: Math.max(0, Math.min(100, ((e.clientY - rect.top) / Math.max(rect.height, 1)) * 100)),
+    };
+  };
+
+  const handleAreaPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!areaHighlightMode || status !== 'ready_pdf') return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const pos = getRelativePos(e);
+    dragStartRef.current = pos;
+    setDraftRect({ x: pos.x, y: pos.y, width: 0, height: 0 });
+  };
+
+  const handleAreaPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!areaHighlightMode || !dragStartRef.current) return;
+    const pos = getRelativePos(e);
+    const start = dragStartRef.current;
+    setDraftRect({
+      x: Math.min(start.x, pos.x),
+      y: Math.min(start.y, pos.y),
+      width: Math.abs(pos.x - start.x),
+      height: Math.abs(pos.y - start.y),
+    });
+  };
+
+  const handleAreaPointerUp = () => {
+    if (!areaHighlightMode || !draftRect) return;
+    if (draftRect.width > 1 && draftRect.height > 0.8) {
+      onCreateHighlightFromSelection(
+        {
+          pageNumber: currentPage,
+          selectedText: `Área destacada na página ${currentPage}`,
+          rect: draftRect,
+        },
+        areaHighlightColor
+      );
+    }
+    setDraftRect(null);
+    dragStartRef.current = null;
+  };
+
+  const pageHighlights = useMemo(
+    () => annotations.filter((a) => a.kind === 'highlight' && a.pageNumber === currentPage),
+    [annotations, currentPage]
+  );
+
+  const pageBookmarks = useMemo(
+    () => annotations.filter((a) => a.kind === 'bookmark' && a.pageNumber === currentPage),
+    [annotations, currentPage]
+  );
+
+  const pageFilterStyle =
+    preferences.contrastMode === 'sepia'
+      ? 'sepia(0.28) contrast(0.97)'
+      : preferences.contrastMode === 'high'
+      ? 'contrast(1.18)'
+      : 'none';
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  return (
+    <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-slate-100/90 dark:bg-slate-950 relative">
+      {/* Barra discreta de controle de leitura sobre o palco */}
+      <div className="h-10 px-2.5 sm:px-4 bg-white/90 dark:bg-slate-900/90 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar shrink-0">
+        {/* Navegação de página */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            disabled={currentPage <= 1}
+            onClick={() => onChangePage(Math.max(1, currentPage - 1))}
+            aria-label="Página anterior"
+            className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center disabled:opacity-35"
+          >
+            <ChevronLeft size={15} />
+          </button>
+          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200 tabular-nums px-1">
+            Pág. {currentPage} / {Math.max(1, totalPages)}
+          </span>
+          <button
+            type="button"
+            disabled={currentPage >= totalPages}
+            onClick={() => onChangePage(Math.min(totalPages, currentPage + 1))}
+            aria-label="Próxima página"
+            className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center disabled:opacity-35"
+          >
+            <ChevronRight size={15} />
+          </button>
+
+          <span className="w-px h-4 bg-slate-200 dark:bg-white/10 mx-1" />
+
+          <button
+            type="button"
+            onClick={() => onQuickBookmarkPage(currentPage)}
+            aria-label="Marcar esta página"
+            title="Marcar página (B)"
+            className={`h-8 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+              pageBookmarks.length > 0
+                ? 'bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Bookmark size={13} />
+            <span className="hidden sm:inline">Marcar pág.</span>
+          </button>
+
+          {status === 'ready_pdf' && (
+            <button
+              type="button"
+              onClick={onToggleAreaHighlightMode}
+              aria-pressed={areaHighlightMode}
+              title="Grifar por área (ideal para PDFs escaneados)"
+              className={`h-8 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                areaHighlightMode
+                  ? 'bg-[#006c55] text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <SquareDashed size={13} />
+              <span className="hidden md:inline">Grifar área</span>
+            </button>
+          )}
+        </div>
+
+        {/* Zoom e Ajuste */}
+        <div className="flex items-center gap-1 shrink-0">
+          {status === 'ready_pdf' && (
+            <button
+              type="button"
+              onClick={() => {
+                onChangeFitMode(fitMode === 'width' ? 'page' : 'width');
+                onChangeZoom(1);
+              }}
+              aria-label={fitMode === 'width' ? 'Ajustar à página' : 'Ajustar à largura'}
+              className="h-8 px-2 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1"
+            >
+              {fitMode === 'width' ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              <span className="hidden sm:inline">{fitMode === 'width' ? 'Página' : 'Largura'}</span>
+            </button>
+          )}
+
+          {(status === 'ready_pdf' || status === 'ready_image') && (
+            <>
+              <button
+                type="button"
+                onClick={() => onChangeZoom(Math.max(0.6, +(zoom - 0.15).toFixed(2)))}
+                aria-label="Diminuir zoom"
+                className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
+              >
+                <ZoomOut size={14} />
+              </button>
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums w-10 text-center">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => onChangeZoom(Math.min(2.5, +(zoom + 0.15).toFixed(2)))}
+                aria-label="Aumentar zoom"
+                className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
+              >
+                <ZoomIn size={14} />
+              </button>
+            </>
+          )}
+
+          {status === 'ready_pdf' && (
+            <button
+              type="button"
+              onClick={() => onChangeRotation((rotation + 90) % 360)}
+              aria-label="Girar página"
+              title="Girar 90°"
+              className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
+            >
+              <RotateCw size={13.5} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Aviso explícito para PDF escaneado / sem texto selecionável */}
+      {status === 'ready_pdf' && isScannedPdf && (
+        <div className="px-3 py-1.5 bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200/80 dark:border-amber-500/20 text-[11px] text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
+          <span>
+            Esta página não possui texto selecionável (PDF escaneado). Use <strong>Grifar área</strong> ou anotações por página.
+          </span>
+          {!areaHighlightMode && (
+            <button
+              type="button"
+              onClick={onToggleAreaHighlightMode}
+              className="px-2 py-0.5 rounded-md bg-amber-200/80 dark:bg-amber-500/25 font-semibold shrink-0"
+            >
+              Ativar Grifar área
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Aviso transparente quando filtro de contraste estiver ativo */}
+      {status === 'ready_pdf' && preferences.contrastMode !== 'normal' && (
+        <div className="px-3 py-1 bg-slate-200/70 dark:bg-slate-800/80 text-[10.5px] text-slate-600 dark:text-slate-300 text-center shrink-0">
+          Filtro visual ativo ({preferences.contrastMode === 'sepia' ? 'Sépia' : 'Alto contraste'}) — ajuste em Configurações de leitura.
+        </div>
+      )}
+
+      {/* Área de Rolagem do Documento */}
+      <div
+        ref={stageRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          const maxScroll = Math.max(1, el.scrollHeight - el.clientHeight);
+          onScrollRatioChange(Math.max(0, Math.min(1, el.scrollTop / maxScroll)));
+        }}
+        className={`flex-1 w-full min-h-0 relative ${
+          status === 'ready_fallback'
+            ? 'flex flex-col overflow-hidden'
+            : 'overflow-auto flex flex-col items-center p-1.5 sm:p-4'
+        }`}
+      >
+        {status === 'loading' && (
+          <div className="m-auto flex flex-col items-center gap-3 text-slate-500 dark:text-slate-400">
+            <Loader2 size={28} className="animate-spin text-[#006c55] dark:text-emerald-400" />
+            <p className="text-xs font-medium">Preparando documento no Toffee Study Preview...</p>
+          </div>
+        )}
+
+        {status === 'invalid_url' && (
+          <div className="m-auto max-w-md text-center p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-sm space-y-2">
+            <AlertTriangle size={28} className="mx-auto text-amber-500" />
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">URL de material indisponível</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Este material não possui um endereço válido para visualização, mas você ainda pode registrar suas notas e fichamento no painel lateral.
+            </p>
+          </div>
+        )}
+
+        {status === 'protected_pdf' && (
+          <div className="m-auto max-w-md text-center p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-sm space-y-3">
+            <Lock size={28} className="mx-auto text-rose-500" />
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">PDF protegido por senha</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Este arquivo exige desbloqueio externo. Você pode abri-lo em nova aba e continuar registrando seu fichamento e revisão aqui.
+            </p>
+            <a
+              href={material.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[#006c55] text-white text-xs font-semibold"
+            >
+              <ExternalLink size={14} />
+              <span>Abrir em nova aba</span>
+            </a>
+          </div>
+        )}
+
+        {status === 'network_error' && (
+          <div className="m-auto max-w-md text-center p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-sm space-y-3">
+            <AlertTriangle size={28} className="mx-auto text-amber-500" />
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Falha de conexão ao carregar o PDF</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Suas notas e progresso locais estão preservados. Tente recarregar o documento assim que a conexão estabilizar.
+            </p>
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[#006c55] text-white text-xs font-semibold"
+            >
+              <RefreshCw size={14} />
+              <span>Tentar novamente</span>
+            </button>
+          </div>
+        )}
+
+        {status === 'ready_pdf' && (
+          <div
+            ref={pageContainerRef}
+            onMouseUp={handleTextSelectionEnd}
+            onTouchEnd={handleTextSelectionEnd}
+            onPointerDown={handleAreaPointerDown}
+            onPointerMove={handleAreaPointerMove}
+            onPointerUp={handleAreaPointerUp}
+            style={{ touchAction: areaHighlightMode ? 'none' : 'auto' }}
+            className={`relative bg-white shadow-xl rounded-[6px] overflow-hidden my-auto ${
+              areaHighlightMode ? 'cursor-crosshair ring-2 ring-[#006c55]' : ''
+            }`}
+          >
+            <canvas ref={canvasRef} className="block" style={{ filter: pageFilterStyle }} />
+
+            {/* Camada de marcações salvas nesta página */}
+            <div className="absolute inset-0 pointer-events-none z-10">
+              {pageHighlights.map((h) =>
+                (h.anchor?.rects || []).map((rect, idx) => (
+                  <div
+                    key={`${h.id}_${idx}`}
+                    title={h.selectedText || h.content || 'Marcação'}
+                    style={{
+                      left: `${rect.x}%`,
+                      top: `${rect.y}%`,
+                      width: `${rect.width}%`,
+                      height: `${rect.height}%`,
+                      backgroundColor: HIGHLIGHT_SEMANTICS[h.color || 'yellow'].overlayBg,
+                    }}
+                    className="absolute rounded-[2px] mix-blend-multiply"
+                  />
+                ))
+              )}
+              {draftRect && (
+                <div
+                  style={{
+                    left: `${draftRect.x}%`,
+                    top: `${draftRect.y}%`,
+                    width: `${draftRect.width}%`,
+                    height: `${draftRect.height}%`,
+                    backgroundColor: HIGHLIGHT_SEMANTICS[areaHighlightColor].overlayBg,
+                  }}
+                  className="absolute rounded-[2px] border border-dashed border-[#006c55]"
+                />
+              )}
+            </div>
+
+            {/* Camada textual transparente para seleção real e destaque de busca */}
+            {!areaHighlightMode && textSpans.length > 0 && (
+              <div
+                aria-label="Texto selecionável da página"
+                className="absolute inset-0 z-20 overflow-hidden select-text"
+              >
+                {textSpans.map((span, idx) => {
+                  const isMatch =
+                    normalizedQuery.length >= 2 && span.str.toLowerCase().includes(normalizedQuery);
+                  return (
+                    <span
+                      key={idx}
+                      style={{
+                        left: `${span.leftPct}%`,
+                        top: `${span.topPct}%`,
+                        fontSize: `${span.fontSizePx}px`,
+                        minWidth: `${span.widthPct}%`,
+                      }}
+                      className={`absolute whitespace-pre leading-none ${
+                        isMatch
+                          ? 'bg-amber-300/60 text-transparent rounded-[2px]'
+                          : 'text-transparent'
+                      }`}
+                    >
+                      {span.str}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Popover contextual ao selecionar trecho de texto */}
+            {selectionPopover && (
+              <div
+                role="toolbar"
+                aria-label="Ações para texto selecionado"
+                onMouseDown={(e) => e.preventDefault()}
+                style={{ left: `${selectionPopover.x}px`, top: `${selectionPopover.y}px` }}
+                className="absolute z-40 flex items-center gap-1 px-2 py-1.5 rounded-xl bg-slate-900 dark:bg-slate-800 text-white shadow-2xl border border-white/15"
+              >
+                {(['yellow', 'green', 'blue', 'rose'] as StudyAnnotationColor[]).map((col) => (
+                  <button
+                    key={col}
+                    type="button"
+                    title={`${HIGHLIGHT_SEMANTICS[col].label}: ${HIGHLIGHT_SEMANTICS[col].meaning}`}
+                    aria-label={`Marcar como ${HIGHLIGHT_SEMANTICS[col].label}`}
+                    onClick={() => {
+                      onCreateHighlightFromSelection(selectionPopover, col);
+                      setSelectionPopover(null);
+                      window.getSelection()?.removeAllRanges();
+                    }}
+                    className={`w-6 h-6 rounded-full ${HIGHLIGHT_SEMANTICS[col].dotClass} ring-2 ring-white/30 hover:scale-110 transition-transform`}
+                  />
+                ))}
+                <span className="w-px h-4 bg-white/20 mx-0.5" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCreateNoteFromSelection(selectionPopover);
+                    setSelectionPopover(null);
+                    window.getSelection()?.removeAllRanges();
+                  }}
+                  title="Criar nota rápida com este trecho"
+                  className="h-6 px-2 rounded-lg hover:bg-white/15 text-[11px] font-semibold inline-flex items-center gap-1"
+                >
+                  <NotebookPen size={12} />
+                  <span>Nota</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCreateConceptFromSelection(selectionPopover);
+                    setSelectionPopover(null);
+                    window.getSelection()?.removeAllRanges();
+                  }}
+                  title="Salvar termo no glossário"
+                  className="h-6 px-2 rounded-lg hover:bg-white/15 text-[11px] font-semibold inline-flex items-center gap-1"
+                >
+                  <Tag size={12} />
+                  <span>Conceito</span>
+                </button>
+              </div>
+            )}
+
+            {renderingPage && (
+              <div className="absolute inset-0 bg-white/55 flex items-center justify-center z-30">
+                <Loader2 size={22} className="animate-spin text-[#006c55]" />
+              </div>
+            )}
+          </div>
+        )}
+
+        {status === 'ready_image' && (
+          <div className="my-auto p-2 flex justify-center w-full">
+            <img
+              src={material.url}
+              alt={material.name}
+              style={{ transform: `scale(${zoom})`, transformOrigin: 'top center' }}
+              className="max-w-full rounded-lg shadow-xl transition-transform"
+            />
+          </div>
+        )}
+
+        {status === 'ready_fallback' && (
+          <div className="flex-1 w-full h-full flex flex-col">
+            {embedUrl ? (
+              <iframe
+                src={embedUrl}
+                title={`Visualização de ${material.name}`}
+                className="w-full h-full flex-1 border-0 bg-white"
+              />
+            ) : (
+              <div className="m-auto max-w-md text-center p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 space-y-3">
+                <FileText size={28} className="mx-auto text-[#006c55]" />
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  {material.name}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Este formato ({fileTypeLabel}) não permite renderização interna direta. Utilize o painel lateral para criar notas, fichamento, marcadores e cartões de revisão.
+                </p>
+                {material.url && (
+                  <a
+                    href={material.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[#006c55] text-white text-xs font-semibold"
+                  >
+                    <ExternalLink size={14} />
+                    <span>Abrir em nova aba</span>
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Navegação rápida inferior em modo contínuo ou mobile */}
+      {status === 'ready_pdf' && totalPages > 1 && (
+        <div className="h-9 px-3 bg-white/85 dark:bg-slate-900/85 border-t border-slate-200/75 dark:border-white/10 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+          <span className="truncate">
+            {areaHighlightMode
+              ? 'Arraste sobre a página para criar uma marcação de área.'
+              : 'Selecione qualquer trecho do texto para marcar, anotar ou salvar no glossário.'}
+          </span>
+          <span className="inline-flex items-center gap-1.5 shrink-0 font-semibold text-[#006c55] dark:text-emerald-400">
+            <Highlighter size={12} />
+            <span>{pageHighlights.length} nesta pág.</span>
+          </span>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default StudyPdfStage;

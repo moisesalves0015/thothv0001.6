@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   X,
   MessageCircle,
@@ -16,6 +17,7 @@ import {
   Clock,
   Pencil,
   Trash2,
+  ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DisciplineService } from '../../../modules/discipline/discipline.service';
@@ -110,6 +112,7 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
   onClose,
 }) => {
   const { user, userProfile } = useAuth();
+  const navigate = useNavigate();
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -690,12 +693,30 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-4">
-            {/* Aviso visual de privacidade */}
-            <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 text-[11.5px] text-slate-700 dark:text-slate-200">
-              <Lock size={14} className="text-[#006c55] dark:text-emerald-400 shrink-0" aria-hidden="true" />
-              <span>
-                <strong>Espaço privado:</strong> seu status de estudo e fichamento ficam visíveis apenas para você.
-              </span>
+            {/* Aviso visual de privacidade + Atalho direto para Minhas notas completo */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 text-[11.5px] text-slate-700 dark:text-slate-200">
+              <div className="flex items-center gap-2 min-w-0">
+                <Lock size={14} className="text-[#006c55] dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                <span>
+                  <strong>Espaço privado:</strong> visível apenas para você.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  const params = new URLSearchParams({
+                    itemId,
+                    itemType,
+                    itemTitle,
+                  });
+                  navigate(`/disciplinas/${disciplineId}/notas?${params.toString()}`);
+                }}
+                className="h-7 px-2.5 rounded-lg bg-[#006c55] hover:bg-[#005845] text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+              >
+                <span>Abrir em Minhas notas</span>
+                <ExternalLink size={11} />
+              </button>
             </div>
 
             {/* Status pessoal de estudo */}
