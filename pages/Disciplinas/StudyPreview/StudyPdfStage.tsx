@@ -156,6 +156,8 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
     height: number;
   } | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [pinchPreviewScale, setPinchPreviewScale] = useState(1);
+  const [pinchZoomBadge, setPinchZoomBadge] = useState<number | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const pageContainerRef = useRef<HTMLDivElement | null>(null);
@@ -163,6 +165,106 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
   const pdfDocRef = useRef<any>(null);
   const textIndexRef = useRef<Map<number, string>>(new Map());
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+  const zoomRef = useRef(zoom);
+  const onChangeZoomRef = useRef(onChangeZoom);
+  const pinchPreviewScaleRef = useRef(1);
+  const pinchBadgeTimerRef = useRef<number | null>(null);
+  const pinchRef = useRef<{ active: boolean; startDist: number; startZoom: number }>({
+    active: false,
+    startDist: 0,
+    startZoom: 1,
+  });
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  useEffect(() => {
+    onChangeZoomRef.current = onChangeZoom;
+  }, [onChangeZoom]);
+
+  // Zoom nativo com 2 dedos (pinch-to-zoom em telas touch) + pinça no trackpad (Ctrl/Cmd + wheel)
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || (status !== 'ready_pdf' && status !== 'ready_image')) return;
+
+    const showBadgeTemporarily = (pct: number) => {
+      setPinchZoomBadge(pct);
+      if (pinchBadgeTimerRef.current) window.clearTimeout(pinchBadgeTimerRef.current);
+      pinchBadgeTimerRef.current = window.setTimeout(() => {
+        setPinchZoomBadge(null);
+      }, 850);
+    };
+
+    const getTouchDistance = (t1: Touch, t2: Touch) =>
+      Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        dragStartRef.current = null;
+        setDraftRect(null);
+        const dist = Math.max(10, getTouchDistance(e.touches[0], e.touches[1]));
+        pinchRef.current = {
+          active: true,
+          startDist: dist,
+          startZoom: zoomRef.current,
+        };
+        pinchPreviewScaleRef.current = 1;
+        setPinchPreviewScale(1);
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (!pinchRef.current.active || e.touches.length !== 2) return;
+      e.preventDefault();
+      const dist = Math.max(10, getTouchDistance(e.touches[0], e.touches[1]));
+      const rawZoom = pinchRef.current.startZoom * (dist / pinchRef.current.startDist);
+      const clampedZoom = Math.max(0.6, Math.min(3.0, rawZoom));
+      const previewRatio = clampedZoom / Math.max(0.01, zoomRef.current);
+      pinchPreviewScaleRef.current = previewRatio;
+      setPinchPreviewScale(previewRatio);
+      setPinchZoomBadge(Math.round(clampedZoom * 100));
+    };
+
+    const finishPinch = (e: TouchEvent) => {
+      if (!pinchRef.current.active || e.touches.length >= 2) return;
+      const finalZoom = Math.max(
+        0.6,
+        Math.min(3.0, +(zoomRef.current * pinchPreviewScaleRef.current).toFixed(2))
+      );
+      pinchRef.current.active = false;
+      pinchPreviewScaleRef.current = 1;
+      setPinchPreviewScale(1);
+      onChangeZoomRef.current(finalZoom);
+      showBadgeTemporarily(Math.round(finalZoom * 100));
+    };
+
+    const handleWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.004);
+      const nextZoom = Math.max(0.6, Math.min(3.0, +(zoomRef.current * factor).toFixed(2)));
+      if (nextZoom !== zoomRef.current) {
+        onChangeZoomRef.current(nextZoom);
+        showBadgeTemporarily(Math.round(nextZoom * 100));
+      }
+    };
+
+    el.addEventListener('touchstart', handleTouchStart, { passive: true });
+    el.addEventListener('touchmove', handleTouchMove, { passive: false });
+    el.addEventListener('touchend', finishPinch, { passive: true });
+    el.addEventListener('touchcancel', finishPinch, { passive: true });
+    el.addEventListener('wheel', handleWheel, { passive: false });
+
+    return () => {
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchend', finishPinch);
+      el.removeEventListener('touchcancel', finishPinch);
+      el.removeEventListener('wheel', handleWheel);
+      if (pinchBadgeTimerRef.current) window.clearTimeout(pinchBadgeTimerRef.current);
+    };
+  }, [status]);
 
   // Observa dimensões reais do palco para encaixar perfeitamente em desktop, tablet e mobile
   useEffect(() => {
@@ -541,9 +643,9 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   return (
-    <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-slate-100/90 dark:bg-slate-950 relative">
-      {/* Barra discreta de controle de leitura sobre o palco */}
-      <div className="h-10 px-2.5 sm:px-4 bg-white/90 dark:bg-slate-900/90 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar shrink-0">
+    <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#F5F5F7] dark:bg-[#0B0E14] relative">
+      {/* Barra discreta de controle de leitura estilo Apple */}
+      <div className="h-10 px-2.5 sm:px-4 bg-white dark:bg-[#141821] border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar shrink-0">
         {/* Navegação de página */}
         <div className="flex items-center gap-1 shrink-0">
           <button
@@ -551,11 +653,11 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
             disabled={currentPage <= 1}
             onClick={() => onChangePage(Math.max(1, currentPage - 1))}
             aria-label="Página anterior"
-            className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center disabled:opacity-35"
+            className="w-8 h-8 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center disabled:opacity-35 transition-colors"
           >
-            <ChevronLeft size={15} />
+            <ChevronLeft size={15} strokeWidth={1.7} />
           </button>
-          <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200 tabular-nums px-1">
+          <span className="text-[11.5px] font-medium text-slate-700 dark:text-slate-200 tabular-nums px-1">
             Pág. {currentPage} / {Math.max(1, totalPages)}
           </span>
           <button
@@ -563,25 +665,25 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
             disabled={currentPage >= totalPages}
             onClick={() => onChangePage(Math.min(totalPages, currentPage + 1))}
             aria-label="Próxima página"
-            className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center disabled:opacity-35"
+            className="w-8 h-8 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center disabled:opacity-35 transition-colors"
           >
-            <ChevronRight size={15} />
+            <ChevronRight size={15} strokeWidth={1.7} />
           </button>
 
-          <span className="w-px h-4 bg-slate-200 dark:bg-white/10 mx-1" />
+          <span className="w-px h-4 bg-black/[0.08] dark:bg-white/10 mx-1" />
 
           <button
             type="button"
             onClick={() => onQuickBookmarkPage(currentPage)}
             aria-label="Marcar esta página"
             title="Marcar página (B)"
-            className={`h-8 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+            className={`h-8 px-2.5 rounded-xl text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
               pageBookmarks.length > 0
-                ? 'bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                ? 'bg-amber-50 text-amber-900 border border-amber-200/80 dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-500/30'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
             }`}
           >
-            <Bookmark size={13} />
+            <Bookmark size={13} strokeWidth={1.7} />
             <span className="hidden sm:inline">Marcar pág.</span>
           </button>
 
@@ -591,13 +693,13 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
               onClick={onToggleAreaHighlightMode}
               aria-pressed={areaHighlightMode}
               title="Grifar por área (ideal para PDFs escaneados)"
-              className={`h-8 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+              className={`h-8 px-2.5 rounded-xl text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
                 areaHighlightMode
-                  ? 'bg-[#006c55] text-white'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-[#006c55] text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
               }`}
             >
-              <SquareDashed size={13} />
+              <SquareDashed size={13} strokeWidth={1.7} />
               <span className="hidden md:inline">Grifar área</span>
             </button>
           )}
@@ -613,35 +715,40 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
                 onChangeZoom(1);
               }}
               aria-label={fitMode === 'width' ? 'Ajustar à página' : 'Ajustar à largura'}
-              className="h-8 px-2 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1"
+              className="h-8 px-2.5 rounded-xl text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center gap-1.5 transition-colors"
             >
-              {fitMode === 'width' ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              {fitMode === 'width' ? <Minimize2 size={13} strokeWidth={1.7} /> : <Maximize2 size={13} strokeWidth={1.7} />}
               <span className="hidden sm:inline">{fitMode === 'width' ? 'Página' : 'Largura'}</span>
             </button>
           )}
 
           {(status === 'ready_pdf' || status === 'ready_image') && (
-            <>
+            <div className="inline-flex items-center rounded-xl bg-[#F5F5F7] dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] p-0.5">
               <button
                 type="button"
                 onClick={() => onChangeZoom(Math.max(0.6, +(zoom - 0.15).toFixed(2)))}
                 aria-label="Diminuir zoom"
-                className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
+                className="w-7 h-7 rounded-lg hover:bg-white dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors"
               >
-                <ZoomOut size={14} />
+                <ZoomOut size={13.5} strokeWidth={1.7} />
               </button>
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums w-10 text-center">
-                {Math.round(zoom * 100)}%
-              </span>
               <button
                 type="button"
-                onClick={() => onChangeZoom(Math.min(2.5, +(zoom + 0.15).toFixed(2)))}
-                aria-label="Aumentar zoom"
-                className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
+                onClick={() => onChangeZoom(1)}
+                title="Redefinir zoom para 100% (também suporta pinça com 2 dedos)"
+                className="text-[11px] font-mono font-medium text-slate-700 dark:text-slate-200 tabular-nums w-11 text-center hover:text-[#006c55]"
               >
-                <ZoomIn size={14} />
+                {Math.round(zoom * pinchPreviewScale * 100)}%
               </button>
-            </>
+              <button
+                type="button"
+                onClick={() => onChangeZoom(Math.min(3.0, +(zoom + 0.15).toFixed(2)))}
+                aria-label="Aumentar zoom"
+                className="w-7 h-7 rounded-lg hover:bg-white dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors"
+              >
+                <ZoomIn size={13.5} strokeWidth={1.7} />
+              </button>
+            </div>
           )}
 
           {status === 'ready_pdf' && (
@@ -650,13 +757,23 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
               onClick={() => onChangeRotation((rotation + 90) % 360)}
               aria-label="Girar página"
               title="Girar 90°"
-              className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
+              className="w-8 h-8 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors"
             >
-              <RotateCw size={13.5} />
+              <RotateCw size={13.5} strokeWidth={1.7} />
             </button>
           )}
         </div>
       </div>
+
+      {/* Pílula flutuante de zoom ao fazer pinça com 2 dedos ou trackpad */}
+      {pinchZoomBadge !== null && (
+        <div
+          aria-live="polite"
+          className="pointer-events-none absolute top-13 left-1/2 -translate-x-1/2 z-40 px-3 py-1 rounded-full bg-slate-900/90 dark:bg-white/95 text-white dark:text-slate-900 text-[11.5px] font-mono font-semibold tabular-nums shadow-lg"
+        >
+          {pinchZoomBadge}%
+        </div>
+      )}
 
       {/* Aviso explícito para PDF escaneado / sem texto selecionável */}
       {status === 'ready_pdf' && isScannedPdf && (
@@ -759,8 +876,13 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
             onPointerDown={handleAreaPointerDown}
             onPointerMove={handleAreaPointerMove}
             onPointerUp={handleAreaPointerUp}
-            style={{ touchAction: areaHighlightMode ? 'none' : 'auto' }}
-            className={`relative bg-white shadow-xl rounded-[6px] overflow-hidden my-auto ${
+            style={{
+              touchAction: areaHighlightMode ? 'none' : 'pan-x pan-y',
+              transform: pinchPreviewScale !== 1 ? `scale(${pinchPreviewScale})` : undefined,
+              transformOrigin: 'top center',
+              willChange: pinchPreviewScale !== 1 ? 'transform' : undefined,
+            }}
+            className={`relative bg-white shadow-[0_8px_30px_rgba(0,0,0,0.08)] border border-black/[0.06] rounded-[10px] overflow-hidden my-auto ${
               areaHighlightMode ? 'cursor-crosshair ring-2 ring-[#006c55]' : ''
             }`}
           >
@@ -891,12 +1013,19 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
         )}
 
         {status === 'ready_image' && (
-          <div className="my-auto p-2 flex justify-center w-full">
+          <div
+            className="my-auto p-2 flex justify-center w-full"
+            style={{ touchAction: 'pan-x pan-y' }}
+          >
             <img
               src={material.url}
               alt={material.name}
-              style={{ transform: `scale(${zoom})`, transformOrigin: 'top center' }}
-              className="max-w-full rounded-lg shadow-xl transition-transform"
+              style={{
+                transform: `scale(${zoom * pinchPreviewScale})`,
+                transformOrigin: 'top center',
+                willChange: pinchPreviewScale !== 1 ? 'transform' : undefined,
+              }}
+              className="max-w-full rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.08)] border border-black/[0.06] transition-transform duration-75"
             />
           </div>
         )}

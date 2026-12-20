@@ -58,6 +58,7 @@ import UnifiedScheduler from './components/UnifiedScheduler';
 import CRMView from './components/CRMView';
 import DisciplineAutoRemindersBox from './components/DisciplineAutoRemindersBox';
 import DisciplineAnnouncementsBox from './components/DisciplineAnnouncementsBox';
+import DisciplineHeaderNotificationsStrip from './components/DisciplineHeaderNotificationsStrip';
 import LessonRoadmapBox from './components/LessonRoadmapBox';
 import DisciplineThermometerBox, { ExtendedMoodVoteRecord } from './components/DisciplineThermometerBox';
 import DisciplineMyNotesWorkspace from './components/DisciplineMyNotesWorkspace';
@@ -520,205 +521,193 @@ const SubjectDetail: React.FC = () => {
   return (
     <div className="flex flex-col gap-[24px] lg:gap-[30px] pb-16 animate-in fade-in duration-500">
       {/* ================================================================= */}
-      {/* LINHA 1 (TOPO): CABEÇALHO (2 COLUNAS 660px) + NOTIFICAÇÕES (315px) */}
+      {/* LINHA 1 (TOPO): CABEÇALHO UNIFICADO + NOTIFICAÇÕES INTERNAS FINAS */}
       {/* ================================================================= */}
-      <div className="flex flex-col lg:flex-row gap-[24px] lg:gap-[30px] w-full items-stretch">
-        <div className={viewMode === 'crm' ? 'w-full' : 'w-full lg:w-[660px] flex flex-col'}>
-          <section className={`${DISCIPLINE_UI.SECTION_SHELL} h-full`}>
+      <div className="w-full">
+        <section className={`${DISCIPLINE_UI.SECTION_SHELL} w-full`}>
+          <div
+            className={`relative transition-all duration-300 ${viewMode === 'crm' ? 'h-16' : 'h-20 sm:h-24'}`}
+            style={{
+              background: `linear-gradient(135deg, ${subject.themeColor || '#006c55'}, #0f172a)`,
+            }}
+          >
             <div
-              className={`relative transition-all duration-300 ${viewMode === 'crm' ? 'h-16' : 'h-20 sm:h-24'}`}
+              className="absolute inset-0 opacity-20 pointer-events-none"
               style={{
-                background: `linear-gradient(135deg, ${subject.themeColor || '#006c55'}, #0f172a)`,
+                backgroundImage: 'radial-gradient(white 1px, transparent 1px)',
+                backgroundSize: '12px 12px',
               }}
+            />
+
+            <button
+              type="button"
+              onClick={() => navigate('/disciplinas')}
+              aria-label="Voltar para Disciplinas"
+              className={`absolute top-1/2 -translate-y-1/2 left-4 w-9 h-9 bg-slate-950/40 hover:bg-white text-white hover:text-slate-900 backdrop-blur-md border border-white/20 rounded-full flex items-center justify-center transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
             >
-              <div
-                className="absolute inset-0 opacity-20 pointer-events-none"
-                style={{
-                  backgroundImage: 'radial-gradient(white 1px, transparent 1px)',
-                  backgroundSize: '12px 12px',
-                }}
-              />
+              <ChevronLeft size={16} strokeWidth={1.9} />
+            </button>
 
-              <button
-                type="button"
-                onClick={() => navigate('/disciplinas')}
-                aria-label="Voltar para Disciplinas"
-                className={`absolute top-1/2 -translate-y-1/2 left-4 w-9 h-9 bg-slate-950/40 hover:bg-white text-white hover:text-slate-900 backdrop-blur-md border border-white/20 rounded-full flex items-center justify-center transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
-              >
-                <ChevronLeft size={16} strokeWidth={1.9} />
-              </button>
-
-              {viewMode === 'crm' ? (
-                <div className="absolute top-1/2 -translate-y-1/2 left-16 flex items-center gap-3 pr-4">
-                  <h1 className="text-[16px] font-semibold text-white tracking-[-0.015em] leading-none truncate">
-                    {subject.name}
-                  </h1>
-                  <span className="h-3.5 w-px bg-white/30" />
-                  <p className="text-[10px] font-medium uppercase text-emerald-200 tracking-[0.18em] shrink-0">
-                    {subject.code} · {subject.semester}
-                  </p>
-                </div>
-              ) : (
-                <div className="absolute top-3 right-4 flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-950/45 backdrop-blur-md text-white/95 text-[9.5px] font-semibold uppercase tracking-[0.14em]">
-                    <span className="w-[2px] h-2.5 bg-emerald-400" />
-                    {subject.status === 'active' ? 'Turma ativa' : 'Arquivada'}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {viewMode !== 'crm' ? (
-              <div className="p-4 sm:p-5 flex flex-col gap-3.5 flex-1 justify-between">
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#006c55] dark:text-emerald-400">
-                        {subject.code}
-                        {subject.semester ? ` · ${subject.semester}` : ''}
-                      </span>
-                      <h1 className="text-[20px] sm:text-[23px] font-semibold text-slate-900 dark:text-white tracking-[-0.025em] leading-tight mt-0.5">
-                        {subject.name}
-                      </h1>
-                    </div>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100/85 dark:bg-white/[0.07] text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
-                      <Users size={12} className="text-[#006c55] dark:text-emerald-400" />
-                      {members.length}
-                    </span>
-                  </div>
-
-                  {subject.description && (
-                    <p className="text-[12.5px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2">
-                      {subject.description}
-                    </p>
-                  )}
-
-                  {/* Metadados compactos de horário e sala em 1 linha estilo Apple */}
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] font-medium text-slate-500 dark:text-slate-400 pt-0.5">
-                    <span className="inline-flex items-center gap-1.5">
-                      <CalendarIcon size={12.5} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
-                      <span>{subject.schedule?.map((s) => s.day).join(' · ') || 'Dias a definir'}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 tabular-nums">
-                      <Clock size={12.5} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
-                      <span>
-                        {subject.schedule?.[0]?.time || 'Horário a definir'} · {subject.room || 'Sala a definir'}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-
-                <div className="space-y-3 pt-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-2 pr-3 py-1 pl-1 rounded-full bg-white/85 dark:bg-slate-800/85 border border-slate-200/70 dark:border-white/10">
-                      <img
-                        src={resolveUserAvatar(subject.teacherAvatar, subject.teacherName || 'Prof')}
-                        className="w-6 h-6 rounded-full object-cover border border-white dark:border-slate-700"
-                        alt={subject.teacherName}
-                      />
-                      <span className="text-[11.5px] font-semibold text-slate-900 dark:text-white">
-                        {subject.teacherName}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!user) return;
-                        const resolvedChatId = await ChatService.ensureUserInDisciplineChat(
-                          subject,
-                          user.uid
-                        );
-                        if (resolvedChatId) navigate(`/mensagens?chatId=${resolvedChatId}`);
-                      }}
-                      className={`h-8 px-3.5 rounded-full bg-[#006c55] hover:bg-[#005a46] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-[11.5px] font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
-                    >
-                      <MessageCircle size={13.5} strokeWidth={1.9} />
-                      <span>Chat da turma</span>
-                    </button>
-
-                    {canManage && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setInitialManagerTab('lesson');
-                          setIsManagementOpen(true);
-                        }}
-                        className={`h-8 px-3.5 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-[11.5px] font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
-                      >
-                        <SlidersHorizontal size={13} strokeWidth={2} />
-                        <span>Gerenciar</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {summaryMetrics.totalContents > 0 && summaryMetrics.masteredCount > 0 && (
-                    <div className="pt-2 border-t border-slate-200/55 dark:border-white/[0.08] flex items-center gap-3">
-                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
-                        Progresso privado
-                      </span>
-                      <div className="flex-1 h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-[#006c55] dark:bg-emerald-400 transition-all duration-300"
-                          style={{ width: `${summaryMetrics.progressPct}%` }}
-                        />
-                      </div>
-                      <span className="text-[10px] font-semibold text-[#006c55] dark:text-emerald-400 tabular-nums shrink-0">
-                        {summaryMetrics.progressPct}%
-                      </span>
-                    </div>
-                  )}
-                </div>
+            {viewMode === 'crm' ? (
+              <div className="absolute top-1/2 -translate-y-1/2 left-16 flex items-center gap-3 pr-4">
+                <h1 className="text-[16px] font-semibold text-white tracking-[-0.015em] leading-none truncate">
+                  {subject.name}
+                </h1>
+                <span className="h-3.5 w-px bg-white/30" />
+                <p className="text-[10px] font-medium uppercase text-emerald-200 tracking-[0.18em] shrink-0">
+                  {subject.code} · {subject.semester}
+                </p>
               </div>
             ) : (
-              <div className="px-5 py-3 flex items-center justify-between bg-white/60 dark:bg-slate-900/60 border-t border-slate-200/60 dark:border-white/10">
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-2">
+              <div className="absolute top-1/2 -translate-y-1/2 right-4 flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-slate-950/45 backdrop-blur-md border border-white/15 text-white/95 text-[9.5px] font-semibold uppercase tracking-[0.14em]">
+                  <span className="w-[2px] h-2.5 bg-emerald-400" />
+                  {subject.status === 'active' ? 'Turma ativa' : 'Arquivada'}
+                </span>
+
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInitialManagerTab('lesson');
+                      setIsManagementOpen(true);
+                    }}
+                    aria-label="Gerenciar disciplina"
+                    title="Gerenciar disciplina"
+                    className={`w-9 h-9 bg-slate-950/45 hover:bg-white text-white hover:text-slate-900 backdrop-blur-md border border-white/20 rounded-full flex items-center justify-center transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
+                  >
+                    <SlidersHorizontal size={15} strokeWidth={2} />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {viewMode !== 'crm' ? (
+            <div className="p-4 sm:p-5 flex flex-col gap-3.5">
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#006c55] dark:text-emerald-400">
+                      {subject.code}
+                      {subject.semester ? ` · ${subject.semester}` : ''}
+                    </span>
+                    <h1 className="text-[20px] sm:text-[23px] font-semibold text-slate-900 dark:text-white tracking-[-0.025em] leading-tight mt-0.5">
+                      {subject.name}
+                    </h1>
+                  </div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100/85 dark:bg-white/[0.07] text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
+                    <Users size={12} className="text-[#006c55] dark:text-emerald-400" />
+                    {members.length}
+                  </span>
+                </div>
+
+                {subject.description && (
+                  <p className="text-[12.5px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2">
+                    {subject.description}
+                  </p>
+                )}
+
+                {/* Metadados compactos de horário e sala em 1 linha estilo Apple */}
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] font-medium text-slate-500 dark:text-slate-400 pt-0.5">
+                  <span className="inline-flex items-center gap-1.5">
+                    <CalendarIcon size={12.5} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
+                    <span>{subject.schedule?.map((s) => s.day).join(' · ') || 'Dias a definir'}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 tabular-nums">
+                    <Clock size={12.5} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
+                    <span>
+                      {subject.schedule?.[0]?.time || 'Horário a definir'} · {subject.room || 'Sala a definir'}
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-3 pt-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2 pr-3 py-1 pl-1 rounded-full bg-white/85 dark:bg-slate-800/85 border border-slate-200/70 dark:border-white/10">
                     <img
                       src={resolveUserAvatar(subject.teacherAvatar, subject.teacherName || 'Prof')}
-                      className="w-7 h-7 rounded-full object-cover border border-white dark:border-slate-700"
-                      alt="Professor"
+                      className="w-6 h-6 rounded-full object-cover border border-white dark:border-slate-700"
+                      alt={subject.teacherName}
                     />
-                    <span className="text-[12px] font-semibold text-slate-800 dark:text-slate-100">
+                    <span className="text-[11.5px] font-semibold text-slate-900 dark:text-white">
                       {subject.teacherName}
                     </span>
                   </div>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                    {members.length} alunos
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!user) return;
+                      const resolvedChatId = await ChatService.ensureUserInDisciplineChat(
+                        subject,
+                        user.uid
+                      );
+                      if (resolvedChatId) navigate(`/mensagens?chatId=${resolvedChatId}`);
+                    }}
+                    className={`h-8 px-3.5 rounded-full bg-[#006c55] hover:bg-[#005a46] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-[11.5px] font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING}`}
+                  >
+                    <MessageCircle size={13.5} strokeWidth={1.9} />
+                    <span>Chat da turma</span>
+                  </button>
+                </div>
+
+                {/* Notificações unificadas ultra-finas integradas dentro do cabeçalho com destaque central */}
+                <DisciplineHeaderNotificationsStrip
+                  discipline={subject}
+                  refreshKey={autoRemindersRefreshKey}
+                  onOpenNote={(rem) =>
+                    setActiveInteraction({
+                      itemId: `rem_${rem.id}`,
+                      itemType: 'reminder',
+                      itemTitle: rem.title,
+                      initialTab: 'note',
+                    })
+                  }
+                />
+
+                {summaryMetrics.totalContents > 0 && summaryMetrics.masteredCount > 0 && (
+                  <div className="pt-2 border-t border-slate-200/55 dark:border-white/[0.08] flex items-center gap-3">
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                      Progresso privado
+                    </span>
+                    <div className="flex-1 h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#006c55] dark:bg-emerald-400 transition-all duration-300"
+                        style={{ width: `${summaryMetrics.progressPct}%` }}
+                      />
+                    </div>
+                    <span className="text-[10px] font-semibold text-[#006c55] dark:text-emerald-400 tabular-nums shrink-0">
+                      {summaryMetrics.progressPct}%
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="px-5 py-3 flex items-center justify-between bg-white/60 dark:bg-slate-900/60 border-t border-slate-200/60 dark:border-white/10">
+              <div className="flex items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <img
+                    src={resolveUserAvatar(subject.teacherAvatar, subject.teacherName || 'Prof')}
+                    className="w-7 h-7 rounded-full object-cover border border-white dark:border-slate-700"
+                    alt="Professor"
+                  />
+                  <span className="text-[12px] font-semibold text-slate-800 dark:text-slate-100">
+                    {subject.teacherName}
                   </span>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 text-[10px] font-semibold">
-                  Gestão Ativa
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  {members.length} alunos
                 </span>
               </div>
-            )}
-          </section>
-        </div>
-
-        {/* NOTIFICAÇÕES DA DISCIPLINA (LATERAL DIREITA DO CABEÇALHO — HERDA ALTURA EXATA COM SCROLL) */}
-        {viewMode !== 'crm' && (
-          <div className="w-full lg:w-[315px] relative min-h-[260px]">
-            <div className="lg:absolute lg:inset-0 flex flex-col">
-              <DisciplineAutoRemindersBox
-                key={`auto-${autoRemindersRefreshKey}`}
-                discipline={subject}
-                variant="sidebar"
-                title="Notificações"
-                subtitle="atualizações"
-                className="h-full max-h-[340px] lg:max-h-none"
-                personalNotesMap={personalNotesMap}
-                onOpenNote={(rem) =>
-                  setActiveInteraction({
-                    itemId: `rem_${rem.id}`,
-                    itemType: 'reminder',
-                    itemTitle: rem.title,
-                    initialTab: 'note',
-                  })
-                }
-              />
+              <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 text-[10px] font-semibold">
+                Gestão Ativa
+              </span>
             </div>
-          </div>
-        )}
+          )}
+        </section>
       </div>
 
       {viewMode === 'crm' ? (
@@ -878,6 +867,7 @@ const SubjectDetail: React.FC = () => {
               disciplineId={id!}
               lessons={filteredLessons}
               materials={materials}
+              members={members}
               currentUser={
                 user
                   ? {
@@ -947,11 +937,11 @@ const SubjectDetail: React.FC = () => {
                       );
                       if (resolvedChatId) navigate(`/mensagens?chatId=${resolvedChatId}`);
                     }}
-                    className={`h-8 px-3 rounded-full bg-[#006c55]/10 hover:bg-[#006c55] text-[#006c55] hover:text-white dark:bg-emerald-500/15 dark:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all ${DISCIPLINE_UI.FOCUS_RING}`}
+                    className={`h-8 px-3 rounded-full bg-[#006c55]/10 hover:bg-[#006c55] text-[#006c55] hover:text-white dark:bg-emerald-500/15 dark:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${DISCIPLINE_UI.FOCUS_RING}`}
                     title="Abrir conversa completa em Mensagens"
                   >
-                    <span>Abrir completo</span>
-                    <ExternalLink size={11} />
+                    <span>Expandir</span>
+                    <ExternalLink size={11} className="shrink-0" />
                   </button>
                 </div>
 

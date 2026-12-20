@@ -1295,10 +1295,10 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
         {activeTab && (
           <aside
             aria-label={`Painel ${activeItemMeta?.label || ''}`}
-            className="w-[300px] lg:w-[340px] h-full bg-white dark:bg-slate-900 border-l border-slate-200/80 dark:border-white/10 flex flex-col overflow-hidden"
+            className="w-[300px] lg:w-[340px] h-full bg-white dark:bg-[#141821] border-l border-black/[0.07] dark:border-white/[0.08] flex flex-col overflow-hidden"
           >
-            <div className="h-11 px-3.5 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between shrink-0">
-              <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-700 dark:text-slate-200">
+            <div className="h-11 px-3.5 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between shrink-0">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-600 dark:text-slate-300">
                 {activeItemMeta?.label}
               </h2>
               <button
@@ -1306,19 +1306,19 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
                 onClick={() => onSelectTab(null)}
                 aria-label="Recolher painel de estudo"
                 title="Recolher (Esc)"
-                className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 flex items-center justify-center"
+                className="w-7 h-7 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-slate-500 flex items-center justify-center transition-colors"
               >
-                <ChevronRight size={15} />
+                <ChevronRight size={15} strokeWidth={1.7} />
               </button>
             </div>
             <div className="flex-1 min-h-0 overflow-y-auto p-3.5">{renderPanelBody()}</div>
           </aside>
         )}
 
-        {/* Rail fino fixo (52px) */}
+        {/* Rail fino fixo (52px) estilo Apple */}
         <nav
           aria-label="Instrumentos de estudo"
-          className="w-[52px] h-full bg-white dark:bg-slate-900 border-l border-slate-200/80 dark:border-white/10 flex flex-col items-center py-2.5 gap-1.5 shrink-0"
+          className="w-[52px] h-full bg-white dark:bg-[#141821] border-l border-black/[0.07] dark:border-white/[0.08] flex flex-col items-center py-2.5 gap-1.5 shrink-0"
         >
           {RAIL_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -1331,13 +1331,13 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
                 aria-pressed={active}
                 title={item.label}
                 onClick={() => onSelectTab(active ? null : item.id)}
-                className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006c55] ${
+                className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006c55] ${
                   active
-                    ? 'bg-[#006c55] text-white shadow-sm'
-                    : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-[#006c55] text-white shadow-[0_2px_8px_rgba(0,108,85,0.28)]'
+                    : 'text-slate-500 dark:text-slate-400 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                <Icon size={18} strokeWidth={1.9} />
+                <Icon size={17} strokeWidth={1.7} />
               </button>
             );
           })}

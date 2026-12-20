@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, LayoutGrid, LayoutList } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, LayoutGrid, LayoutList, Maximize2, Minimize2 } from 'lucide-react';
+import { useMobileExpandFocus } from '../../../hooks/useMobileExpandFocus';
 import { DISCIPLINE_UI, DisciplineViewMode } from './discipline-ui.tokens';
 
 interface DisciplineCarouselProps {
@@ -57,9 +58,19 @@ const DisciplineCarousel: React.FC<DisciplineCarouselProps> = ({
   children,
 }) => {
   const [viewMode, setViewMode] = useState<DisciplineViewMode>(defaultViewMode);
+  const [mobileListExpanded, setMobileListExpanded] = useState(false);
   const trackRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const {
+    containerRef: mobileFocusRef,
+    isMobile,
+    isMobileExpanded,
+    mobileExpandedStyle,
+  } = useMobileExpandFocus<HTMLElement>(mobileListExpanded && viewMode === 'list', {
+    expandedHeight: 'min(74dvh, 540px)',
+  });
 
   const syncScrollBounds = useCallback(() => {
     const el = trackRef.current;
@@ -103,7 +114,15 @@ const DisciplineCarousel: React.FC<DisciplineCarouselProps> = ({
   const renderedChildren = typeof children === 'function' ? children(viewMode) : children;
 
   return (
-    <section id={id} className={`${DISCIPLINE_UI.SECTION_SHELL} ${className}`} aria-label={title}>
+    <section
+      id={id}
+      ref={mobileFocusRef}
+      style={mobileExpandedStyle}
+      className={`${DISCIPLINE_UI.SECTION_SHELL} transition-all duration-300 ${className} ${
+        isMobileExpanded ? 'max-h-none shadow-2xl ring-1 ring-[#006c55]/25' : ''
+      }`}
+      aria-label={title}
+    >
       {/* Cabeçalho arejado padrão Home com alternância Lista / Cards */}
       <div className="px-4 pt-3.5 pb-2.5 flex items-center justify-between gap-2 shrink-0">
         <div className="flex flex-col min-w-0">
@@ -124,6 +143,23 @@ const DisciplineCarousel: React.FC<DisciplineCarouselProps> = ({
 
         <div className="flex items-center gap-1.5 shrink-0">
           {headerRightExtra}
+
+          {isMobile && viewMode === 'list' && itemCount > 1 && (
+            <button
+              type="button"
+              onClick={() => setMobileListExpanded((v) => !v)}
+              aria-pressed={mobileListExpanded}
+              aria-label={mobileListExpanded ? `Recolher ${title}` : `Expandir ${title}`}
+              title={mobileListExpanded ? 'Recolher lista' : 'Expandir lista no celular'}
+              className={`w-7 h-7 rounded-full border flex items-center justify-center transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING} ${
+                mobileListExpanded
+                  ? 'bg-[#006c55] border-[#006c55] text-white'
+                  : 'bg-white/80 dark:bg-slate-800/80 border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {mobileListExpanded ? <Minimize2 size={12.5} /> : <Maximize2 size={12.5} />}
+            </button>
+          )}
 
           {allowViewToggle && itemCount > 0 && (
             <div
@@ -275,7 +311,7 @@ const DisciplineCarousel: React.FC<DisciplineCarouselProps> = ({
             )}
           </div>
         ) : viewMode === 'list' ? (
-          <div className="flex-1 min-h-0 border-t border-slate-200/50 dark:border-white/[0.06] divide-y divide-slate-200/55 dark:divide-white/[0.06] max-h-[420px] lg:max-h-none overflow-y-auto no-scrollbar">
+          <div className="flex-1 min-h-0 p-2.5 space-y-2 max-h-[420px] lg:max-h-none overflow-y-auto no-scrollbar">
             {renderedChildren}
           </div>
         ) : (

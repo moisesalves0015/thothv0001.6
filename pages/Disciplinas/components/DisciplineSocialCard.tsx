@@ -17,6 +17,7 @@ import {
 } from './discipline-ui.tokens';
 import PersonalStudyBadge from './PersonalStudyBadge';
 import { DisciplineCardActionsConfig } from './DisciplineCardActions';
+import SwipeableCard from '../../../components/shared/SwipeableCard';
 
 export interface DisciplineSocialCardProps {
   /** Contexto do carrossel: feed principal (304px) ou lateral estreita (282px no desktop) */
@@ -307,96 +308,179 @@ const DisciplineSocialCard: React.FC<DisciplineSocialCardProps> = ({
       : '';
 
   // =========================================================================
-  // MODO LISTA: Foco total em texto + linha divisória limpa + ações no menu
+  // MODO LISTA: Cópia exata do card deslizável (SwipeableCard) de Lembretes/Impressões do Home
   // =========================================================================
   if (viewMode === 'list') {
     const inlineMeta = [metaTop, metaSub].filter(Boolean).join(' · ');
+    const trayCount =
+      (actions.acknowledge ? 1 : 0) +
+      (actions.useful ? 1 : 0) +
+      (actions.comment ? 1 : 0) +
+      (actions.note ? 1 : 0);
+    const computedTrayWidth = Math.max(128, trayCount * 54 + 14);
+
+    const listTray = (
+      <>
+        {actions.acknowledge && (
+          <button
+            type="button"
+            disabled={actions.acknowledge.loading}
+            onClick={(e) => {
+              e.stopPropagation();
+              actions.acknowledge?.onClick();
+              setIsDrawerOpen(false);
+            }}
+            className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl transition-colors ${
+              actions.acknowledge.active
+                ? 'text-emerald-400 bg-emerald-500/15'
+                : 'text-white hover:bg-white/10'
+            }`}
+          >
+            <CheckCircle2 size={14} />
+            <span className="text-[9px] font-semibold">
+              {actions.acknowledge.label || 'Ciente'}
+            </span>
+          </button>
+        )}
+        {actions.useful && (
+          <button
+            type="button"
+            disabled={actions.useful.loading}
+            onClick={(e) => {
+              e.stopPropagation();
+              actions.useful?.onClick();
+              setIsDrawerOpen(false);
+            }}
+            className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl transition-colors ${
+              actions.useful.active
+                ? 'text-amber-300 bg-amber-500/15'
+                : 'text-slate-200 hover:bg-white/10'
+            }`}
+          >
+            <Lightbulb size={14} />
+            <span className="text-[9px] font-semibold">Útil</span>
+          </button>
+        )}
+        {actions.comment && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsDrawerOpen(false);
+              actions.comment?.onClick();
+            }}
+            className="flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl text-sky-300 hover:bg-white/10 transition-colors"
+          >
+            <MessageCircle size={14} />
+            <span className="text-[9px] font-semibold">Comentar</span>
+          </button>
+        )}
+        {actions.note && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsDrawerOpen(false);
+              actions.note?.onClick();
+            }}
+            className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl transition-colors ${
+              actions.note.hasSavedState
+                ? 'text-emerald-400 bg-emerald-500/15'
+                : 'text-slate-200 hover:bg-white/10'
+            }`}
+          >
+            <NotebookPen size={14} />
+            <span className="text-[9px] font-semibold">Nota</span>
+          </button>
+        )}
+      </>
+    );
 
     return (
-      <motion.article
-        onPanEnd={handlePanEnd}
-        onClick={() => !isDrawerOpen && onOpenDetails?.()}
-        className={`relative overflow-hidden group/row px-3.5 py-2.5 bg-transparent hover:bg-white/65 dark:hover:bg-white/[0.04] transition-all select-none ${
-          isDrawerOpen ? 'min-h-[116px]' : ''
-        } ${listAccentClass} ${
-          onOpenDetails ? 'cursor-pointer' : ''
-        }`}
+      <SwipeableCard
+        isOpen={isDrawerOpen}
+        onOpenChange={setIsDrawerOpen}
+        trayWidth={computedTrayWidth}
+        tray={listTray}
       >
-        <div className="flex items-start gap-2.5">
-          {leading && (
-            <div className="shrink-0 mt-0.5 scale-[0.86] origin-top-left">{leading}</div>
-          )}
-
-          <div className="min-w-0 flex-1">
-            {/* Cabeçalho da linha: Título em destaque + Sinal fino */}
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[13px] font-semibold text-slate-900 dark:text-white tracking-[-0.015em] leading-snug line-clamp-1 group-hover/row:text-[#006c55] dark:group-hover/row:text-emerald-300 transition-colors">
-                {title}
-              </h3>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {statusLabel && <StatusSignal label={statusLabel} tone={statusTone} />}
-                {topRightAction}
-              </div>
-            </div>
-
-            {/* Legenda / Metadados + Prazo */}
-            <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight min-w-0">
-              {inlineMeta && <span className="truncate">{inlineMeta}</span>}
-              {highlightMeta && (
-                <>
-                  {inlineMeta && <span className="opacity-40" aria-hidden="true">·</span>}
-                  <span className="font-semibold text-[#006c55] dark:text-emerald-400 tabular-nums shrink-0">
-                    {highlightMeta}
-                  </span>
-                </>
-              )}
-            </div>
-
-            {/* Mensagem / Descrição com destaque */}
-            {description && (
-              <p className="mt-1 text-[11.5px] text-slate-600 dark:text-slate-300 leading-snug line-clamp-2">
-                {description}
-              </p>
+        <div
+          onClick={() => {
+            if (isDrawerOpen) {
+              setIsDrawerOpen(false);
+              return;
+            }
+            onOpenDetails?.();
+          }}
+          className={`group/card rounded-2xl p-2.5 border transition-all select-none bg-white dark:bg-slate-900 border-slate-200/85 dark:border-white/[0.1] hover:border-slate-300 dark:hover:border-white/20 ${listAccentClass} ${
+            onOpenDetails ? 'cursor-pointer' : ''
+          }`}
+        >
+          <div className="flex items-start gap-2">
+            {leading && (
+              <div className="shrink-0 mt-0.5 scale-[0.82] origin-top-left">{leading}</div>
             )}
 
-            {extraContent && <div className="mt-1">{extraContent}</div>}
+            <div className="min-w-0 flex-1">
+              {/* Linha 1: Título + Selo + Botão Menu (...) */}
+              <div className="flex items-center justify-between gap-1.5">
+                <h4 className="text-[12.5px] font-semibold text-slate-900 dark:text-white tracking-[-0.015em] leading-snug line-clamp-1 group-hover/card:text-[#006c55] dark:group-hover/card:text-emerald-400 transition-colors">
+                  {title}
+                </h4>
 
-            {/* Rodapé delimitado por linha: resumo discreto + gatilho do menu deslizante */}
-            <div className="mt-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.07] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                {summaryParts.length > 0 && (
-                  <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                    {summaryParts.join(' · ')}
-                  </span>
-                )}
-                {(personalStatus || hasPersonalNote) && (
-                  <PersonalStudyBadge
-                    studyStatus={personalStatus}
-                    hasNote={hasPersonalNote}
-                    onClick={() => actions.note?.onClick()}
-                  />
-                )}
+                <div className="flex items-center gap-1 shrink-0">
+                  {statusLabel && <StatusSignal label={statusLabel} tone={statusTone} />}
+                  {topRightAction}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsDrawerOpen((v) => !v);
+                    }}
+                    aria-label="Abrir menu de opções"
+                    className={`w-5 h-5 flex items-center justify-center rounded-full transition-colors ${
+                      isDrawerOpen
+                        ? 'bg-[#006c55] text-white'
+                        : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    <MoreHorizontal size={12} />
+                  </button>
+                </div>
               </div>
 
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsDrawerOpen((v) => !v);
-                }}
-                aria-label="Abrir menu de opções"
-                className="h-6 px-2 rounded-lg text-[10px] font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 inline-flex items-center gap-1 shrink-0 transition-colors"
-              >
-                <MoreHorizontal size={13} />
-              </button>
+              {/* Descrição enxuta */}
+              {description && (
+                <p className="mt-0.5 text-[11px] font-normal text-slate-500 dark:text-slate-400 leading-snug line-clamp-1">
+                  {description}
+                </p>
+              )}
+
+              {extraContent && <div className="mt-1">{extraContent}</div>}
+
+              {/* Meta strip sutil idêntica aos Lembretes do Home */}
+              {(inlineMeta || highlightMeta || summaryParts.length > 0 || personalStatus || hasPersonalNote) && (
+                <div className="flex items-center justify-between gap-1.5 mt-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.08] text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                  <span className="truncate">
+                    {highlightMeta || inlineMeta}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {summaryParts.length > 0 && (
+                      <span className="text-[9.5px] tabular-nums">{summaryParts.join(' · ')}</span>
+                    )}
+                    {(personalStatus || hasPersonalNote) && (
+                      <PersonalStudyBadge
+                        studyStatus={personalStatus}
+                        hasNote={hasPersonalNote}
+                        onClick={() => actions.note?.onClick()}
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
-
-        {quickMenuOverlay}
-      </motion.article>
+      </SwipeableCard>
     );
   }
 

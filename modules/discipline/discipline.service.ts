@@ -184,25 +184,54 @@ export class DisciplineService {
         });
     }
 
-    /**
-     * Busca detalhes de uma disciplina
-     */
-    static async getDiscipline(disciplineId: string): Promise<Discipline | null> {
-        console.log(`DisciplineService: getDiscipline called for ID: ${disciplineId} in collection: ${this.COLLECTION}`);
-        const docRef = doc(db, this.COLLECTION, disciplineId);
-        try {
-            const docSnap = await getDoc(docRef);
-            
-            if (docSnap.exists()) {
-                console.log(`DisciplineService: SUCCESS - Found discipline: ${docSnap.id}`);
-                return { id: docSnap.id, ...docSnap.data() } as Discipline;
-            } else {
-                console.warn(`DisciplineService: NOT FOUND - No document at path: ${this.COLLECTION}/${disciplineId}`);
-            }
-        } catch (error) {
-            console.error(`DisciplineService: ERROR fetching ${disciplineId}:`, error);
+    private static disciplineCache = new Map<string, { data: Discipline | null; ts: number }>();
+    private static disciplineInFlight = new Map<string, Promise<Discipline | null>>();
+
+    static invalidateDisciplineCache(disciplineId?: string): void {
+        if (disciplineId) {
+            this.disciplineCache.delete(disciplineId);
+            this.disciplineInFlight.delete(disciplineId);
+        } else {
+            this.disciplineCache.clear();
+            this.disciplineInFlight.clear();
         }
-        return null;
+    }
+
+    /**
+     * Busca detalhes de uma disciplina (com deduplicação em voo e cache curto de 15s)
+     */
+    static async getDiscipline(disciplineId: string, forceRefresh = false): Promise<Discipline | null> {
+        if (!disciplineId) return null;
+
+        const now = Date.now();
+        if (!forceRefresh) {
+            const cached = this.disciplineCache.get(disciplineId);
+            if (cached && now - cached.ts < 15000) {
+                return cached.data;
+            }
+            const pending = this.disciplineInFlight.get(disciplineId);
+            if (pending) return pending;
+        }
+
+        const promise = (async () => {
+            const docRef = doc(db, this.COLLECTION, disciplineId);
+            try {
+                const docSnap = await getDoc(docRef);
+                const result = docSnap.exists()
+                    ? ({ id: docSnap.id, ...docSnap.data() } as Discipline)
+                    : null;
+                this.disciplineCache.set(disciplineId, { data: result, ts: Date.now() });
+                return result;
+            } catch (error) {
+                console.error(`DisciplineService: ERROR fetching ${disciplineId}:`, error);
+                return null;
+            } finally {
+                this.disciplineInFlight.delete(disciplineId);
+            }
+        })();
+
+        this.disciplineInFlight.set(disciplineId, promise);
+        return promise;
     }
 
     /**

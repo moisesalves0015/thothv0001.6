@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock, MapPin, MoreHorizontal, Bell, Target, BookOpen, Users, Filter, CheckCircle2 } from 'lucide-react';
 import { DisciplineEvaluation, DisciplineLesson } from '../../../types';
+import SwipeableCard from '../../../components/shared/SwipeableCard';
 
 interface SchedulerEventItem {
     id: string;
@@ -84,6 +85,8 @@ const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({
     const [viewDate, setViewDate] = useState<Date>(() => new Date());
     const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
     const [activeFilter, setActiveFilter] = useState<'all' | 'aula' | 'entrega' | 'prova'>('all');
+    const [showFilters, setShowFilters] = useState(false);
+    const [swipedEventId, setSwipedEventId] = useState<string | null>(null);
 
     // Sincroniza aulas, entregas e avaliações reais da disciplina no cronograma
     const syncedEvents = useMemo<SchedulerEventItem[]>(() => {
@@ -402,9 +405,9 @@ const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({
 
             {/* Direita: Atividades Filtradas */}
             <div className="w-full md:w-[46%] flex flex-col bg-slate-50/60 dark:bg-slate-950/30 min-w-0">
-                {/* Header da Agenda com Filtros */}
+                {/* Header da Agenda com Filtro retrátil ao lado do ícone de hora */}
                 <div className="p-3.5 border-b border-slate-200/60 dark:border-white/10 bg-white/50 dark:bg-slate-900/40">
-                    <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center justify-between">
                         <div>
                             <h4 className="text-[28px] font-semibold text-slate-900 dark:text-white tracking-tight leading-none tabular-nums">
                                 {selectedDate.getDate()}
@@ -413,29 +416,50 @@ const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({
                                 {selectedDate.toLocaleString('pt-BR', { weekday: 'long', month: 'long' })}
                             </p>
                         </div>
-                        <div className="w-9 h-9 rounded-full bg-white/85 dark:bg-slate-800/80 border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-[#006c55] dark:text-emerald-400">
-                            <Clock size={16} strokeWidth={1.75} />
+                        <div className="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                onClick={() => setShowFilters((v) => !v)}
+                                aria-expanded={showFilters}
+                                aria-label="Filtrar atividades do cronograma"
+                                title="Filtrar (Tudo, Aulas, Entregas, Provas)"
+                                className={`relative w-9 h-9 rounded-full border flex items-center justify-center transition-all active:scale-95 ${
+                                    showFilters || activeFilter !== 'all'
+                                        ? 'bg-[#006c55] dark:bg-emerald-500 border-[#006c55] dark:border-emerald-500 text-white dark:text-slate-950 shadow-sm'
+                                        : 'bg-white/85 dark:bg-slate-800/80 border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] dark:hover:text-emerald-400'
+                                }`}
+                            >
+                                <Filter size={15} strokeWidth={1.85} />
+                                {activeFilter !== 'all' && !showFilters && (
+                                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-white dark:bg-slate-950" />
+                                )}
+                            </button>
+                            <div className="w-9 h-9 rounded-full bg-white/85 dark:bg-slate-800/80 border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-[#006c55] dark:text-emerald-400">
+                                <Clock size={16} strokeWidth={1.75} />
+                            </div>
                         </div>
                     </div>
 
-                    {/* Filtros de Tipo */}
-                    <div className="flex gap-1 overflow-x-auto no-scrollbar">
-                        {filterOptions.map(opt => (
-                            <button
-                                type="button"
-                                key={opt.id}
-                                onClick={() => setActiveFilter(opt.id as any)}
-                                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-medium transition-all whitespace-nowrap border ${
-                                    activeFilter === opt.id
-                                        ? 'bg-[#006c55] dark:bg-emerald-500 border-[#006c55] dark:border-emerald-500 text-white dark:text-slate-950'
-                                        : 'bg-white/75 dark:bg-slate-800/70 border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                                }`}
-                            >
-                                {opt.icon}
-                                <span>{opt.label}</span>
-                            </button>
-                        ))}
-                    </div>
+                    {/* Filtros de Tipo (retraídos por padrão; abrem ao clicar no ícone ao lado da hora) */}
+                    {showFilters && (
+                        <div className="flex gap-1 overflow-x-auto no-scrollbar mt-2.5 pt-2.5 border-t border-slate-200/55 dark:border-white/[0.08]">
+                            {filterOptions.map(opt => (
+                                <button
+                                    type="button"
+                                    key={opt.id}
+                                    onClick={() => setActiveFilter(opt.id as any)}
+                                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-medium transition-all whitespace-nowrap border ${
+                                        activeFilter === opt.id
+                                            ? 'bg-[#006c55] dark:bg-emerald-500 border-[#006c55] dark:border-emerald-500 text-white dark:text-slate-950'
+                                            : 'bg-white/75 dark:bg-slate-800/70 border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                                    }`}
+                                >
+                                    {opt.icon}
+                                    <span>{opt.label}</span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
                 </div>
 
                 {/* Scrollable Atividades */}
@@ -453,50 +477,80 @@ const UnifiedScheduler: React.FC<UnifiedSchedulerProps> = ({
                             </p>
                         </div>
                     ) : (
-                        selectedDayEvents.map(event => (
-                            <div
-                                key={event.id}
-                                className="group relative bg-white/95 dark:bg-slate-900/90 rounded-2xl p-3 border border-slate-200/75 dark:border-white/10 border-l-[3px] shadow-sm hover:shadow-md transition-all cursor-pointer"
-                                style={{ borderLeftColor: event.color || '#006c55' }}
-                            >
-                                <div className="flex items-center justify-between gap-2 mb-1">
-                                    <span className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[#006c55] dark:text-emerald-400 truncate">
-                                        {event.subject}
-                                    </span>
-                                    <span
-                                        className={`inline-flex items-center gap-1 text-[9.5px] font-semibold uppercase tracking-[0.11em] shrink-0 ${
-                                            event.status === 'done'
-                                                ? 'text-[#006c55] dark:text-emerald-400'
-                                                : 'text-slate-500 dark:text-slate-400'
-                                        }`}
+                        selectedDayEvents.map(event => {
+                            const isSwiped = swipedEventId === event.id;
+                            const targetSection =
+                                event.type === 'aula'
+                                    ? 'section-lessons'
+                                    : event.type === 'entrega'
+                                    ? 'section-assignments'
+                                    : 'section-evaluations';
+
+                            return (
+                                <SwipeableCard
+                                    key={event.id}
+                                    isOpen={isSwiped}
+                                    onOpenChange={(open) => setSwipedEventId(open ? event.id : null)}
+                                    trayWidth={112}
+                                    tray={
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setSwipedEventId(null);
+                                                document.getElementById(targetSection)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                            }}
+                                            className="flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-xl text-emerald-400 hover:bg-white/10 transition-colors"
+                                        >
+                                            <BookOpen size={14} />
+                                            <span className="text-[9px] font-semibold">Ir ao item</span>
+                                        </button>
+                                    }
+                                >
+                                    <div
+                                        onClick={() => {
+                                            if (isSwiped) {
+                                                setSwipedEventId(null);
+                                                return;
+                                            }
+                                            document.getElementById(targetSection)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                        }}
+                                        className="group/card bg-white dark:bg-slate-900 rounded-2xl p-2.5 border border-slate-200/85 dark:border-white/[0.1] hover:border-slate-300 dark:hover:border-white/20 transition-all cursor-pointer select-none"
                                     >
-                                        <span
-                                            className={`w-[2px] h-2.5 ${
-                                                event.status === 'done'
-                                                    ? 'bg-[#006c55] dark:bg-emerald-400'
-                                                    : 'bg-slate-400 dark:bg-slate-500'
-                                            }`}
-                                        />
-                                        {event.status === 'done' ? 'Concluído' : 'Pendente'}
-                                    </span>
-                                </div>
+                                        <div className="flex items-center justify-between gap-1.5">
+                                            <h5 className="text-[12.5px] font-semibold text-slate-900 dark:text-white tracking-[-0.015em] leading-snug line-clamp-1 group-hover/card:text-[#006c55] dark:group-hover/card:text-emerald-400 transition-colors">
+                                                {event.title}
+                                            </h5>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setSwipedEventId(isSwiped ? null : event.id);
+                                                }}
+                                                aria-label="Ações do evento"
+                                                className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                                                    isSwiped
+                                                        ? 'bg-[#006c55] text-white'
+                                                        : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10'
+                                                }`}
+                                            >
+                                                <MoreHorizontal size={12} />
+                                            </button>
+                                        </div>
 
-                                <h5 className="text-[13px] font-semibold text-slate-900 dark:text-white leading-snug group-hover:text-[#006c55] dark:group-hover:text-emerald-400 transition-colors mb-2">
-                                    {event.title}
-                                </h5>
-
-                                <div className="flex items-center justify-between gap-2 text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                                    <span className="inline-flex items-center gap-1 tabular-nums">
-                                        <Clock size={11} strokeWidth={1.75} className="text-[#006c55] dark:text-emerald-400" />
-                                        {event.time}
-                                    </span>
-                                    <span className="inline-flex items-center gap-1 truncate">
-                                        <MapPin size={11} strokeWidth={1.75} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
-                                        <span className="truncate">{event.location}</span>
-                                    </span>
-                                </div>
-                            </div>
-                        ))
+                                        <div className="flex items-center justify-between gap-1.5 mt-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.08]">
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100/90 dark:bg-white/[0.06] text-[10px] font-medium text-slate-700 dark:text-slate-200 truncate">
+                                                {event.subject}
+                                            </span>
+                                            <div className="flex items-center gap-1.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                                                <Clock size={10} className="text-slate-400" />
+                                                <span>{event.time}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </SwipeableCard>
+                            );
+                        })
                     )}
                 </div>
             </div>

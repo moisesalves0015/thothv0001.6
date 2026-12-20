@@ -132,7 +132,12 @@ test('Convite multi-seleção com aceite do aluno, busca de disciplinas e layout
   assert.ok(thermoSrc.includes('Principais motivos') && thermoSrc.includes('O que mais ajudaria'), 'Termômetro deve exibir gráficos agrupados de motivos e pedidos para o professor');
 
   const subjectDetailSrc = readRepoFile('pages/Disciplinas/SubjectDetail.tsx');
-  assert.ok(subjectDetailSrc.includes('LessonRoadmapBox') && subjectDetailSrc.includes('title="Notificações"'), 'SubjectDetail deve exibir Notificações ao lado do cabeçalho e Roteiro de Aulas em 3 colunas');
+  assert.ok(subjectDetailSrc.includes('LessonRoadmapBox') && subjectDetailSrc.includes('DisciplineHeaderNotificationsStrip'), 'SubjectDetail deve integrar notificações ultra-finas dentro do cabeçalho e Roteiro de Aulas em 3 colunas');
+  assert.ok(subjectDetailSrc.includes('aria-label="Gerenciar disciplina"'), 'Botão Gerenciar deve ficar só com ícone no topo alinhado ao botão Voltar e Turma ativa');
+
+  const headerNotifSrc = readRepoFile('pages/Disciplinas/components/DisciplineHeaderNotificationsStrip.tsx');
+  assert.ok(headerNotifSrc.includes('NotificationService.getDisciplineNotifications') && headerNotifSrc.includes('maskImage'), 'Notificações da disciplina devem unificar com notificações gerais/push e destacar o item central com fade');
+  assert.ok(notifsSrc.includes('handleAcknowledgeNotif') && notifsSrc.includes('Ciente'), 'Página geral de Notificações deve possuir botão Ciente sincronizado');
   assert.ok(subjectDetailSrc.includes('chatScrollRef') && subjectDetailSrc.includes('el.scrollTop = el.scrollHeight'), 'Chat da Turma deve abrir sempre rolado na última mensagem');
   assert.ok(subjectDetailSrc.includes('DisciplineThermometerBox'), 'SubjectDetail deve usar o novo Termômetro em 3 etapas');
   assert.ok(

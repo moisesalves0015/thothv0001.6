@@ -11,6 +11,7 @@ import {
   LayoutList,
   Loader2,
   MessageCircle,
+  MoreHorizontal,
   NotebookPen,
   Paperclip,
   Pencil,
@@ -20,10 +21,12 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { DisciplineLesson, DisciplineMaterial } from '../../../types';
+import { Author, DisciplineLesson, DisciplineMaterial } from '../../../types';
 import { DisciplineService } from '../../../modules/discipline/discipline.service';
+import { resolveUserAvatar } from '../../../modules/user/avatar.utils';
 import { DISCIPLINE_UI, DisciplineViewMode, PersonalNoteSummary } from './discipline-ui.tokens';
 import PersonalStudyBadge from './PersonalStudyBadge';
+import SwipeableCard from '../../../components/shared/SwipeableCard';
 
 interface LessonCommentRecord {
   id: string;
@@ -43,6 +46,7 @@ interface LessonRoadmapBoxProps {
   disciplineId: string;
   lessons: DisciplineLesson[];
   materials: DisciplineMaterial[];
+  members?: Author[];
   currentUser?: { uid: string; name: string; role?: string } | null;
   canManage: boolean;
   itemReactions: Record<string, Record<string, string[]>>;
@@ -76,6 +80,7 @@ const LessonRoadmapBox: React.FC<LessonRoadmapBoxProps> = ({
   disciplineId,
   lessons,
   materials,
+  members = [],
   currentUser,
   canManage,
   itemReactions,
@@ -89,6 +94,7 @@ const LessonRoadmapBox: React.FC<LessonRoadmapBoxProps> = ({
   onCommentAdded,
 }) => {
   const [viewMode, setViewMode] = useState<DisciplineViewMode>('list');
+  const [swipedLessonId, setSwipedLessonId] = useState<string | null>(null);
   const [expandedLessonId, setExpandedLessonId] = useState<string | null>(null);
   const [commentsByLesson, setCommentsByLesson] = useState<Record<string, LessonCommentRecord[]>>({});
   const [loadingLessonId, setLoadingLessonId] = useState<string | null>(null);
@@ -426,8 +432,8 @@ const LessonRoadmapBox: React.FC<LessonRoadmapBoxProps> = ({
           })}
         </div>
       ) : (
-        /* MODO LISTA PRIORITÁRIO EM 3 COLUNAS (LARGO, FINO E EXPANSÍVEL) */
-        <div className="border-t border-slate-200/50 dark:border-white/[0.06] divide-y divide-slate-200/55 dark:divide-white/[0.06]">
+        /* MODO LISTA PRIORITÁRIO EM 3 COLUNAS (PADRÃO SWIPEABLECARD DO HOME + EXPANSÍVEL) */
+        <div className="p-2.5 space-y-2">
           {lessons.map((lesson, idx) => {
             const { day, month } = parseDateParts(lesson.date);
             const r = itemReactions[lesson.id] || {};
@@ -435,137 +441,151 @@ const LessonRoadmapBox: React.FC<LessonRoadmapBoxProps> = ({
             const isAck = Boolean(currentUser?.uid && acks.includes(currentUser.uid));
             const linkedFiles = materialsByLessonId[lesson.id] || [];
             const isExpanded = expandedLessonId === lesson.id;
+            const isSwiped = swipedLessonId === lesson.id;
             const loadedComments = commentsByLesson[lesson.id];
             const sortedComments = loadedComments ? sortCommentsByRelevance(loadedComments) : [];
             const commentsTotal = loadedComments ? loadedComments.length : commentCounts[lesson.id] || 0;
             const personal = personalNotesMap[lesson.id];
 
             return (
-              <div
-                key={lesson.id}
-                className="transition-colors hover:bg-white/60 dark:hover:bg-white/[0.03]"
-              >
-                {/* Linha principal fina estilo Apple */}
-                <div className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4">
-                  {/* Bloco de Data editorial */}
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="w-12 h-11 rounded-2xl bg-white/90 dark:bg-slate-800/90 border border-slate-200/75 dark:border-white/10 flex flex-col items-center justify-center shrink-0 shadow-xs">
-                      <span className="text-[14px] font-bold text-slate-900 dark:text-white leading-none tabular-nums">
-                        {day}
-                      </span>
-                      <span className="text-[8.5px] font-semibold uppercase tracking-[0.12em] text-[#006c55] dark:text-emerald-400 mt-0.5">
-                        {month}
-                      </span>
-                    </div>
+              <div key={lesson.id} className="space-y-1.5">
+                <SwipeableCard
+                  isOpen={isSwiped}
+                  onOpenChange={(open) => setSwipedLessonId(open ? lesson.id : null)}
+                  trayWidth={172}
+                  tray={
+                    <>
+                      <button
+                        type="button"
+                        disabled={Boolean(pendingReactions[`${lesson.id}:acknowledged`])}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleAck(lesson.id);
+                          setSwipedLessonId(null);
+                        }}
+                        className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl transition-colors ${
+                          isAck
+                            ? 'text-emerald-400 bg-emerald-500/15'
+                            : 'text-white hover:bg-white/10'
+                        }`}
+                      >
+                        <CheckCircle2 size={14} />
+                        <span className="text-[9px] font-semibold">Presente</span>
+                      </button>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500 tabular-nums">
-                          Aula {String(idx + 1).padStart(2, '0')}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSwipedLessonId(null);
+                          toggleExpandComments(lesson.id);
+                        }}
+                        className="flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl text-sky-300 hover:bg-white/10 transition-colors"
+                      >
+                        <MessageCircle size={14} />
+                        <span className="text-[9px] font-semibold">
+                          {isExpanded ? 'Fechar' : `Ver (${commentsTotal})`}
                         </span>
-                        <span className="inline-flex items-center gap-1 text-[9.5px] font-semibold uppercase tracking-[0.11em] text-[#006c55] dark:text-emerald-400">
-                          <span
-                            className={`w-[2.5px] h-2.5 rounded-full ${
-                              lesson.watched ? 'bg-[#006c55] dark:bg-emerald-400' : 'bg-slate-400'
-                            }`}
-                          />
-                          <span className={lesson.watched ? '' : 'text-slate-500 dark:text-slate-400'}>
-                            {lesson.watched ? 'Concluída' : 'Roteiro'}
-                          </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSwipedLessonId(null);
+                          onOpenNote(lesson, idx);
+                        }}
+                        className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-xl transition-colors ${
+                          personal?.hasNote || personal?.studyStatus
+                            ? 'text-emerald-400 bg-emerald-500/15'
+                            : 'text-slate-200 hover:bg-white/10'
+                        }`}
+                      >
+                        <NotebookPen size={14} />
+                        <span className="text-[9px] font-semibold">Nota</span>
+                      </button>
+                    </>
+                  }
+                >
+                  {/* Card padrão Home (Lembretes/Impressões) — clicar expande a aula e comentários */}
+                  <div
+                    onClick={() => {
+                      if (isSwiped) {
+                        setSwipedLessonId(null);
+                        return;
+                      }
+                      toggleExpandComments(lesson.id);
+                    }}
+                    className="group/card rounded-2xl p-2.5 bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-white/[0.1] hover:border-slate-300 dark:hover:border-white/20 transition-all cursor-pointer select-none"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      {/* Bloco compacto de Data */}
+                      <div className="w-10 h-10 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/75 dark:border-white/10 flex flex-col items-center justify-center shrink-0">
+                        <span className="text-[13px] font-bold text-slate-900 dark:text-white leading-none tabular-nums">
+                          {day}
                         </span>
-                        {(personal?.studyStatus || personal?.hasNote) && (
-                          <PersonalStudyBadge
-                            studyStatus={personal?.studyStatus}
-                            hasNote={Boolean(personal?.hasNote)}
-                            onClick={() => onOpenNote(lesson, idx)}
-                          />
-                        )}
+                        <span className="text-[8px] font-semibold uppercase tracking-[0.12em] text-[#006c55] dark:text-emerald-400 mt-0.5">
+                          {month}
+                        </span>
                       </div>
 
-                      <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white tracking-[-0.01em] leading-snug line-clamp-1 mt-0.5">
-                        {lesson.title}
-                      </h3>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <h3 className="text-[12.5px] font-semibold text-slate-900 dark:text-white tracking-[-0.015em] leading-snug line-clamp-1 group-hover/card:text-[#006c55] dark:group-hover/card:text-emerald-400 transition-colors">
+                            {lesson.title}
+                          </h3>
 
-                      {/* Arquivos anexados à aula (abre no Thoth Preview in-app) */}
-                      {linkedFiles.length > 0 && (
-                        <div className="mt-1 flex items-center flex-wrap gap-1.5">
-                          {linkedFiles.map((file) => (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span className="px-1.5 py-0.5 rounded-full bg-slate-100/90 dark:bg-white/[0.06] text-[9.5px] font-medium text-slate-600 dark:text-slate-300 tabular-nums">
+                              Aula {String(idx + 1).padStart(2, '0')}
+                            </span>
+                            {isAck && (
+                              <CheckCircle2 size={12.5} className="text-[#006c55] dark:text-emerald-400" />
+                            )}
                             <button
-                              key={file.id}
                               type="button"
-                              onClick={() =>
-                                onOpenFilePreview
-                                  ? onOpenFilePreview(file)
-                                  : window.open(file.url, '_blank', 'noopener,noreferrer')
-                              }
-                              title={`Abrir ${file.name} no Thoth Preview`}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100/90 dark:bg-white/[0.07] border border-slate-200/75 dark:border-white/10 text-[10.5px] font-medium text-slate-700 dark:text-slate-200 hover:border-[#006c55]/50 hover:text-[#006c55] dark:hover:text-emerald-300 transition-colors max-w-[220px]"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSwipedLessonId(isSwiped ? null : lesson.id);
+                              }}
+                              aria-label="Abrir ações da aula"
+                              className={`w-5 h-5 flex items-center justify-center rounded-full transition-colors ${
+                                isSwiped
+                                  ? 'bg-[#006c55] text-white'
+                                  : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10'
+                              }`}
                             >
-                              {file.type === 'Slides' ? (
-                                <Paperclip size={10.5} className="shrink-0" />
-                              ) : (
-                                <FileText size={10.5} className="shrink-0" />
-                              )}
-                              <span className="truncate">{file.name}</span>
-                              <Download size={10} className="shrink-0 opacity-70" />
+                              <MoreHorizontal size={12} />
                             </button>
-                          ))}
+                          </div>
                         </div>
-                      )}
+
+                        <div className="flex items-center justify-between gap-2 mt-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span>{lesson.watched ? 'Concluída' : 'Roteiro'}</span>
+                            {linkedFiles.length > 0 && (
+                              <span className="text-[#006c55] dark:text-emerald-400 font-semibold">
+                                · {linkedFiles.length} arquivo{linkedFiles.length > 1 ? 's' : ''}
+                              </span>
+                            )}
+                            {commentsTotal > 0 && (
+                              <span className="tabular-nums">· {commentsTotal} coment.</span>
+                            )}
+                          </div>
+                          {(personal?.studyStatus || personal?.hasNote) && (
+                            <PersonalStudyBadge
+                              studyStatus={personal?.studyStatus}
+                              hasNote={Boolean(personal?.hasNote)}
+                              onClick={() => onOpenNote(lesson, idx)}
+                            />
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </div>
+                </SwipeableCard>
 
-                  {/* Ações finas alinhadas à direita no desktop / rodapé no mobile */}
-                  <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 pl-[60px] sm:pl-0">
-                    <button
-                      type="button"
-                      onClick={() => onToggleAck(lesson.id)}
-                      disabled={Boolean(pendingReactions[`${lesson.id}:acknowledged`])}
-                      aria-pressed={isAck}
-                      className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-semibold transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING} ${
-                        isAck
-                          ? 'bg-[#006c55]/12 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300'
-                          : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <CheckCircle2 size={13.5} strokeWidth={1.9} />
-                      <span>Presente</span>
-                      {acks.length > 0 && <span className="tabular-nums">{acks.length}</span>}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => toggleExpandComments(lesson.id)}
-                      aria-expanded={isExpanded}
-                      className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-semibold transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING} ${
-                        isExpanded
-                          ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06]'
-                      }`}
-                    >
-                      <MessageCircle size={13.5} strokeWidth={1.9} />
-                      <span className="tabular-nums">{commentsTotal}</span>
-                      <span className="hidden md:inline">{isExpanded ? 'Ocultar' : 'Comentários'}</span>
-                      {isExpanded ? <ChevronUp size={12.5} /> : <ChevronDown size={12.5} />}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onOpenNote(lesson, idx)}
-                      title="Minhas anotações privadas desta aula"
-                      className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-semibold transition-all active:scale-95 ${DISCIPLINE_UI.FOCUS_RING} ${
-                        personal?.hasNote || personal?.studyStatus
-                          ? 'bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300'
-                          : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-[#006c55]'
-                      }`}
-                    >
-                      <NotebookPen size={13} strokeWidth={1.9} />
-                      <span className="hidden sm:inline">Nota</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Gaveta expansível inline de comentários com votação ↑ / ↓ */}
+                {/* Gaveta expansível da aula: descrição + materiais linkados + comentários com foto à esquerda e votação à direita */}
                 <AnimatePresence initial={false}>
                   {isExpanded && (
                     <motion.div
@@ -575,7 +595,38 @@ const LessonRoadmapBox: React.FC<LessonRoadmapBoxProps> = ({
                       transition={{ duration: 0.2 }}
                       className="overflow-hidden border-t border-slate-200/50 dark:border-white/[0.06] bg-slate-50/60 dark:bg-slate-950/30"
                     >
-                      <div className="px-4 py-3 sm:pl-[76px] space-y-2.5">
+                      <div className="px-4 py-3 sm:pl-[76px] space-y-3">
+                        {/* Detalhes expandidos da aula: descrição e materiais vinculados */}
+                        {((lesson as any).description || linkedFiles.length > 0) && (
+                          <div className="p-3 rounded-2xl bg-white/85 dark:bg-slate-900/75 border border-slate-200/70 dark:border-white/10 space-y-2">
+                            {(lesson as any).description && (
+                              <p className="text-[12px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line">
+                                {(lesson as any).description}
+                              </p>
+                            )}
+                            {linkedFiles.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {linkedFiles.map((file) => (
+                                  <button
+                                    key={`exp_${file.id}`}
+                                    type="button"
+                                    onClick={() =>
+                                      onOpenFilePreview
+                                        ? onOpenFilePreview(file)
+                                        : window.open(file.url, '_blank', 'noopener,noreferrer')
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-500/12 border border-emerald-200/80 dark:border-emerald-500/25 text-[11px] font-semibold text-[#006c55] dark:text-emerald-300 hover:bg-[#006c55] hover:text-white transition-colors"
+                                  >
+                                    <FileText size={12} className="shrink-0" />
+                                    <span className="truncate max-w-[220px]">{file.name}</span>
+                                    <span className="text-[9.5px] uppercase opacity-75">Estudar</span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         {loadingLessonId === lesson.id ? (
                           <div className="py-3 flex items-center gap-2 text-xs text-slate-400">
                             <Loader2 size={14} className="animate-spin text-[#006c55]" />
@@ -593,10 +644,112 @@ const LessonRoadmapBox: React.FC<LessonRoadmapBoxProps> = ({
                               const score = upList.length - downList.length;
                               const upActive = Boolean(currentUser?.uid && upList.includes(currentUser.uid));
                               const downActive = Boolean(currentUser?.uid && downList.includes(currentUser.uid));
+                              const memberInfo = members.find((m) => m.id === comment.authorId);
+                              const avatarSrc = resolveUserAvatar(
+                                memberInfo?.avatar,
+                                comment.authorName || 'Estudante'
+                              );
 
                               return (
-                                <div key={comment.id} className="py-2 flex items-start gap-3">
-                                  {/* Votação de relevância ↑ / score / ↓ */}
+                                <div key={comment.id} className="py-2.5 flex items-start justify-between gap-3">
+                                  {/* Esquerda: Foto do aluno + Nome + Texto estilo rede social */}
+                                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                    <img
+                                      src={avatarSrc}
+                                      alt={comment.authorName}
+                                      className="w-7 h-7 rounded-full object-cover border border-white dark:border-slate-700 shadow-xs shrink-0 mt-0.5"
+                                    />
+
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <span className="text-[12px] font-semibold text-slate-900 dark:text-white truncate">
+                                            {comment.authorName}
+                                          </span>
+                                          {comment.authorRole === 'Professor' && (
+                                            <span className="text-[9px] font-bold uppercase tracking-wider text-[#006c55] dark:text-emerald-400">
+                                              Prof
+                                            </span>
+                                          )}
+                                          <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
+                                            {comment.createdAt
+                                              ? new Date(comment.createdAt).toLocaleDateString('pt-BR', {
+                                                  day: '2-digit',
+                                                  month: 'short',
+                                                })
+                                              : ''}
+                                            {comment.editedAt ? ' · editado' : ''}
+                                          </span>
+                                        </div>
+
+                                        {currentUser?.uid === comment.authorId && editingCommentId !== comment.id && (
+                                          <div className="flex items-center gap-1 shrink-0">
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setEditingCommentId(comment.id);
+                                                setEditingCommentText(comment.text);
+                                              }}
+                                              aria-label="Editar comentário"
+                                              title="Editar comentário"
+                                              className="w-6 h-6 rounded-md text-slate-400 hover:text-[#006c55] hover:bg-slate-200/60 dark:hover:bg-white/10 flex items-center justify-center transition-colors"
+                                            >
+                                              <Pencil size={11.5} />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDeleteComment(lesson.id, comment.id)}
+                                              aria-label="Excluir comentário"
+                                              title="Excluir comentário"
+                                              className="w-6 h-6 rounded-md text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 flex items-center justify-center transition-colors"
+                                            >
+                                              <Trash2 size={11.5} />
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+
+                                      {editingCommentId === comment.id ? (
+                                        <div className="mt-1.5 space-y-1.5">
+                                          <input
+                                            type="text"
+                                            value={editingCommentText}
+                                            onChange={(e) => setEditingCommentText(e.target.value)}
+                                            onKeyDown={(e) => {
+                                              if (e.key === 'Enter') handleSaveCommentEdit(lesson.id, comment.id);
+                                              if (e.key === 'Escape') setEditingCommentId(null);
+                                            }}
+                                            className="w-full h-9 px-3 rounded-xl bg-white dark:bg-slate-800 border border-[#006c55]/50 text-[16px] text-slate-900 dark:text-white outline-none"
+                                            autoFocus
+                                          />
+                                          <div className="flex items-center justify-end gap-1.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => setEditingCommentId(null)}
+                                              className="h-7 px-2.5 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-800 inline-flex items-center gap-1"
+                                            >
+                                              <X size={11} />
+                                              <span>Cancelar</span>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={!editingCommentText.trim() || savingEdit}
+                                              onClick={() => handleSaveCommentEdit(lesson.id, comment.id)}
+                                              className="h-7 px-3 rounded-lg bg-[#006c55] text-white text-[11px] font-semibold disabled:opacity-45"
+                                            >
+                                              {savingEdit ? 'Salvando...' : 'Salvar'}
+                                            </button>
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <p className="text-[12.5px] text-slate-700 dark:text-slate-200 leading-relaxed mt-0.5 break-words">
+                                          {comment.text}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Direita: Votação de relevância ↑ / score / ↓ */}
                                   <div className="flex flex-col items-center shrink-0 bg-white/85 dark:bg-slate-800/80 border border-slate-200/70 dark:border-white/10 rounded-xl px-1 py-0.5">
                                     <button
                                       type="button"
@@ -635,94 +788,6 @@ const LessonRoadmapBox: React.FC<LessonRoadmapBoxProps> = ({
                                     >
                                       <ChevronDown size={14} strokeWidth={2.4} />
                                     </button>
-                                  </div>
-
-                                  <div className="min-w-0 flex-1 pt-0.5">
-                                    <div className="flex items-center justify-between gap-2">
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <span className="text-[11.5px] font-semibold text-slate-900 dark:text-white truncate">
-                                          {comment.authorName}
-                                        </span>
-                                        {comment.authorRole === 'Professor' && (
-                                          <span className="text-[9px] font-bold uppercase tracking-wider text-[#006c55] dark:text-emerald-400">
-                                            Prof
-                                          </span>
-                                        )}
-                                        <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
-                                          {comment.createdAt
-                                            ? new Date(comment.createdAt).toLocaleDateString('pt-BR', {
-                                                day: '2-digit',
-                                                month: 'short',
-                                              })
-                                            : ''}
-                                          {comment.editedAt ? ' · editado' : ''}
-                                        </span>
-                                      </div>
-
-                                      {currentUser?.uid === comment.authorId && editingCommentId !== comment.id && (
-                                        <div className="flex items-center gap-1 shrink-0">
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setEditingCommentId(comment.id);
-                                              setEditingCommentText(comment.text);
-                                            }}
-                                            aria-label="Editar comentário"
-                                            title="Editar comentário"
-                                            className="w-6 h-6 rounded-md text-slate-400 hover:text-[#006c55] hover:bg-slate-200/60 dark:hover:bg-white/10 flex items-center justify-center transition-colors"
-                                          >
-                                            <Pencil size={11.5} />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleDeleteComment(lesson.id, comment.id)}
-                                            aria-label="Excluir comentário"
-                                            title="Excluir comentário"
-                                            className="w-6 h-6 rounded-md text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 flex items-center justify-center transition-colors"
-                                          >
-                                            <Trash2 size={11.5} />
-                                          </button>
-                                        </div>
-                                      )}
-                                    </div>
-
-                                    {editingCommentId === comment.id ? (
-                                      <div className="mt-1.5 space-y-1.5">
-                                        <input
-                                          type="text"
-                                          value={editingCommentText}
-                                          onChange={(e) => setEditingCommentText(e.target.value)}
-                                          onKeyDown={(e) => {
-                                            if (e.key === 'Enter') handleSaveCommentEdit(lesson.id, comment.id);
-                                            if (e.key === 'Escape') setEditingCommentId(null);
-                                          }}
-                                          className="w-full h-9 px-3 rounded-xl bg-white dark:bg-slate-800 border border-[#006c55]/50 text-[16px] text-slate-900 dark:text-white outline-none"
-                                          autoFocus
-                                        />
-                                        <div className="flex items-center justify-end gap-1.5">
-                                          <button
-                                            type="button"
-                                            onClick={() => setEditingCommentId(null)}
-                                            className="h-7 px-2.5 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-800 inline-flex items-center gap-1"
-                                          >
-                                            <X size={11} />
-                                            <span>Cancelar</span>
-                                          </button>
-                                          <button
-                                            type="button"
-                                            disabled={!editingCommentText.trim() || savingEdit}
-                                            onClick={() => handleSaveCommentEdit(lesson.id, comment.id)}
-                                            className="h-7 px-3 rounded-lg bg-[#006c55] text-white text-[11px] font-semibold disabled:opacity-45"
-                                          >
-                                            {savingEdit ? 'Salvando...' : 'Salvar'}
-                                          </button>
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <p className="text-[12px] text-slate-700 dark:text-slate-200 leading-relaxed mt-0.5 break-words">
-                                        {comment.text}
-                                      </p>
-                                    )}
                                   </div>
                                 </div>
                               );

@@ -19,6 +19,7 @@ import {
   StudyPreviewService,
 } from '../../../modules/study-preview/study-preview.service';
 import StudyTopBar, { SaveIndicatorState } from './StudyTopBar';
+import StudyTabsBar from './StudyTabsBar';
 import StudyPdfStage, {
   PdfOutlineEntry,
   PdfSearchHit,
@@ -26,6 +27,30 @@ import StudyPdfStage, {
 } from './StudyPdfStage';
 import StudyRailAndPanels from './StudyRailAndPanels';
 import { StudyRailTab } from './study-preview.tokens';
+
+const OPEN_TABS_KEY_PREFIX = 'thoth_study_open_tabs_v1_';
+
+function readStoredOpenTabs(userId: string, disciplineId: string): DisciplineMaterial[] {
+  try {
+    const raw = localStorage.getItem(`${OPEN_TABS_KEY_PREFIX}${userId}_${disciplineId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((m) => m && m.id && m.name) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredOpenTabs(userId: string, disciplineId: string, tabs: DisciplineMaterial[]): void {
+  try {
+    localStorage.setItem(
+      `${OPEN_TABS_KEY_PREFIX}${userId}_${disciplineId}`,
+      JSON.stringify(tabs.slice(0, 12))
+    );
+  } catch {
+    // ignore quota
+  }
+}
 
 interface LocationState {
   material?: DisciplineMaterial;
@@ -47,8 +72,15 @@ const StudyPreviewPage: React.FC = () => {
   const { user, userProfile } = useAuth();
 
   const [loadingPage, setLoadingPage] = useState(true);
-  const [material, setMaterial] = useState<DisciplineMaterial | null>(state.material || null);
+  const [material, setMaterial] = useState<DisciplineMaterial | null>(
+    state.material?.id === materialId ? state.material : null
+  );
   const [discipline, setDiscipline] = useState<Discipline | null>(null);
+  const [disciplineMaterials, setDisciplineMaterials] = useState<DisciplineMaterial[]>([]);
+  const [disciplineProgressMap, setDisciplineProgressMap] = useState<
+    Record<string, StudyDocumentProgress>
+  >({});
+  const [openTabs, setOpenTabs] = useState<DisciplineMaterial[]>([]);
   const [notFound, setNotFound] = useState(false);
 
   // Estado de leitura e progresso
@@ -102,6 +134,10 @@ const StudyPreviewPage: React.FC = () => {
   const scrollRatioRef = useRef(0);
   const sessionIdRef = useRef<string | null>(null);
   const sessionFocusedRef = useRef(0);
+  const fichamentoDirtyRef = useRef(false);
+  const tabViewStateRef = useRef<
+    Record<string, { zoom: number; rotation: number; fitMode: 'width' | 'page' }>
+  >({});
   const latestProgressRef = useRef<{
     lastPage: number;
     totalPages: number;
@@ -127,6 +163,32 @@ const StudyPreviewPage: React.FC = () => {
     };
   }, [currentPage, totalPages, progressPercent, studyStatus, totalFocusedSeconds]);
 
+  // 0. Carrega lista de materiais da disciplina e restaura abas abertas salvas
+  useEffect(() => {
+    if (!disciplineId || !user?.uid) return;
+    let mounted = true;
+
+    const stored = readStoredOpenTabs(user.uid, disciplineId);
+    if (stored.length > 0) {
+      setOpenTabs((prev) => (prev.length > 0 ? prev : stored));
+    }
+
+    Promise.all([
+      StudyPreviewService.listStudyMaterials(disciplineId).catch(() => [] as DisciplineMaterial[]),
+      StudyPreviewService.listDisciplineProgress(user.uid, disciplineId).catch(
+        () => ({} as Record<string, StudyDocumentProgress>)
+      ),
+    ]).then(([mats, progMap]) => {
+      if (!mounted) return;
+      setDisciplineMaterials(mats);
+      setDisciplineProgressMap(progMap);
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, [disciplineId, user?.uid]);
+
   // 1. Carrega material, disciplina, progresso, anotações, fichamento e preferências
   useEffect(() => {
     if (!disciplineId || !materialId || !user?.uid) return;
@@ -134,10 +196,29 @@ const StudyPreviewPage: React.FC = () => {
 
     const hydrate = async () => {
       setLoadingPage(true);
+      setNotFound(false);
+      setResumeBanner(null);
+      setOutline([]);
+      setSearchHits([]);
+      fichamentoDirtyRef.current = false;
+
+      // Restaura zoom/rotação da aba caso já tenha sido aberta nesta sessão
+      const cachedView = tabViewStateRef.current[materialId];
+      if (cachedView) {
+        setZoom(cachedView.zoom);
+        setRotation(cachedView.rotation);
+        setFitMode(cachedView.fitMode);
+      } else {
+        setZoom(1);
+        setRotation(0);
+      }
+
       try {
+        const matchedStateMaterial =
+          state.material && state.material.id === materialId ? state.material : null;
         const [mat, disc, prog, anns, prefs, allNotes] = await Promise.all([
-          state.material
-            ? Promise.resolve(state.material)
+          matchedStateMaterial
+            ? Promise.resolve(matchedStateMaterial)
             : StudyPreviewService.getStudyMaterial(disciplineId, materialId),
           DisciplineService.getDiscipline(disciplineId).catch(() => null),
           StudyPreviewService.getDocumentProgress(user.uid, disciplineId, materialId),
@@ -160,10 +241,23 @@ const StudyPreviewPage: React.FC = () => {
         setDiscipline(disc);
         setAnnotations(anns);
         setPreferences(prefs);
-        setFitMode(prefs.defaultFitMode || 'width');
+        if (!cachedView) {
+          setFitMode(prefs.defaultFitMode || 'width');
+        }
         if (prefs.lastOpenRailTab && window.innerWidth >= 1024) {
           setActiveTab(prefs.lastOpenRailTab as StudyRailTab);
         }
+
+        // Garante que o material atual esteja nas abas abertas e persiste localmente
+        setOpenTabs((prev) => {
+          const base = prev.length > 0 ? prev : readStoredOpenTabs(user.uid, disciplineId);
+          const exists = base.some((t) => t.id === mat.id);
+          const next = exists
+            ? base.map((t) => (t.id === mat.id ? mat : t))
+            : [...base, mat];
+          writeStoredOpenTabs(user.uid, disciplineId, next);
+          return next;
+        });
 
         const existingFichamento = allNotes?.[materialId]?.content || '';
         setFichamentoText(existingFichamento);
@@ -173,9 +267,9 @@ const StudyPreviewPage: React.FC = () => {
           setProgressPercent(prog.progressPercent || 0);
           setStudyStatus(prog.status || 'in_progress');
           setTotalFocusedSeconds(prog.totalFocusedSeconds || 0);
-          if (prog.totalPages) setTotalPages(prog.totalPages);
+          setTotalPages(prog.totalPages || 1);
+          setCurrentPage(prog.lastPage || 1);
           if (prog.lastPage > 1) {
-            setCurrentPage(prog.lastPage);
             setResumeBanner({
               page: prog.lastPage,
               lastOpenedAt: prog.lastOpenedAt || prog.updatedAt || Date.now(),
@@ -183,6 +277,11 @@ const StudyPreviewPage: React.FC = () => {
             });
           }
         } else {
+          setCurrentPage(1);
+          setTotalPages(mat.pageCount || 1);
+          setResumePage(1);
+          setProgressPercent(0);
+          setTotalFocusedSeconds(0);
           setStudyStatus('in_progress');
         }
 
@@ -238,6 +337,7 @@ const StudyPreviewPage: React.FC = () => {
       updatedAt: Date.now(),
     });
     setResumePage(snap.lastPage);
+    setDisciplineProgressMap((prev) => ({ ...prev, [materialId]: res.progress }));
     setSaveState(res.synced ? 'saved' : navigator.onLine ? 'pending' : 'offline');
   }, [user?.uid, disciplineId, materialId]);
 
@@ -390,6 +490,7 @@ const StudyPreviewPage: React.FC = () => {
         mappedStatus,
         { title: material.name }
       );
+      fichamentoDirtyRef.current = false;
       setSaveState('saved');
       toast.success('Fichamento salvo em Minhas notas!');
     } catch {
@@ -507,8 +608,118 @@ const StudyPreviewPage: React.FC = () => {
     handleSaveFichamento,
   ]);
 
-  const handleBackToDiscipline = async () => {
+  // Salva progresso, fichamento pendente e estado visual da aba antes de alternar ou fechar
+  const flushCurrentTabState = useCallback(async () => {
+    if (materialId) {
+      tabViewStateRef.current[materialId] = { zoom, rotation, fitMode };
+    }
     await persistProgressNow();
+    if (fichamentoDirtyRef.current && user?.uid && material) {
+      try {
+        const mappedStatus =
+          studyStatus === 'completed'
+            ? 'mastered'
+            : studyStatus === 'review'
+            ? 'reviewing'
+            : 'to_study';
+        await DisciplineService.savePersonalNote(
+          disciplineId,
+          user.uid,
+          material.id,
+          'material',
+          fichamentoText,
+          mappedStatus,
+          { title: material.name }
+        );
+        fichamentoDirtyRef.current = false;
+      } catch {
+        // mantém dirty se offline
+      }
+    }
+  }, [
+    materialId,
+    zoom,
+    rotation,
+    fitMode,
+    persistProgressNow,
+    user?.uid,
+    material,
+    studyStatus,
+    disciplineId,
+    fichamentoText,
+  ]);
+
+  const handleSelectDocumentTab = useCallback(
+    async (nextMat: DisciplineMaterial) => {
+      if (nextMat.id === materialId) return;
+      await flushCurrentTabState();
+      navigate(`/disciplinas/${disciplineId}/estudar/${nextMat.id}`, {
+        replace: false,
+        state: {
+          material: nextMat,
+          disciplineName: discipline?.name || state.disciplineName,
+        },
+      });
+    },
+    [flushCurrentTabState, materialId, navigate, disciplineId, discipline?.name, state.disciplineName]
+  );
+
+  const handleOpenNewTab = useCallback(
+    async (nextMat: DisciplineMaterial) => {
+      if (user?.uid) {
+        setOpenTabs((prev) => {
+          const exists = prev.some((t) => t.id === nextMat.id);
+          const next = exists ? prev : [...prev, nextMat];
+          writeStoredOpenTabs(user.uid, disciplineId, next);
+          return next;
+        });
+      }
+      if (nextMat.id !== materialId) {
+        await handleSelectDocumentTab(nextMat);
+      }
+    },
+    [user?.uid, disciplineId, materialId, handleSelectDocumentTab]
+  );
+
+  const handleCloseTab = useCallback(
+    async (closingId: string) => {
+      const idx = openTabs.findIndex((t) => t.id === closingId);
+      const remaining = openTabs.filter((t) => t.id !== closingId);
+      if (user?.uid) {
+        writeStoredOpenTabs(user.uid, disciplineId, remaining);
+      }
+      setOpenTabs(remaining);
+
+      if (closingId === materialId) {
+        await flushCurrentTabState();
+        if (remaining.length > 0) {
+          const nextTab = remaining[Math.min(Math.max(0, idx), remaining.length - 1)];
+          navigate(`/disciplinas/${disciplineId}/estudar/${nextTab.id}`, {
+            replace: true,
+            state: {
+              material: nextTab,
+              disciplineName: discipline?.name || state.disciplineName,
+            },
+          });
+        } else {
+          navigate(`/disciplinas/${disciplineId}`, { replace: true });
+        }
+      }
+    },
+    [
+      openTabs,
+      user?.uid,
+      disciplineId,
+      materialId,
+      flushCurrentTabState,
+      navigate,
+      discipline?.name,
+      state.disciplineName,
+    ]
+  );
+
+  const handleBackToDiscipline = async () => {
+    await flushCurrentTabState();
     navigate(`/disciplinas/${disciplineId}`, { replace: false });
   };
 
@@ -552,7 +763,7 @@ const StudyPreviewPage: React.FC = () => {
   }
 
   return (
-    <div className="w-screen h-[100dvh] bg-slate-100 dark:bg-slate-950 flex flex-col overflow-hidden">
+    <div className="w-screen h-[100dvh] bg-[#F5F5F7] dark:bg-[#0B0E14] flex flex-col overflow-hidden">
       {/* Barra superior fina de foco */}
       <StudyTopBar
         materialName={material.name}
@@ -568,7 +779,7 @@ const StudyPreviewPage: React.FC = () => {
         onToggleFocusMode={() => setFocusMode((v) => !v)}
         onOpenShortcuts={() => handleSelectTab('settings')}
         onOpenInMyNotes={async () => {
-          await persistProgressNow();
+          await flushCurrentTabState();
           const params = new URLSearchParams({
             materialId: material.id,
             itemType: 'material',
@@ -578,6 +789,19 @@ const StudyPreviewPage: React.FC = () => {
           navigate(`/disciplinas/${disciplineId}/notas?${params.toString()}`);
         }}
       />
+
+      {/* Barra de abas multi-arquivo estilo Apple */}
+      {!focusMode && (
+        <StudyTabsBar
+          openTabs={openTabs.length > 0 ? openTabs : [material]}
+          activeMaterialId={material.id}
+          allMaterials={disciplineMaterials}
+          progressMap={disciplineProgressMap}
+          onSelectTab={handleSelectDocumentTab}
+          onCloseTab={handleCloseTab}
+          onOpenNewTab={handleOpenNewTab}
+        />
+      )}
 
       {/* Cartão "Continuar de onde você parou" ao reabrir o material */}
       {resumeBanner && !focusMode && (
@@ -685,7 +909,7 @@ const StudyPreviewPage: React.FC = () => {
         {!focusMode && (
           <StudyRailAndPanels
             activeTab={activeTab}
-            onSelectTab={handleSelectTab}
+            onSelectTab={handleSelectDocumentTab}
             currentPage={currentPage}
             totalPages={totalPages}
             resumePage={resumePage}
@@ -706,7 +930,10 @@ const StudyPreviewPage: React.FC = () => {
             pendingConceptDraft={pendingConceptDraft}
             onClearPendingConceptDraft={() => setPendingConceptDraft(null)}
             fichamentoText={fichamentoText}
-            onFichamentoChange={setFichamentoText}
+            onFichamentoChange={(nextText) => {
+              fichamentoDirtyRef.current = true;
+              setFichamentoText(nextText);
+            }}
             onSaveFichamento={handleSaveFichamento}
             savingFichamento={savingFichamento}
             studyStatus={studyStatus}

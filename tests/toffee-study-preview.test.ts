@@ -53,3 +53,17 @@ test('Toffee Study Preview: leitor PDF pdfjs-dist, busca, seleção, PDF escanea
   const subjectSrc = readRepoFile('pages/Disciplinas/SubjectDetail.tsx');
   assert.ok(subjectSrc.includes('/estudar/') && subjectSrc.includes('StudyPreviewService.listDisciplineProgress'), 'SubjectDetail deve abrir a rota /estudar e exibir progresso privado nos cards');
 });
+
+test('Toffee Study Preview: abas multi-arquivo estilo Apple, auto-save ao trocar aba e zoom com 2 dedos (pinch-to-zoom)', () => {
+  const tabsSrc = readRepoFile('pages/Disciplinas/StudyPreview/StudyTabsBar.tsx');
+  assert.ok(tabsSrc.includes('AppleFileTypeIcon') && tabsSrc.includes('role="tablist"'), 'StudyTabsBar deve renderizar abas em pílula estilo Apple com ícones de tipo de arquivo');
+  assert.ok(tabsSrc.includes('Arquivos da disciplina') && tabsSrc.includes('Abrir arquivo'), 'StudyTabsBar deve oferecer seletor estilo cards para abrir novos arquivos em abas');
+
+  const pageSrc = readRepoFile('pages/Disciplinas/StudyPreview/StudyPreviewPage.tsx');
+  assert.ok(pageSrc.includes('StudyTabsBar') && pageSrc.includes('flushCurrentTabState'), 'StudyPreviewPage deve integrar StudyTabsBar e salvar progresso/notas ao trocar ou fechar abas');
+  assert.ok(pageSrc.includes('OPEN_TABS_KEY_PREFIX') && pageSrc.includes('listStudyMaterials'), 'StudyPreviewPage deve persistir abas abertas e listar materiais da disciplina');
+
+  const stageSrc = readRepoFile('pages/Disciplinas/StudyPreview/StudyPdfStage.tsx');
+  assert.ok(stageSrc.includes('e.touches.length === 2') && stageSrc.includes('pinchPreviewScale'), 'StudyPdfStage deve suportar zoom com 2 dedos (pinch-to-zoom) em tempo real');
+  assert.ok(stageSrc.includes('e.ctrlKey || e.metaKey') && stageSrc.includes("addEventListener('wheel'"), 'StudyPdfStage deve suportar pinça no trackpad via wheel com Ctrl/Meta');
+});

@@ -175,6 +175,35 @@ export class StudyPreviewService {
   }
 
   /**
+   * Lista todos os materiais disponíveis de uma disciplina (para abrir novas abas no Study Preview).
+   */
+  static async listStudyMaterials(disciplineId: string): Promise<DisciplineMaterial[]> {
+    if (!disciplineId) return [];
+    try {
+      const colRef = collection(db, 'disciplines', disciplineId, 'materials');
+      const snap = await getDocs(colRef);
+      return snap.docs.map((d) => {
+        const data = d.data() as any;
+        return {
+          id: d.id,
+          name: String(data.name || 'Material sem título'),
+          type: data.type || 'PDF',
+          date: String(data.date || ''),
+          url: sanitizeStudyMaterialUrl(data.url),
+          coverUrl: data.coverUrl ? sanitizeStudyMaterialUrl(data.coverUrl) : undefined,
+          section: data.section || undefined,
+          pageCount: typeof data.pageCount === 'number' ? data.pageCount : undefined,
+          mimeType: data.mimeType || undefined,
+          sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : undefined,
+          description: data.description || undefined,
+        };
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * Lê progresso privado de leitura do aluno (resolve conflito por updatedAt com cache local).
    */
   static async getDocumentProgress(
