@@ -375,12 +375,17 @@ export interface StudyDocumentProgress {
   userId: string;
   disciplineId: string;
   materialId: string;
+  materialName?: string;
+  disciplineName?: string;
   lastPage: number;
   lastScrollRatio?: number;
+  currentAnchor?: string;
   totalPages?: number;
   progressPercent: number;
   status: StudyProgressStatus;
   totalFocusedSeconds?: number;
+  manualOverride?: boolean;
+  completedAt?: number;
   lastOpenedAt: number;
   updatedAt: number;
 }
@@ -420,21 +425,29 @@ export interface StudyDocumentAnnotation {
   answer?: string;
   tags?: string[];
   reviewState?: StudyReviewState;
+  isResolved?: boolean;
+  archived?: boolean;
   createdAt: number;
   updatedAt: number;
 }
+
+export type StudySessionOutcome = 'partial' | 'completed' | 'paused' | 'not_recorded';
 
 export interface StudySession {
   id: string;
   userId: string;
   disciplineId: string;
+  disciplineName?: string;
   materialId: string;
+  materialName?: string;
   startedAt: number;
   endedAt?: number;
   focusedSeconds: number;
   startPage: number;
   endPage?: number;
   pagesVisited?: number[];
+  goal?: string;
+  outcome?: StudySessionOutcome;
 }
 
 export interface StudyReadingPreferences {

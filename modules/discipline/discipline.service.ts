@@ -184,6 +184,19 @@ export class DisciplineService {
         });
     }
 
+    /**
+     * Busca uma única vez todas as disciplinas ativas em que o usuário participa
+     */
+    static async getUserDisciplines(userId: string): Promise<Discipline[]> {
+        if (!userId) return [];
+        const disciplinesRef = collection(db, this.COLLECTION);
+        const q = query(disciplinesRef, where("members", "array-contains", userId));
+        const snapshot = await getDocs(q);
+        return snapshot.docs
+            .map((d) => ({ id: d.id, ...d.data() } as Discipline))
+            .filter((d) => d.status !== "archived");
+    }
+
     private static disciplineCache = new Map<string, { data: Discipline | null; ts: number }>();
     private static disciplineInFlight = new Map<string, Promise<Discipline | null>>();
 

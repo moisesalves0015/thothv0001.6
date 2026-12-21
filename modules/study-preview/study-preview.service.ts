@@ -145,6 +145,7 @@ export class StudyPreviewService {
 
   /**
    * Busca um material específico dentro da disciplina e valida a URL.
+   * Inclui fallback seguro para anexos de aulas e abas em cache local para evitar falsos "Material não encontrado".
    */
   static async getStudyMaterial(
     disciplineId: string,
@@ -154,21 +155,50 @@ export class StudyPreviewService {
     try {
       const ref = doc(db, 'disciplines', disciplineId, 'materials', materialId);
       const snap = await getDoc(ref);
-      if (!snap.exists()) return null;
-      const data = snap.data() as any;
-      return {
-        id: snap.id,
-        name: String(data.name || 'Material sem título'),
-        type: data.type || 'PDF',
-        date: String(data.date || ''),
-        url: sanitizeStudyMaterialUrl(data.url),
-        coverUrl: data.coverUrl ? sanitizeStudyMaterialUrl(data.coverUrl) : undefined,
-        section: data.section || undefined,
-        pageCount: typeof data.pageCount === 'number' ? data.pageCount : undefined,
-        mimeType: data.mimeType || undefined,
-        sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : undefined,
-        description: data.description || undefined,
-      };
+      if (snap.exists()) {
+        const data = snap.data() as any;
+        return {
+          id: snap.id,
+          name: String(data.name || 'Material sem título'),
+          type: data.type || 'PDF',
+          date: String(data.date || ''),
+          url: sanitizeStudyMaterialUrl(data.url),
+          coverUrl: data.coverUrl ? sanitizeStudyMaterialUrl(data.coverUrl) : undefined,
+          section: data.section || undefined,
+          pageCount: typeof data.pageCount === 'number' ? data.pageCount : undefined,
+          mimeType: data.mimeType || undefined,
+          sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : undefined,
+          description: data.description || undefined,
+        };
+      }
+
+      // Fallback 1: procura na lista completa de materiais (caso o ID tenha sido normalizado)
+      const allMats = await this.listStudyMaterials(disciplineId);
+      const byId = allMats.find((m) => m.id === materialId);
+      if (byId) return byId;
+
+      // Fallback 2: procura anexos vinculados às aulas da disciplina
+      const lessonsSnap = await getDocs(collection(db, 'disciplines', disciplineId, 'lessons'));
+      for (const lDoc of lessonsSnap.docs) {
+        const lData = lDoc.data() as any;
+        const atts = Array.isArray(lData.attachments) ? lData.attachments : [];
+        for (let idx = 0; idx < atts.length; idx++) {
+          const att = atts[idx];
+          const syntheticId = att.id || `lesson_${lDoc.id}_att_${idx}`;
+          if (syntheticId === materialId || att.materialId === materialId) {
+            return {
+              id: materialId,
+              name: String(att.name || lData.title || 'Anexo da aula'),
+              type: att.type || 'PDF',
+              date: String(lData.date || ''),
+              url: sanitizeStudyMaterialUrl(att.url),
+              section: lData.title ? `Aula: ${lData.title}` : 'Roteiro de aulas',
+            };
+          }
+        }
+      }
+
+      return null;
     } catch {
       return null;
     }
@@ -252,6 +282,134 @@ export class StudyPreviewService {
       // fallback silencioso se offline
     }
     return map;
+  }
+
+  /**
+   * Lista todo o progresso de leitura do aluno em TODAS as disciplinas (para o Assistente de Estudos).
+   */
+  static async listAllUserProgress(userId: string): Promise<StudyDocumentProgress[]> {
+    assertCurrentUser(userId);
+    const cacheKey = `all_progress_${userId}`;
+    const cached = readLocalCache<StudyDocumentProgress[]>(cacheKey) || [];
+    try {
+      const colRef = collection(db, 'users', userId, 'studyProgress');
+      const snap = await getDocs(colRef);
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<StudyDocumentProgress, 'id'>) }))
+        .sort((a, b) => (b.lastOpenedAt || b.updatedAt || 0) - (a.lastOpenedAt || a.updatedAt || 0));
+      writeLocalCache(cacheKey, list);
+      return list;
+    } catch {
+      return cached;
+    }
+  }
+
+  /**
+   * Lista todas as anotações de documentos do aluno em TODAS as disciplinas (para o Assistente e Minhas Notas).
+   */
+  static async listAllUserAnnotations(userId: string): Promise<StudyDocumentAnnotation[]> {
+    assertCurrentUser(userId);
+    const cacheKey = `all_annotations_${userId}`;
+    const cached = readLocalCache<StudyDocumentAnnotation[]>(cacheKey) || [];
+    try {
+      const colRef = collection(db, 'users', userId, 'studyAnnotations');
+      const snap = await getDocs(colRef);
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<StudyDocumentAnnotation, 'id'>) }))
+        .filter((a) => !a.archived)
+        .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+      writeLocalCache(cacheKey, list);
+      return list;
+    } catch {
+      return cached;
+    }
+  }
+
+  /**
+   * Lista sessões de estudo reais registradas pelo aluno (ordenadas da mais recente para a mais antiga).
+   */
+  static async listRecentStudySessions(userId: string, maxItems = 30): Promise<StudySession[]> {
+    assertCurrentUser(userId);
+    const cacheKey = `sessions_${userId}`;
+    const cached = readLocalCache<StudySession[]>(cacheKey) || [];
+    try {
+      const colRef = collection(db, 'users', userId, 'studySessions');
+      const snap = await getDocs(colRef);
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<StudySession, 'id'>) }))
+        .sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0))
+        .slice(0, maxItems);
+      writeLocalCache(cacheKey, list);
+      return list;
+    } catch {
+      return cached.slice(0, maxItems);
+    }
+  }
+
+  /**
+   * Migração gradual e não-destrutiva de status legados salvos apenas em localStorage (`thoth_study_status_*`).
+   * Executa somente quando o usuário está autenticado e não sobrescreve progresso mais recente do Firestore.
+   */
+  static async migrateLegacyStudyStatusFromLocalStorage(userId: string): Promise<number> {
+    assertCurrentUser(userId);
+    if (typeof localStorage === 'undefined') return 0;
+    const prefix = 'thoth_study_status_';
+    let migrated = 0;
+
+    try {
+      const keys: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(prefix) && k.includes(`_${userId}_`)) {
+          keys.push(k);
+        }
+      }
+
+      for (const key of keys) {
+        const rawStatus = localStorage.getItem(key);
+        if (!rawStatus) continue;
+        const remainder = key.slice(prefix.length);
+        const marker = `_${userId}_`;
+        const idx = remainder.indexOf(marker);
+        if (idx <= 0) continue;
+        const disciplineId = remainder.slice(0, idx);
+        const materialId = remainder.slice(idx + marker.length);
+        if (!disciplineId || !materialId) continue;
+
+        const existing = await this.getDocumentProgress(userId, disciplineId, materialId);
+        if (existing) continue;
+
+        // Só migra para studyProgress se o ID corresponder de fato a um material existente
+        // (evita migrar status de aulas, avisos ou lembretes e gerar links quebrados no Preview)
+        const realMaterial = await this.getStudyMaterial(disciplineId, materialId);
+        if (!realMaterial) continue;
+
+        const mappedStatus =
+          rawStatus === 'mastered'
+            ? 'completed'
+            : rawStatus === 'reviewing'
+            ? 'review'
+            : 'in_progress';
+
+        await this.saveDocumentProgress({
+          userId,
+          disciplineId,
+          materialId,
+          materialName: realMaterial.name,
+          lastPage: 1,
+          progressPercent: mappedStatus === 'completed' ? 100 : 0,
+          status: mappedStatus,
+          manualOverride: true,
+          lastOpenedAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+        migrated++;
+      }
+    } catch {
+      // migração best-effort sem quebrar a tela
+    }
+
+    return migrated;
   }
 
   /**

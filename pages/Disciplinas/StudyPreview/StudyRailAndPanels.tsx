@@ -114,6 +114,23 @@ function formatDuration(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+const ACTIVE_RECALL_PROMPTS = [
+  'Quais são as três ideias principais?',
+  'Explique este trecho com suas palavras.',
+  'Que dúvida permanece?',
+  'Qual exemplo aplica este conceito?',
+];
+
+const ACADEMIC_SEMANTIC_TAGS = [
+  'Ideia principal',
+  'Evidência',
+  'Definição',
+  'Exemplo',
+  'Conexão',
+  'Contraponto',
+  'Dúvida',
+];
+
 /**
  * Rail lateral direito fino e recolhível (6 instrumentos de estudo) + Bottom Bar / Bottom Sheet no mobile.
  */
@@ -673,6 +690,44 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
                   placeholder={`Nota rápida ancorada à página ${pendingNoteDraft?.pageNumber || currentPage}...`}
                   className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[16px] sm:text-xs text-slate-900 dark:text-white outline-none focus:border-[#006c55] resize-none"
                 />
+                {/* Templates de recuperação ativa (sem gerar respostas automáticas) */}
+                <div className="space-y-1">
+                  <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                    Recuperação ativa (clique para responder com suas palavras):
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {ACTIVE_RECALL_PROMPTS.map((promptText) => (
+                      <button
+                        key={promptText}
+                        type="button"
+                        onClick={() =>
+                          setQuickNoteText((prev) =>
+                            prev.trim() ? `${prev.trim()}\n\n${promptText}\n` : `${promptText}\n`
+                          )
+                        }
+                        className="px-2 py-1 rounded-lg bg-[#F5F5F7] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/[0.08] text-[10.5px] text-slate-600 dark:text-slate-300 hover:border-[#006c55]/40 hover:text-[#006c55] dark:hover:text-emerald-300 text-left transition-colors"
+                      >
+                        {promptText}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {ACADEMIC_SEMANTIC_TAGS.map((tagLabel) => (
+                    <button
+                      key={tagLabel}
+                      type="button"
+                      onClick={() => setQuickNoteTag(tagLabel)}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors ${
+                        quickNoteTag === tagLabel
+                          ? 'bg-[#006c55] text-white border-[#006c55]'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-[#006c55]/40'
+                      }`}
+                    >
+                      #{tagLabel}
+                    </button>
+                  ))}
+                </div>
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
@@ -710,14 +765,35 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
                         >
                           Página {n.pageNumber}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteAnnotation(n.id)}
-                          aria-label="Excluir nota"
-                          className="text-slate-400 hover:text-rose-500 p-0.5"
-                        >
-                          <Trash2 size={12} />
-                        </button>
+                        <div className="flex items-center gap-1">
+                          {n.kind === 'question' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateAnnotation(n.id, { isResolved: !n.isResolved })
+                              }
+                              className={`h-6 px-2 rounded-md text-[10px] font-semibold border transition-colors ${
+                                n.isResolved
+                                  ? 'bg-emerald-50 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                                  : 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
+                              }`}
+                            >
+                              {n.isResolved ? 'Resolvida' : 'Resolver dúvida'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (window.confirm('Excluir esta anotação permanentemente?')) {
+                                onDeleteAnnotation(n.id);
+                              }
+                            }}
+                            aria-label="Excluir nota"
+                            className="text-slate-400 hover:text-rose-500 p-0.5"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
                       </div>
                       {n.selectedText && (
                         <p className="text-[11px] italic text-slate-500 dark:text-slate-400 line-clamp-2 border-l-2 border-amber-400 pl-2">
@@ -758,10 +834,11 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
             <div className="space-y-2.5">
               <div className="flex flex-wrap gap-1">
                 {[
+                  { label: '+ O que diz / O que faz', snippet: '\n## O que diz (conteúdo)\n- \n\n## O que faz (função no texto)\n- \n' },
+                  { label: '+ Explique para alguém', snippet: '\n## Explique para outra pessoa\n' },
                   { label: '+ Resumo', snippet: '\n## Resumo próprio\n' },
                   { label: '+ Conceitos', snippet: '\n## Conceitos-chave\n- ' },
                   { label: '+ Dúvidas', snippet: '\n## Dúvidas\n- ' },
-                  { label: '+ Prova', snippet: '\n## Perguntas para a prova\n1. ' },
                 ].map((btn) => (
                   <button
                     key={btn.label}
@@ -1009,34 +1086,65 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
                       {card.title || card.content}
                     </p>
 
-                    <button
-                      type="button"
-                      onClick={() => setRevealedIds((prev) => ({ ...prev, [card.id]: !prev[card.id] }))}
-                      className="text-[11px] font-semibold text-[#006c55] dark:text-emerald-400 inline-flex items-center gap-1"
-                    >
-                      {isRevealed ? <EyeOff size={12} /> : <Eye size={12} />}
-                      <span>{isRevealed ? 'Ocultar resposta' : 'Revelar resposta'}</span>
-                    </button>
+                    {/* Modo "Tentar lembrar antes de abrir" (sem correção semântica falsa) */}
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                        Tentar lembrar antes de abrir:
+                      </span>
+                      <textarea
+                        rows={2}
+                        defaultValue=""
+                        placeholder="Escreva sua tentativa com suas palavras ou clique em Não sei..."
+                        className="w-full p-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-[16px] sm:text-[11.5px] text-slate-800 dark:text-slate-100 outline-none focus:border-[#006c55] resize-none"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRevealedIds((prev) => ({ ...prev, [card.id]: !prev[card.id] }))}
+                        className="text-[11px] font-semibold text-[#006c55] dark:text-emerald-400 inline-flex items-center gap-1"
+                      >
+                        {isRevealed ? <EyeOff size={12} /> : <Eye size={12} />}
+                        <span>{isRevealed ? 'Ocultar original' : 'Revelar nota original'}</span>
+                      </button>
+                      {!isRevealed && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRevealedIds((prev) => ({ ...prev, [card.id]: true }));
+                            onUpdateAnnotation(card.id, { reviewState: 'review' });
+                          }}
+                          className="text-[11px] font-medium text-slate-500 hover:text-rose-500"
+                        >
+                          Não sei
+                        </button>
+                      )}
+                    </div>
 
                     {isRevealed && (
-                      <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-200">
+                      <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-200 border border-slate-200/70 dark:border-white/10">
+                        <p className="text-[10px] font-semibold text-slate-400 mb-0.5">
+                          Nota original (compare manualmente):
+                        </p>
                         {card.answer || card.content}
                       </div>
                     )}
 
-                    <div className="grid grid-cols-3 gap-1 pt-1">
+                    <div className="grid grid-cols-4 gap-1 pt-1">
                       {(
                         [
-                          { id: 'review', label: 'Revisar' },
+                          { id: 'new', label: 'Errei' },
+                          { id: 'review', label: 'Difícil' },
                           { id: 'remembered', label: 'Lembrei' },
-                          { id: 'mastered', label: 'Dominei' },
+                          { id: 'mastered', label: 'Fácil' },
                         ] as Array<{ id: StudyReviewState; label: string }>
                       ).map((opt) => (
                         <button
-                          key={opt.id}
+                          key={opt.label}
                           type="button"
                           onClick={() => onUpdateAnnotation(card.id, { reviewState: opt.id })}
-                          className={`h-7 rounded-lg text-[10.5px] font-semibold border transition-colors ${
+                          className={`h-7 rounded-lg text-[10px] font-semibold border transition-colors ${
                             card.reviewState === opt.id
                               ? 'bg-[#006c55] border-[#006c55] text-white'
                               : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300'

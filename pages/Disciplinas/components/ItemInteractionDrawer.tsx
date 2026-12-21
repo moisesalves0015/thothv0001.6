@@ -776,17 +776,38 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
               />
             )}
 
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <span className="text-[10.5px] text-slate-400 inline-flex items-center gap-1 tabular-nums">
-                {lastUpdatedAt ? (
-                  <>
-                    <Clock size={11} aria-hidden="true" />
-                    Atualizado em {formatDateTime(lastUpdatedAt)}
-                  </>
-                ) : (
-                  'Ainda não salvo'
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {itemType === 'material' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      navigate(`/disciplinas/${disciplineId}/estudar/${itemId}`);
+                    }}
+                    className={`h-9 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-[#006c55]/15 text-slate-700 dark:text-slate-200 hover:text-[#006c55] text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition-colors ${DISCIPLINE_UI.FOCUS_RING}`}
+                  >
+                    <BookOpen size={13} />
+                    <span>Abrir no Touch Preview</span>
+                  </button>
                 )}
-              </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    const params = new URLSearchParams({
+                      itemId,
+                      itemType,
+                      itemTitle,
+                    });
+                    navigate(`/disciplinas/${disciplineId}/notas?${params.toString()}`);
+                  }}
+                  className={`h-9 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-[#006c55]/15 text-slate-700 dark:text-slate-200 hover:text-[#006c55] text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition-colors ${DISCIPLINE_UI.FOCUS_RING}`}
+                >
+                  <ExternalLink size={13} />
+                  <span>Abrir em Minhas Notas</span>
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={handleSaveNote}
@@ -797,6 +818,16 @@ const ItemInteractionDrawer: React.FC<ItemInteractionDrawerProps> = ({
                 <span>Salvar Minha Organização</span>
               </button>
             </div>
+            <span className="text-[10.5px] text-slate-400 inline-flex items-center gap-1 tabular-nums">
+              {lastUpdatedAt ? (
+                <>
+                  <Clock size={11} aria-hidden="true" />
+                  Atualizado em {formatDateTime(lastUpdatedAt)}
+                </>
+              ) : (
+                'Ainda não salvo'
+              )}
+            </span>
           </div>
         )}
       </div>

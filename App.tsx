@@ -230,6 +230,30 @@ const AppRoutes: React.FC = () => {
               }
             />
             <Route
+              path="/disciplinas/:disciplineId/touch-preview/:materialId"
+              element={
+                <ProtectedRoute>
+                  <StudyPreviewPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/touch-preview/:materialId"
+              element={
+                <ProtectedRoute>
+                  <StudyPreviewPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/toti-preview/:materialId"
+              element={
+                <ProtectedRoute>
+                  <StudyPreviewPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/disciplinas/:disciplineId/notas"
               element={
                 <ProtectedRoute>

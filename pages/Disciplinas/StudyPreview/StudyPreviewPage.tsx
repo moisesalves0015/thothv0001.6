@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, BookOpen, Loader2, Play, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -54,21 +54,26 @@ function writeStoredOpenTabs(userId: string, disciplineId: string, tabs: Discipl
 
 interface LocationState {
   material?: DisciplineMaterial;
+  disciplineId?: string;
   disciplineName?: string;
 }
 
 /**
- * Toffee Study Preview — Workspace dedicado de leitura e estudo acadêmico dentro da disciplina.
- * Rota: /disciplinas/:disciplineId/estudar/:materialId
+ * Toffee Study Preview (Touch Preview) — Workspace dedicado de leitura e estudo acadêmico.
+ * Rota canônica: /disciplinas/:disciplineId/estudar/:materialId
+ * Aliases: /disciplinas/:disciplineId/touch-preview/:materialId, /touch-preview/:materialId, /toti-preview/:materialId
  */
 const StudyPreviewPage: React.FC = () => {
-  const { disciplineId = '', materialId = '' } = useParams<{
-    disciplineId: string;
-    materialId: string;
+  const params = useParams<{
+    disciplineId?: string;
+    materialId?: string;
   }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
   const state = (location.state || {}) as LocationState;
+  const disciplineId = params.disciplineId || searchParams.get('disciplineId') || state.disciplineId || '';
+  const materialId = params.materialId || '';
   const { user, userProfile } = useAuth();
 
   const [loadingPage, setLoadingPage] = useState(true);
@@ -214,8 +219,11 @@ const StudyPreviewPage: React.FC = () => {
       }
 
       try {
+        const storedTabs = readStoredOpenTabs(user.uid, disciplineId);
+        const cachedTabMat = storedTabs.find((t) => t.id === materialId) || null;
         const matchedStateMaterial =
-          state.material && state.material.id === materialId ? state.material : null;
+          (state.material && state.material.id === materialId ? state.material : null) ||
+          cachedTabMat;
         const [mat, disc, prog, anns, prefs, allNotes] = await Promise.all([
           matchedStateMaterial
             ? Promise.resolve(matchedStateMaterial)
@@ -285,17 +293,22 @@ const StudyPreviewPage: React.FC = () => {
           setStudyStatus('in_progress');
         }
 
-        // Inicia sessão de estudo
+        // Inicia sessão de estudo real vinculada ao material e disciplina
         const session = await StudyPreviewService.createStudySession({
           userId: user.uid,
           disciplineId,
+          disciplineName: disc?.name || state.disciplineName,
           materialId,
+          materialName: mat.name,
           startedAt: Date.now(),
           focusedSeconds: 0,
           startPage: prog?.lastPage || 1,
           pagesVisited: [prog?.lastPage || 1],
+          outcome: 'partial',
         });
         if (mounted) sessionIdRef.current = session.id;
+        // Migração gradual não-destrutiva de status legados em localStorage
+        StudyPreviewService.migrateLegacyStudyStatusFromLocalStorage(user.uid).catch(() => {});
       } finally {
         if (mounted) setLoadingPage(false);
       }
@@ -326,13 +339,17 @@ const StudyPreviewPage: React.FC = () => {
     const res = await StudyPreviewService.saveDocumentProgress({
       userId: user.uid,
       disciplineId,
+      disciplineName: discipline?.name || state.disciplineName,
       materialId,
+      materialName: material?.name,
       lastPage: snap.lastPage,
       lastScrollRatio: scrollRatioRef.current,
+      currentAnchor: `page:${snap.lastPage}`,
       totalPages: snap.totalPages,
       progressPercent: snap.progressPercent,
       status: snap.status,
       totalFocusedSeconds: snap.totalFocusedSeconds,
+      completedAt: snap.status === 'completed' ? Date.now() : undefined,
       lastOpenedAt: Date.now(),
       updatedAt: Date.now(),
     });
@@ -764,31 +781,33 @@ const StudyPreviewPage: React.FC = () => {
 
   return (
     <div className="w-screen h-[100dvh] bg-[#F5F5F7] dark:bg-[#0B0E14] flex flex-col overflow-hidden">
-      {/* Barra superior fina de foco */}
-      <StudyTopBar
-        materialName={material.name}
-        disciplineName={discipline?.name || state.disciplineName || 'Disciplina'}
-        sectionLabel={material.section}
-        currentPage={currentPage}
-        totalPages={totalPages}
-        progressPercent={progressPercent}
-        saveState={saveState}
-        focusMode={focusMode}
-        materialUrl={material.url}
-        onBack={handleBackToDiscipline}
-        onToggleFocusMode={() => setFocusMode((v) => !v)}
-        onOpenShortcuts={() => handleSelectTab('settings')}
-        onOpenInMyNotes={async () => {
-          await flushCurrentTabState();
-          const params = new URLSearchParams({
-            materialId: material.id,
-            itemType: 'material',
-            itemTitle: material.name,
-            page: String(currentPage),
-          });
-          navigate(`/disciplinas/${disciplineId}/notas?${params.toString()}`);
-        }}
-      />
+      {/* Barra superior fina de foco (oculta totalmente no Modo Foco para expandir 100% o documento) */}
+      {!focusMode && (
+        <StudyTopBar
+          materialName={material.name}
+          disciplineName={discipline?.name || state.disciplineName || 'Disciplina'}
+          sectionLabel={material.section}
+          currentPage={currentPage}
+          totalPages={totalPages}
+          progressPercent={progressPercent}
+          saveState={saveState}
+          focusMode={focusMode}
+          materialUrl={material.url}
+          onBack={handleBackToDiscipline}
+          onToggleFocusMode={() => setFocusMode((v) => !v)}
+          onOpenShortcuts={() => handleSelectTab('settings')}
+          onOpenInMyNotes={async () => {
+            await flushCurrentTabState();
+            const params = new URLSearchParams({
+              materialId: material.id,
+              itemType: 'material',
+              itemTitle: material.name,
+              page: String(currentPage),
+            });
+            navigate(`/disciplinas/${disciplineId}/notas?${params.toString()}`);
+          }}
+        />
+      )}
 
       {/* Barra de abas multi-arquivo estilo Apple */}
       {!focusMode && (
@@ -904,6 +923,12 @@ const StudyPreviewPage: React.FC = () => {
             });
             toast.success(`Página ${p} marcada!`);
           }}
+          onSavePositionNow={async () => {
+            await persistProgressNow();
+            toast.success(`Posição salva na página ${currentPage}!`);
+          }}
+          focusMode={focusMode}
+          onExitFocusMode={() => setFocusMode(false)}
         />
 
         {!focusMode && (

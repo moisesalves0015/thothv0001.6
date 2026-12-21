@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bookmark,
+  BookmarkCheck,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -14,8 +15,10 @@ import {
   NotebookPen,
   RefreshCw,
   RotateCw,
+  SlidersHorizontal,
   SquareDashed,
   Tag,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -79,6 +82,9 @@ interface StudyPdfStageProps {
   onCreateNoteFromSelection: (payload: TextSelectionPayload) => void;
   onCreateConceptFromSelection: (payload: TextSelectionPayload) => void;
   onQuickBookmarkPage: (page: number) => void;
+  onSavePositionNow?: () => void;
+  focusMode?: boolean;
+  onExitFocusMode?: () => void;
 }
 
 interface TextSpanItem {
@@ -130,6 +136,9 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
   onCreateNoteFromSelection,
   onCreateConceptFromSelection,
   onQuickBookmarkPage,
+  onSavePositionNow,
+  focusMode = false,
+  onExitFocusMode,
 }) => {
   const fileTypeLabel = useMemo(
     () => detectFileTypeLabel(material.name, material.type, material.url),
@@ -156,6 +165,7 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
     height: number;
   } | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [toolsExpanded, setToolsExpanded] = useState(false);
   const [pinchPreviewScale, setPinchPreviewScale] = useState(1);
   const [pinchZoomBadge, setPinchZoomBadge] = useState<number | null>(null);
 
@@ -644,126 +654,217 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
 
   return (
     <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#F5F5F7] dark:bg-[#0B0E14] relative">
-      {/* Barra discreta de controle de leitura estilo Apple */}
-      <div className="h-10 px-2.5 sm:px-4 bg-white dark:bg-[#141821] border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar shrink-0">
-        {/* Navegação de página */}
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            disabled={currentPage <= 1}
-            onClick={() => onChangePage(Math.max(1, currentPage - 1))}
-            aria-label="Página anterior"
-            className="w-8 h-8 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center disabled:opacity-35 transition-colors"
+      {/* Controles flutuantes discretos no Modo Foco (documento ocupa 100% da tela) */}
+      {focusMode && (
+        <>
+          <div
+            style={{ top: 'calc(env(safe-area-inset-top) + 10px)' }}
+            className="fixed right-3 z-50 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-900/85 dark:bg-white/95 text-white dark:text-slate-900 shadow-lg backdrop-blur-md"
           >
-            <ChevronLeft size={15} strokeWidth={1.7} />
-          </button>
-          <span className="text-[11.5px] font-medium text-slate-700 dark:text-slate-200 tabular-nums px-1">
-            Pág. {currentPage} / {Math.max(1, totalPages)}
-          </span>
-          <button
-            type="button"
-            disabled={currentPage >= totalPages}
-            onClick={() => onChangePage(Math.min(totalPages, currentPage + 1))}
-            aria-label="Próxima página"
-            className="w-8 h-8 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center disabled:opacity-35 transition-colors"
-          >
-            <ChevronRight size={15} strokeWidth={1.7} />
-          </button>
-
-          <span className="w-px h-4 bg-black/[0.08] dark:bg-white/10 mx-1" />
-
-          <button
-            type="button"
-            onClick={() => onQuickBookmarkPage(currentPage)}
-            aria-label="Marcar esta página"
-            title="Marcar página (B)"
-            className={`h-8 px-2.5 rounded-xl text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
-              pageBookmarks.length > 0
-                ? 'bg-amber-50 text-amber-900 border border-amber-200/80 dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-500/30'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
-            }`}
-          >
-            <Bookmark size={13} strokeWidth={1.7} />
-            <span className="hidden sm:inline">Marcar pág.</span>
-          </button>
-
-          {status === 'ready_pdf' && (
+            <span className="text-[11px] font-mono font-semibold tabular-nums px-1">
+              {currentPage} / {Math.max(1, totalPages)}
+            </span>
+            <span className="w-px h-3.5 bg-white/25 dark:bg-slate-900/20" />
             <button
               type="button"
-              onClick={onToggleAreaHighlightMode}
-              aria-pressed={areaHighlightMode}
-              title="Grifar por área (ideal para PDFs escaneados)"
-              className={`h-8 px-2.5 rounded-xl text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
-                areaHighlightMode
-                  ? 'bg-[#006c55] text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
-              }`}
+              onClick={onExitFocusMode}
+              aria-label="Sair do modo foco"
+              className="inline-flex items-center gap-1 text-[11.5px] font-semibold px-1.5 py-0.5 rounded-full hover:bg-white/15 dark:hover:bg-black/10 transition-colors"
             >
-              <SquareDashed size={13} strokeWidth={1.7} />
-              <span className="hidden md:inline">Grifar área</span>
+              <Minimize2 size={12.5} />
+              <span>Sair do foco</span>
             </button>
-          )}
-        </div>
+          </div>
 
-        {/* Zoom e Ajuste */}
-        <div className="flex items-center gap-1 shrink-0">
-          {status === 'ready_pdf' && (
-            <button
-              type="button"
-              onClick={() => {
-                onChangeFitMode(fitMode === 'width' ? 'page' : 'width');
-                onChangeZoom(1);
-              }}
-              aria-label={fitMode === 'width' ? 'Ajustar à página' : 'Ajustar à largura'}
-              className="h-8 px-2.5 rounded-xl text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center gap-1.5 transition-colors"
+          {totalPages > 1 && (
+            <div
+              style={{ bottom: 'calc(env(safe-area-inset-bottom) + 14px)' }}
+              className="fixed left-1/2 -translate-x-1/2 z-50 flex items-center gap-1 px-2 py-1 rounded-full bg-slate-900/80 dark:bg-white/95 text-white dark:text-slate-900 shadow-lg backdrop-blur-md"
             >
-              {fitMode === 'width' ? <Minimize2 size={13} strokeWidth={1.7} /> : <Maximize2 size={13} strokeWidth={1.7} />}
-              <span className="hidden sm:inline">{fitMode === 'width' ? 'Página' : 'Largura'}</span>
-            </button>
-          )}
-
-          {(status === 'ready_pdf' || status === 'ready_image') && (
-            <div className="inline-flex items-center rounded-xl bg-[#F5F5F7] dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] p-0.5">
               <button
                 type="button"
-                onClick={() => onChangeZoom(Math.max(0.6, +(zoom - 0.15).toFixed(2)))}
-                aria-label="Diminuir zoom"
-                className="w-7 h-7 rounded-lg hover:bg-white dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors"
+                disabled={currentPage <= 1}
+                onClick={() => onChangePage(Math.max(1, currentPage - 1))}
+                aria-label="Página anterior"
+                className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/15 dark:hover:bg-black/10 disabled:opacity-35"
               >
-                <ZoomOut size={13.5} strokeWidth={1.7} />
+                <ChevronLeft size={16} />
               </button>
+              <span className="text-[11px] font-mono tabular-nums px-1.5">
+                Pág. {currentPage}/{totalPages}
+              </span>
               <button
                 type="button"
-                onClick={() => onChangeZoom(1)}
-                title="Redefinir zoom para 100% (também suporta pinça com 2 dedos)"
-                className="text-[11px] font-mono font-medium text-slate-700 dark:text-slate-200 tabular-nums w-11 text-center hover:text-[#006c55]"
+                disabled={currentPage >= totalPages}
+                onClick={() => onChangePage(Math.min(totalPages, currentPage + 1))}
+                aria-label="Próxima página"
+                className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/15 dark:hover:bg-black/10 disabled:opacity-35"
               >
-                {Math.round(zoom * pinchPreviewScale * 100)}%
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeZoom(Math.min(3.0, +(zoom + 0.15).toFixed(2)))}
-                aria-label="Aumentar zoom"
-                className="w-7 h-7 rounded-lg hover:bg-white dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors"
-              >
-                <ZoomIn size={13.5} strokeWidth={1.7} />
+                <ChevronRight size={16} />
               </button>
             </div>
           )}
+        </>
+      )}
 
-          {status === 'ready_pdf' && (
-            <button
-              type="button"
-              onClick={() => onChangeRotation((rotation + 90) % 360)}
-              aria-label="Girar página"
-              title="Girar 90°"
-              className="w-8 h-8 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors"
-            >
-              <RotateCw size={13.5} strokeWidth={1.7} />
-            </button>
+      {/* Barra singela e recolhível de leitura (oculta no Modo Foco) */}
+      {!focusMode && (
+        <div className="bg-white dark:bg-[#141821] border-b border-black/[0.06] dark:border-white/[0.08] shrink-0">
+          <div className="h-10 px-2.5 sm:px-4 flex items-center justify-between gap-2">
+            {/* Esquerda: navegação minimalista de página */}
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => onChangePage(Math.max(1, currentPage - 1))}
+                aria-label="Página anterior"
+                className="w-8 h-8 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center disabled:opacity-35 transition-colors"
+              >
+                <ChevronLeft size={15} strokeWidth={1.7} />
+              </button>
+              <span className="text-[11.5px] font-medium text-slate-700 dark:text-slate-200 tabular-nums px-1">
+                {currentPage} / {Math.max(1, totalPages)}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => onChangePage(Math.min(totalPages, currentPage + 1))}
+                aria-label="Próxima página"
+                className="w-8 h-8 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center disabled:opacity-35 transition-colors"
+              >
+                <ChevronRight size={15} strokeWidth={1.7} />
+              </button>
+            </div>
+
+            {/* Direita: zoom resumido + botão expansível de Ferramentas */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {(status === 'ready_pdf' || status === 'ready_image') && (
+                <button
+                  type="button"
+                  onClick={() => onChangeZoom(1)}
+                  title="Redefinir zoom para 100% (ou use pinça com 2 dedos)"
+                  className="h-7 px-2 rounded-lg bg-[#F5F5F7] dark:bg-white/[0.06] text-[11px] font-mono font-medium text-slate-600 dark:text-slate-300 tabular-nums"
+                >
+                  {Math.round(zoom * pinchPreviewScale * 100)}%
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setToolsExpanded((v) => !v)}
+                aria-expanded={toolsExpanded}
+                aria-label="Expandir ou recolher ferramentas de leitura"
+                className={`h-8 px-2.5 rounded-xl border text-[11.5px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  toolsExpanded || areaHighlightMode
+                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-transparent'
+                    : 'bg-[#F5F5F7] dark:bg-white/[0.06] border-black/[0.06] dark:border-white/[0.09] text-slate-700 dark:text-slate-200 hover:bg-[#EBEBEF]'
+                }`}
+              >
+                <SlidersHorizontal size={13} strokeWidth={1.7} />
+                <span>Ferramentas</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Bandeja expansível sob demanda: aparece quando o aluno clica e some quando recolhe */}
+          {toolsExpanded && (
+            <div className="px-2.5 sm:px-4 py-2 border-t border-black/[0.05] dark:border-white/[0.07] bg-[#F9F9FB] dark:bg-[#0F131A] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onQuickBookmarkPage(currentPage)}
+                  aria-label="Marcar esta página"
+                  title="Marcar página (B)"
+                  className={`h-8 px-2.5 rounded-xl text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                    pageBookmarks.length > 0
+                      ? 'bg-amber-50 text-amber-900 border border-amber-200/80 dark:bg-amber-500/20 dark:text-amber-200'
+                      : 'bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Bookmark size={13} strokeWidth={1.7} />
+                  <span>Marcar pág.</span>
+                </button>
+
+                {onSavePositionNow && (
+                  <button
+                    type="button"
+                    onClick={onSavePositionNow}
+                    aria-label="Salvar posição atual de leitura"
+                    className="h-8 px-2.5 rounded-xl bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 text-[11px] font-medium text-[#006c55] dark:text-emerald-400 inline-flex items-center gap-1.5"
+                  >
+                    <BookmarkCheck size={13.5} strokeWidth={1.75} />
+                    <span>Salvar posição</span>
+                  </button>
+                )}
+
+                {status === 'ready_pdf' && (
+                  <button
+                    type="button"
+                    onClick={onToggleAreaHighlightMode}
+                    aria-pressed={areaHighlightMode}
+                    className={`h-8 px-2.5 rounded-xl text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                      areaHighlightMode
+                        ? 'bg-[#006c55] text-white'
+                        : 'bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <SquareDashed size={13} strokeWidth={1.7} />
+                    <span>Grifar área</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {status === 'ready_pdf' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChangeFitMode(fitMode === 'width' ? 'page' : 'width');
+                      onChangeZoom(1);
+                    }}
+                    className="h-8 px-2.5 rounded-xl bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5"
+                  >
+                    {fitMode === 'width' ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                    <span>{fitMode === 'width' ? 'Página' : 'Largura'}</span>
+                  </button>
+                )}
+
+                {(status === 'ready_pdf' || status === 'ready_image') && (
+                  <div className="inline-flex items-center rounded-xl bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onChangeZoom(Math.max(0.6, +(zoom - 0.15).toFixed(2)))}
+                      aria-label="Diminuir zoom"
+                      className="w-7 h-7 rounded-lg hover:bg-black/[0.05] dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 flex items-center justify-center"
+                    >
+                      <ZoomOut size={13.5} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeZoom(Math.min(3.0, +(zoom + 0.15).toFixed(2)))}
+                      aria-label="Aumentar zoom"
+                      className="w-7 h-7 rounded-lg hover:bg-black/[0.05] dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 flex items-center justify-center"
+                    >
+                      <ZoomIn size={13.5} />
+                    </button>
+                  </div>
+                )}
+
+                {status === 'ready_pdf' && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeRotation((rotation + 90) % 360)}
+                    aria-label="Girar página"
+                    className="w-8 h-8 rounded-xl bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 text-slate-600 dark:text-slate-300 flex items-center justify-center"
+                  >
+                    <RotateCw size={13.5} />
+                  </button>
+                )}
+              </div>
+            </div>
           )}
         </div>
-      </div>
+      )}
 
       {/* Pílula flutuante de zoom ao fazer pinça com 2 dedos ou trackpad */}
       {pinchZoomBadge !== null && (
@@ -951,14 +1052,18 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
               </div>
             )}
 
-            {/* Popover contextual ao selecionar trecho de texto */}
+            {/* Popover contextual ancorado na parte inferior para NUNCA ficar atrás do menu nativo do iPhone */}
             {selectionPopover && (
               <div
                 role="toolbar"
                 aria-label="Ações para texto selecionado"
                 onMouseDown={(e) => e.preventDefault()}
-                style={{ left: `${selectionPopover.x}px`, top: `${selectionPopover.y}px` }}
-                className="absolute z-40 flex items-center gap-1 px-2 py-1.5 rounded-xl bg-slate-900 dark:bg-slate-800 text-white shadow-2xl border border-white/15"
+                style={{
+                  bottom: focusMode
+                    ? 'calc(env(safe-area-inset-bottom) + 64px)'
+                    : 'calc(env(safe-area-inset-bottom) + 74px)',
+                }}
+                className="fixed left-1/2 -translate-x-1/2 z-[150] flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-slate-900/95 dark:bg-slate-800/95 text-white shadow-2xl border border-white/15 backdrop-blur-md max-w-[94vw]"
               >
                 {(['yellow', 'green', 'blue', 'rose'] as StudyAnnotationColor[]).map((col) => (
                   <button
@@ -971,10 +1076,10 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
                       setSelectionPopover(null);
                       window.getSelection()?.removeAllRanges();
                     }}
-                    className={`w-6 h-6 rounded-full ${HIGHLIGHT_SEMANTICS[col].dotClass} ring-2 ring-white/30 hover:scale-110 transition-transform`}
+                    className={`w-7 h-7 rounded-full ${HIGHLIGHT_SEMANTICS[col].dotClass} ring-2 ring-white/30 hover:scale-110 transition-transform shrink-0`}
                   />
                 ))}
-                <span className="w-px h-4 bg-white/20 mx-0.5" />
+                <span className="w-px h-5 bg-white/20 mx-0.5 shrink-0" />
                 <button
                   type="button"
                   onClick={() => {
@@ -983,9 +1088,9 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
                     window.getSelection()?.removeAllRanges();
                   }}
                   title="Criar nota rápida com este trecho"
-                  className="h-6 px-2 rounded-lg hover:bg-white/15 text-[11px] font-semibold inline-flex items-center gap-1"
+                  className="h-8 px-2.5 rounded-xl hover:bg-white/15 text-[11.5px] font-semibold inline-flex items-center gap-1 shrink-0"
                 >
-                  <NotebookPen size={12} />
+                  <NotebookPen size={13} />
                   <span>Nota</span>
                 </button>
                 <button
@@ -996,10 +1101,21 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
                     window.getSelection()?.removeAllRanges();
                   }}
                   title="Salvar termo no glossário"
-                  className="h-6 px-2 rounded-lg hover:bg-white/15 text-[11px] font-semibold inline-flex items-center gap-1"
+                  className="h-8 px-2.5 rounded-xl hover:bg-white/15 text-[11.5px] font-semibold inline-flex items-center gap-1 shrink-0"
                 >
-                  <Tag size={12} />
+                  <Tag size={13} />
                   <span>Conceito</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectionPopover(null);
+                    window.getSelection()?.removeAllRanges();
+                  }}
+                  aria-label="Fechar menu de seleção"
+                  className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center text-white/70 hover:text-white shrink-0"
+                >
+                  <X size={13} />
                 </button>
               </div>
             )}
@@ -1064,9 +1180,9 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
         )}
       </div>
 
-      {/* Navegação rápida inferior em modo contínuo ou mobile */}
-      {status === 'ready_pdf' && totalPages > 1 && (
-        <div className="h-9 px-3 bg-white/85 dark:bg-slate-900/85 border-t border-slate-200/75 dark:border-white/10 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+      {/* Navegação rápida inferior oculta no Modo Foco para tela 100% limpa */}
+      {!focusMode && status === 'ready_pdf' && totalPages > 1 && (
+        <div className="h-8 px-3 bg-white/85 dark:bg-slate-900/85 border-t border-black/[0.06] dark:border-white/10 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
           <span className="truncate">
             {areaHighlightMode
               ? 'Arraste sobre a página para criar uma marcação de área.'

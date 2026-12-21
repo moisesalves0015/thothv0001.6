@@ -5,9 +5,11 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
   Clock3,
+  Compass,
   Download,
   Filter,
   FolderPlus,
@@ -21,11 +23,15 @@ import {
   Plus,
   RotateCcw,
   Search,
+  SlidersHorizontal,
+  Square,
   StickyNote,
+  Tag,
   Trash2,
   Undo2,
   X,
 } from 'lucide-react';
+import { StudySegmentedControl } from '../../../components/study/StudyDesignSystem';
 import { toast } from 'sonner';
 import { useAuth } from '../../../contexts/AuthContext';
 import {
@@ -96,8 +102,11 @@ const StudyNotesWorkspacePage: React.FC = () => {
   });
   const [listGrouping, setListGrouping] = useState<ListGrouping>('recent');
 
-  // Pesquisa e filtros combináveis
+  // Pesquisa e filtros combináveis (4 espaços da Central: Entrada, Minhas notas, Revisar, Conexões + extras)
+  const [quickSegment, setQuickSegment] = useState<'inbox' | 'all' | 'review' | 'connections' | 'doubts' | 'pinned'>('all');
+  const [disciplineFilter, setDisciplineFilter] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [headerOptionsOpen, setHeaderOptionsOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StudyNoteStatus | ''>('');
   const [sourceFilter, setSourceFilter] = useState<StudyNoteSourceType | ''>('');
@@ -105,6 +114,11 @@ const StudyNotesWorkspacePage: React.FC = () => {
   const [onlyDueReview, setOnlyDueReview] = useState(false);
   const [onlyUngrouped, setOnlyUngrouped] = useState(false);
   const [includeArchived, setIncludeArchived] = useState(false);
+
+  // Seleção múltipla em lote (arquivar ou aplicar tag)
+  const [bulkMode, setBulkMode] = useState(false);
+  const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
+  const [bulkTagInput, setBulkTagInput] = useState('');
 
   // Grupos e Drag-and-drop acessível
   const [newGroupName, setNewGroupName] = useState('');
@@ -408,28 +422,108 @@ const StudyNotesWorkspacePage: React.FC = () => {
     toast.success('Notas exportadas em Markdown!');
   };
 
-  const filteredNotes = useMemo(
-    () =>
-      filterStudyNotes(notes, {
-        status: statusFilter || undefined,
-        sourceType: sourceFilter || undefined,
-        onlyDoubts,
-        onlyDueReview,
-        onlyUngrouped,
-        includeArchived,
-        search: searchQuery,
-      }),
-    [
-      notes,
-      statusFilter,
-      sourceFilter,
-      onlyDoubts,
-      onlyDueReview,
+  const availableDisciplines = useMemo(() => {
+    const map = new Map<string, string>();
+    notes.forEach((n) => {
+      if (n.disciplineId && n.disciplineId !== 'geral') {
+        map.set(n.disciplineId, n.disciplineName || n.disciplineId);
+      }
+    });
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [notes]);
+
+  const toggleBulkId = (noteId: string) => {
+    setSelectedBulkIds((prev) =>
+      prev.includes(noteId) ? prev.filter((id) => id !== noteId) : [...prev, noteId]
+    );
+  };
+
+  const handleBulkArchive = async () => {
+    if (!user?.uid || selectedBulkIds.length === 0) return;
+    const targets = notes.filter((n) => selectedBulkIds.includes(n.id));
+    setNotes((prev) =>
+      prev.map((n) => (selectedBulkIds.includes(n.id) ? { ...n, isArchived: true } : n))
+    );
+    await Promise.all(
+      targets.map((n) =>
+        StudyNotesService.updateNote(user.uid, n.disciplineId, n.id, { isArchived: true })
+      )
+    );
+    toast.success(`${targets.length} nota(s) arquivada(s).`);
+    setSelectedBulkIds([]);
+    setBulkMode(false);
+  };
+
+  const handleBulkAddTag = async () => {
+    const cleanTag = bulkTagInput.trim().replace(/^#/, '');
+    if (!user?.uid || !cleanTag || selectedBulkIds.length === 0) return;
+    const targets = notes.filter((n) => selectedBulkIds.includes(n.id));
+    setNotes((prev) =>
+      prev.map((n) => {
+        if (!selectedBulkIds.includes(n.id)) return n;
+        const nextTags = Array.from(new Set([...(n.tags || []), cleanTag]));
+        return { ...n, tags: nextTags };
+      })
+    );
+    await Promise.all(
+      targets.map((n) =>
+        StudyNotesService.updateNote(user.uid, n.disciplineId, n.id, {
+          tags: Array.from(new Set([...(n.tags || []), cleanTag])),
+        })
+      )
+    );
+    toast.success(`Tag #${cleanTag} aplicada em ${targets.length} nota(s).`);
+    setBulkTagInput('');
+    setSelectedBulkIds([]);
+    setBulkMode(false);
+  };
+
+  const filteredNotes = useMemo(() => {
+    const base = filterStudyNotes(notes, {
+      status: statusFilter || undefined,
+      sourceType: sourceFilter || undefined,
+      onlyDoubts: onlyDoubts || quickSegment === 'doubts',
+      onlyDueReview: onlyDueReview || quickSegment === 'review',
       onlyUngrouped,
       includeArchived,
-      searchQuery,
-    ]
-  );
+      search: searchQuery,
+    });
+
+    const byDiscipline = disciplineFilter
+      ? base.filter((n) => n.disciplineId === disciplineFilter)
+      : base;
+
+    if (quickSegment === 'inbox') {
+      return byDiscipline.filter((n) => !n.groupId && (n.tags || []).length === 0);
+    }
+    if (quickSegment === 'connections') {
+      return byDiscipline.filter(
+        (n) =>
+          Boolean(n.source?.materialId || n.source?.itemId) ||
+          (n.content || '').includes('[[') ||
+          (n.tags || []).some((t) =>
+            ['apoia', 'contrasta', 'exemplo', 'causa', 'depende', 'conexão', 'conexao'].some((k) =>
+              t.toLowerCase().includes(k)
+            )
+          )
+      );
+    }
+    if (quickSegment === 'pinned') {
+      return byDiscipline.filter((n) => n.isPinned);
+    }
+    return byDiscipline;
+  }, [
+    notes,
+    statusFilter,
+    sourceFilter,
+    onlyDoubts,
+    onlyDueReview,
+    onlyUngrouped,
+    includeArchived,
+    searchQuery,
+    quickSegment,
+    disciplineFilter,
+  ]);
 
   // Métricas reais de aprendizagem
   const metrics = useMemo(() => {
@@ -459,10 +553,20 @@ const StudyNotesWorkspacePage: React.FC = () => {
   }, [notes, lessons.length, materials.length, assignments.length, evaluations.length]);
 
   const hasActiveFilters = Boolean(
-    searchQuery.trim() || statusFilter || sourceFilter || onlyDoubts || onlyDueReview || onlyUngrouped || includeArchived
+    searchQuery.trim() ||
+      statusFilter ||
+      sourceFilter ||
+      disciplineFilter ||
+      quickSegment !== 'all' ||
+      onlyDoubts ||
+      onlyDueReview ||
+      onlyUngrouped ||
+      includeArchived
   );
 
   const clearFilters = () => {
+    setQuickSegment('all');
+    setDisciplineFilter('');
     setSearchQuery('');
     setStatusFilter('');
     setSourceFilter('');
@@ -521,12 +625,14 @@ const StudyNotesWorkspacePage: React.FC = () => {
     const colorMeta = NOTE_COLOR_META[note.color || 'cream'];
     const statusMeta = NOTE_STATUS_META[note.status || 'to_study'];
     const isSelected = selectedNoteId === note.id;
+    const isBulkSelected = selectedBulkIds.includes(note.id);
 
     return (
       <article
         key={note.id}
-        draggable
+        draggable={!bulkMode}
         onDragStart={(e) => {
+          if (bulkMode) return;
           setDraggingNoteId(note.id);
           e.dataTransfer.effectAllowed = 'move';
         }}
@@ -534,11 +640,17 @@ const StudyNotesWorkspacePage: React.FC = () => {
           setDraggingNoteId(null);
           setDragOverGroupId(null);
         }}
-        onClick={() => setSelectedNoteId(note.id)}
+        onClick={() => {
+          if (bulkMode) {
+            toggleBulkId(note.id);
+          } else {
+            setSelectedNoteId(note.id);
+          }
+        }}
         className={`relative rounded-2xl border p-3.5 transition-all cursor-pointer select-none shadow-[0_4px_14px_-4px_rgba(15,23,42,0.12)] hover:shadow-[0_10px_22px_-6px_rgba(15,23,42,0.18)] ${
           colorMeta.cardBg
         } ${colorMeta.cardBorder} ${
-          isSelected ? 'ring-2 ring-[#006c55] dark:ring-emerald-400' : ''
+          isBulkSelected || isSelected ? 'ring-2 ring-[#006c55] dark:ring-emerald-400' : ''
         } ${draggingNoteId === note.id ? 'opacity-50' : ''}`}
       >
         {/* Fita adesiva discreta no topo do cartão */}
@@ -550,6 +662,11 @@ const StudyNotesWorkspacePage: React.FC = () => {
         {/* Cabeçalho com handle de arraste + status + pin */}
         <div className="flex items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-1.5 min-w-0">
+            {bulkMode ? (
+              <span className="text-[#006c55] dark:text-emerald-400 shrink-0">
+                {isBulkSelected ? <CheckSquare size={15} /> : <Square size={15} className="text-slate-400" />}
+              </span>
+            ) : null}
             <span
               title="Arraste pelo ícone para mover de grupo"
               className="text-slate-400 cursor-grab active:cursor-grabbing shrink-0"
@@ -581,9 +698,9 @@ const StudyNotesWorkspacePage: React.FC = () => {
           </p>
         )}
 
-        {/* Origem acadêmica */}
-        {note.source?.itemTitle && (
-          <div className="mt-2.5 pt-2 border-t border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-2">
+        {/* Origem acadêmica (explicita "Sem fonte vinculada" quando nota livre) */}
+        <div className="mt-2.5 pt-2 border-t border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-2">
+          {note.source?.itemTitle ? (
             <span className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 truncate inline-flex items-center gap-1">
               <BookOpen size={11} className="text-[#006c55] dark:text-emerald-400 shrink-0" />
               <span className="truncate">
@@ -591,8 +708,12 @@ const StudyNotesWorkspacePage: React.FC = () => {
                 {note.source.pageNumber ? ` · Pág. ${note.source.pageNumber}` : ''}
               </span>
             </span>
-          </div>
-        )}
+          ) : (
+            <span className="text-[10.5px] text-slate-400 dark:text-slate-500">
+              Sem fonte vinculada
+            </span>
+          )}
+        </div>
 
         {/* Tags + Alternativa acessível para mover grupo sem drag */}
         <div className="mt-2 flex items-center justify-between gap-2 flex-wrap">
@@ -649,111 +770,62 @@ const StudyNotesWorkspacePage: React.FC = () => {
         backgroundSize: '20px 20px',
       }}
     >
-      {/* CABEÇALHO PRIVADO DA PÁGINA MINHAS NOTAS (COM SAFE AREA IPHONE) */}
+      {/* CABEÇALHO SINGELO E EXPANSÍVEL DA PÁGINA MINHAS NOTAS (COM SAFE AREA IPHONE) */}
       <header
-        style={{ paddingTop: 'calc(env(safe-area-inset-top) + 0.65rem)' }}
-        className="sticky top-0 z-30 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-white/10 px-3 sm:px-6 pb-3"
+        style={{ paddingTop: 'calc(env(safe-area-inset-top) + 0.5rem)' }}
+        className="sticky top-0 z-30 bg-white dark:bg-[#141821] border-b border-black/[0.07] dark:border-white/[0.08] px-3 sm:px-6 pb-2.5"
       >
         <div className="max-w-[1440px] mx-auto flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2.5 min-w-0">
+          {/* Linha única limpa e minimalista */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() =>
                   navigate(disciplineId ? `/disciplinas/${disciplineId}` : '/disciplinas')
                 }
                 aria-label="Voltar para a disciplina"
-                className="h-9 px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+                className="w-9 h-9 rounded-xl bg-[#F5F5F7] dark:bg-white/[0.06] hover:bg-[#EBEBEF] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-200 inline-flex items-center justify-center shrink-0"
               >
-                <ArrowLeft size={15} />
-                <span className="hidden sm:inline">Voltar ao feed</span>
+                <ArrowLeft size={15} strokeWidth={1.8} />
               </button>
 
               <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-[16px] sm:text-[18px] font-bold tracking-tight text-slate-900 dark:text-white truncate">
+                <div className="flex items-center gap-1.5">
+                  <h1 className="text-[15.5px] sm:text-[17px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-white truncate">
                     {isGlobalMode ? 'Minhas notas' : discipline?.name || 'Minhas notas'}
                   </h1>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[#006c55] dark:text-emerald-300 text-[10px] font-bold shrink-0">
-                    <Lock size={10} />
-                    <span>Privado</span>
-                  </span>
+                  <Lock size={11.5} className="text-[#006c55] dark:text-emerald-400 shrink-0" aria-label="Privado" />
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {discipline?.code ? `${discipline.code}${discipline.semester ? ` · ${discipline.semester}` : ''} · ` : ''}
-                  Seu espaço privado de estudo
+                <p className="text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                  {metrics.total} nota(s) · Seu espaço privado de estudo
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {/* Seletor de visualização: Canvas / Lista / Ementa */}
-              <div
-                role="group"
-                aria-label="Modo de visualização"
-                className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-white/10"
-              >
-                {[
-                  { id: 'canvas' as ViewMode, label: 'Canvas', icon: LayoutGrid },
-                  { id: 'list' as ViewMode, label: 'Lista', icon: List },
-                  ...(!isGlobalMode
-                    ? [{ id: 'syllabus' as ViewMode, label: 'Ementa', icon: GitBranch }]
-                    : []),
-                ].map((opt) => {
-                  const Icon = opt.icon;
-                  const active = viewMode === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => changeViewMode(opt.id)}
-                      className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-all ${
-                        active
-                          ? 'bg-white dark:bg-slate-700 text-[#006c55] dark:text-emerald-300 shadow-xs'
-                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
-                      }`}
-                    >
-                      <Icon size={13.5} />
-                      <span className="hidden sm:inline">{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setOnlyDueReview((v) => !v)}
-                aria-pressed={onlyDueReview}
-                className={`h-9 px-2.5 rounded-xl border text-[11.5px] font-semibold inline-flex items-center gap-1.5 ${
-                  onlyDueReview
-                    ? 'bg-amber-500 border-amber-500 text-white'
-                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200'
+                onClick={() => setHeaderOptionsOpen((v) => !v)}
+                aria-expanded={headerOptionsOpen}
+                aria-label="Expandir ou recolher opções de notas"
+                className={`h-9 px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  headerOptionsOpen || hasActiveFilters || bulkMode
+                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-transparent'
+                    : 'bg-[#F5F5F7] dark:bg-white/[0.06] border-black/[0.06] dark:border-white/[0.09] text-slate-700 dark:text-slate-200 hover:bg-[#EBEBEF]'
                 }`}
               >
-                <Clock3 size={13.5} />
-                <span className="hidden md:inline">Revisar agora</span>
-                {metrics.dueReview > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-black/10 text-[10px] tabular-nums">
-                    {metrics.dueReview}
-                  </span>
+                <SlidersHorizontal size={13.5} strokeWidth={1.7} />
+                <span className="hidden sm:inline">Opções</span>
+                {hasActiveFilters && !headerOptionsOpen && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#006c55] dark:bg-emerald-400" />
                 )}
               </button>
 
               <button
                 type="button"
-                onClick={handleExportAll}
-                title="Exportar todas as notas em Markdown"
-                aria-label="Exportar todas as notas"
-                className="w-9 h-9 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center"
-              >
-                <Download size={14} />
-              </button>
-
-              <button
-                type="button"
                 onClick={() => handleCreateNote()}
-                className="h-9 px-3.5 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
+                className="h-9 px-3 rounded-xl bg-[#006c55] hover:bg-[#005845] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
               >
                 <Plus size={15} />
                 <span>Nova nota</span>
@@ -761,59 +833,239 @@ const StudyNotesWorkspacePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Linha 2 do cabeçalho: Busca + Filtros + Resumo compacto */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2 flex-1 max-w-md">
-              <div className="relative flex-1">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar por título, texto, tag, aula ou material..."
-                  aria-label="Pesquisar nas minhas notas"
-                  className="w-full h-9 pl-8 pr-3 rounded-xl bg-slate-100/90 dark:bg-slate-800 border border-slate-200/70 dark:border-white/10 text-[16px] sm:text-xs text-slate-900 dark:text-white outline-none focus:border-[#006c55]"
+          {/* Painel expansível sob demanda: aparece quando o estudante abre Opções e some ao recolher */}
+          {(headerOptionsOpen || bulkMode) && (
+            <div className="pt-2 border-t border-black/[0.05] dark:border-white/[0.07] space-y-2.5">
+              {/* Espaços + Visualização + Ações rápidas */}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <StudySegmentedControl
+                  ariaLabel="Espaços da Central Minhas Notas"
+                  value={quickSegment}
+                  onChange={setQuickSegment}
+                  options={[
+                    {
+                      value: 'inbox',
+                      label: 'Entrada',
+                      count: notes.filter((n) => !n.isArchived && !n.groupId && (n.tags || []).length === 0).length,
+                    },
+                    { value: 'all', label: 'Minhas notas', count: metrics.total },
+                    { value: 'review', label: 'Revisar', count: metrics.dueReview },
+                    { value: 'connections', label: 'Conexões' },
+                    { value: 'doubts', label: 'Dúvidas', count: metrics.doubts },
+                    {
+                      value: 'pinned',
+                      label: 'Fixadas',
+                      count: notes.filter((n) => !n.isArchived && n.isPinned).length,
+                    },
+                  ]}
                 />
+
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <div
+                    role="group"
+                    aria-label="Modo de visualização"
+                    className="inline-flex items-center p-0.5 rounded-xl bg-[#F5F5F7] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/10"
+                  >
+                    {[
+                      { id: 'canvas' as ViewMode, label: 'Canvas', icon: LayoutGrid },
+                      { id: 'list' as ViewMode, label: 'Lista', icon: List },
+                      ...(!isGlobalMode
+                        ? [{ id: 'syllabus' as ViewMode, label: 'Ementa', icon: GitBranch }]
+                        : []),
+                    ].map((opt) => {
+                      const Icon = opt.icon;
+                      const active = viewMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => changeViewMode(opt.id)}
+                          className={`h-7 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 transition-all ${
+                            active
+                              ? 'bg-white dark:bg-[#1E2431] text-[#006c55] dark:text-emerald-300 shadow-xs'
+                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+                          }`}
+                        >
+                          <Icon size={13} />
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setOnlyDueReview((v) => !v)}
+                    aria-pressed={onlyDueReview}
+                    className={`h-8 px-2.5 rounded-xl border text-[11.5px] font-medium inline-flex items-center gap-1 ${
+                      onlyDueReview
+                        ? 'bg-amber-500 border-amber-500 text-white'
+                        : 'bg-white dark:bg-white/[0.06] border-black/[0.07] dark:border-white/10 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <Clock3 size={13} />
+                    <span>Revisar agora</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('/estudos')}
+                    title="Abrir Assistente de Estudos"
+                    className="h-8 px-2.5 rounded-xl bg-white dark:bg-white/[0.06] border border-black/[0.07] dark:border-white/10 text-slate-700 dark:text-slate-200 text-[11.5px] font-medium inline-flex items-center gap-1"
+                  >
+                    <Compass size={13} className="text-[#006c55] dark:text-emerald-400" />
+                    <span>Assistente</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBulkMode((v) => !v);
+                      setSelectedBulkIds([]);
+                    }}
+                    aria-pressed={bulkMode}
+                    className={`h-8 px-2.5 rounded-xl border text-[11.5px] font-medium inline-flex items-center gap-1 ${
+                      bulkMode
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-transparent'
+                        : 'bg-white dark:bg-white/[0.06] border-black/[0.07] dark:border-white/10 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <CheckSquare size={13} />
+                    <span>Selecionar</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportAll}
+                    title="Exportar todas as notas em Markdown"
+                    aria-label="Exportar todas as notas"
+                    className="w-8 h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-black/[0.07] dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#006c55] flex items-center justify-center"
+                  >
+                    <Download size={13.5} />
+                  </button>
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setFiltersOpen((v) => !v)}
-                aria-expanded={filtersOpen}
-                className={`h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 ${
-                  filtersOpen || hasActiveFilters
-                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-transparent'
-                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200'
-                }`}
-              >
-                <Filter size={13} />
-                <span>Filtros</span>
-              </button>
-            </div>
+              {isGlobalMode && availableDisciplines.length > 0 && (
+                <select
+                  aria-label="Filtrar por disciplina"
+                  value={disciplineFilter}
+                  onChange={(e) => setDisciplineFilter(e.target.value)}
+                  className="h-9 px-3 rounded-xl bg-[#F5F5F7] dark:bg-white/[0.06] border border-black/[0.07] dark:border-white/10 text-xs font-medium text-slate-700 dark:text-slate-200 outline-none focus:border-[#006c55]"
+                >
+                  <option value="">Todas as disciplinas</option>
+                  {availableDisciplines.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              )}
 
-            {/* Resumo real compacto (sem placar competitivo) */}
-            <div className="flex items-center gap-3 text-[11px] font-medium text-slate-500 dark:text-slate-400 overflow-x-auto no-scrollbar">
-              <span><strong className="text-slate-800 dark:text-white tabular-nums">{metrics.total}</strong> notas</span>
-              <span>·</span>
-              <span><strong className="text-sky-600 dark:text-sky-400 tabular-nums">{metrics.toStudy}</strong> a estudar</span>
-              <span>·</span>
-              <span><strong className="text-amber-600 dark:text-amber-400 tabular-nums">{metrics.reviewing}</strong> revisando</span>
-              <span>·</span>
-              <span><strong className="text-[#006c55] dark:text-emerald-400 tabular-nums">{metrics.mastered}</strong> dominado</span>
-              {metrics.doubts > 0 && (
-                <>
-                  <span>·</span>
-                  <span><strong className="text-rose-600 dark:text-rose-400 tabular-nums">{metrics.doubts}</strong> dúvidas</span>
-                </>
+              {bulkMode && (
+                <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-500/30">
+                  <span className="text-xs font-semibold text-emerald-950 dark:text-emerald-100">
+                    {selectedBulkIds.length} selecionada(s)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedBulkIds(
+                        selectedBulkIds.length === filteredNotes.length
+                          ? []
+                          : filteredNotes.map((n) => n.id)
+                      )
+                    }
+                    className="h-7 px-2.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    {selectedBulkIds.length === filteredNotes.length ? 'Limpar seleção' : 'Selecionar visíveis'}
+                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={bulkTagInput}
+                      onChange={(e) => setBulkTagInput(e.target.value)}
+                      placeholder="Tag em lote..."
+                      className="h-7 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-[16px] sm:text-[11px] outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={!bulkTagInput.trim() || selectedBulkIds.length === 0}
+                      onClick={handleBulkAddTag}
+                      className="h-7 px-2.5 rounded-lg bg-[#006c55] text-white text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-40"
+                    >
+                      <Tag size={11} />
+                      <span>Aplicar tag</span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={selectedBulkIds.length === 0}
+                    onClick={handleBulkArchive}
+                    className="h-7 px-2.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-40 ml-auto"
+                  >
+                    <Archive size={11} />
+                    <span>Arquivar selecionadas</span>
+                  </button>
+                </div>
               )}
-              {!isGlobalMode && (
-                <>
+
+              {/* Busca + Filtros avançados */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-1 max-w-md">
+                  <div className="relative flex-1">
+                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Buscar por título, texto, tag, aula ou material..."
+                      aria-label="Pesquisar nas minhas notas"
+                      className="w-full h-9 pl-8 pr-3 rounded-xl bg-[#F5F5F7] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/10 text-[16px] sm:text-xs text-slate-900 dark:text-white outline-none focus:border-[#006c55]"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setFiltersOpen((v) => !v)}
+                    aria-expanded={filtersOpen}
+                    className={`h-9 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 ${
+                      filtersOpen || hasActiveFilters
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-transparent'
+                        : 'bg-white dark:bg-white/[0.06] border-black/[0.07] dark:border-white/10 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <Filter size={13} />
+                    <span>Filtros</span>
+                  </button>
+                </div>
+
+                {/* Resumo real compacto (sem placar competitivo) */}
+                <div className="flex items-center gap-3 text-[11px] font-medium text-slate-500 dark:text-slate-400 overflow-x-auto no-scrollbar">
+                  <span><strong className="text-slate-800 dark:text-white tabular-nums">{metrics.total}</strong> notas</span>
                   <span>·</span>
-                  <span>Ementa <strong className="text-[#006c55] dark:text-emerald-400 tabular-nums">{metrics.syllabusPct}%</strong></span>
-                </>
-              )}
+                  <span><strong className="text-sky-600 dark:text-sky-400 tabular-nums">{metrics.toStudy}</strong> a estudar</span>
+                  <span>·</span>
+                  <span><strong className="text-amber-600 dark:text-amber-400 tabular-nums">{metrics.reviewing}</strong> revisando</span>
+                  <span>·</span>
+                  <span><strong className="text-[#006c55] dark:text-emerald-400 tabular-nums">{metrics.mastered}</strong> dominado</span>
+                  {metrics.doubts > 0 && (
+                    <>
+                      <span>·</span>
+                      <span><strong className="text-rose-600 dark:text-rose-400 tabular-nums">{metrics.doubts}</strong> dúvidas</span>
+                    </>
+                  )}
+                  {!isGlobalMode && (
+                    <>
+                      <span>·</span>
+                      <span>Ementa <strong className="text-[#006c55] dark:text-emerald-400 tabular-nums">{metrics.syllabusPct}%</strong></span>
+                    </>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Barra retrátil de filtros combináveis */}
           {filtersOpen && (

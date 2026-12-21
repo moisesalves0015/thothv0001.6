@@ -509,8 +509,62 @@ const StudyNoteEditor: React.FC<StudyNoteEditorProps> = ({
           </div>
         </div>
 
+        {/* Conexões manuais explícitas (nunca inferidas automaticamente) */}
+        <div className="space-y-1.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
+          <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+            Inserir vínculo explícito (backlink manual):
+          </span>
+          <div className="flex flex-wrap gap-1">
+            {['apoia', 'contrasta', 'é exemplo de', 'causa', 'depende de'].map((rel) => (
+              <button
+                key={rel}
+                type="button"
+                onClick={() => insertSnippet(`\n- ${rel}: [[Outra nota ou fonte]]`)}
+                className="h-6 px-2 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[10.5px] font-medium text-slate-600 dark:text-slate-300 hover:border-[#006c55]/50 hover:text-[#006c55]"
+              >
+                + {rel}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* Ações secundárias e portabilidade */}
         <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
+          <button
+            type="button"
+            onClick={() => {
+              const hasDoubtTag = (note.tags || []).some(
+                (t) => t.toLowerCase() === 'dúvida' || t.toLowerCase() === 'duvida'
+              );
+              if (hasDoubtTag || note.color === 'rose') {
+                onChange({
+                  color: 'green',
+                  tags: (note.tags || []).filter(
+                    (t) => t.toLowerCase() !== 'dúvida' && t.toLowerCase() !== 'duvida'
+                  ),
+                  status: 'mastered',
+                });
+                toast.success('Dúvida marcada como resolvida!');
+              } else {
+                onChange({
+                  color: 'rose',
+                  tags: Array.from(new Set([...(note.tags || []), 'Dúvida'])),
+                  status: 'reviewing',
+                });
+                toast.success('Nota convertida em dúvida para acompanhar.');
+              }
+            }}
+            className="h-8 px-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-[#006c55] inline-flex items-center gap-1"
+          >
+            <CheckCircle2 size={12.5} />
+            <span>
+              {(note.tags || []).some(
+                (t) => t.toLowerCase() === 'dúvida' || t.toLowerCase() === 'duvida'
+              ) || note.color === 'rose'
+                ? 'Resolver dúvida'
+                : 'Virar dúvida'}
+            </span>
+          </button>
           <button
             type="button"
             onClick={onConvertToReviewCard}
