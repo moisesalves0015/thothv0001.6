@@ -3,29 +3,43 @@ import {
   AlertTriangle,
   Bookmark,
   BookmarkCheck,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Copy,
+  Download,
   ExternalLink,
   FileText,
   Highlighter,
+  History,
   Loader2,
   Lock,
   Maximize2,
   Minimize2,
   NotebookPen,
+  Pencil,
+  Quote,
   RefreshCw,
   RotateCw,
   SlidersHorizontal,
   SquareDashed,
+  Strikethrough,
   Tag,
+  Underline,
+  Undo2,
+  Volume2,
+  VolumeX,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   DisciplineMaterial,
   StudyAnnotationColor,
   StudyDocumentAnnotation,
+  StudyFreehandStroke,
+  StudyHighlightStyle,
   StudyReadingPreferences,
 } from '../../../types';
 import {
@@ -35,6 +49,12 @@ import {
   getPdfJs,
   isDirectImageUrl,
 } from '../../../modules/discipline/pdf-cover.utils';
+import {
+  clampZoom,
+  computeDistance,
+  computeFocalZoomTransform,
+  computeMidpoint,
+} from '../../../modules/study-preview/focal-zoom.utils';
 import { HIGHLIGHT_SEMANTICS } from './study-preview.tokens';
 
 export interface PdfOutlineEntry {
@@ -58,7 +78,7 @@ interface StudyPdfStageProps {
   material: DisciplineMaterial;
   currentPage: number;
   totalPages: number;
-  fitMode: 'width' | 'page';
+  fitMode: 'width' | 'page' | 'height';
   zoom: number;
   rotation: number;
   preferences: StudyReadingPreferences;
@@ -69,7 +89,7 @@ interface StudyPdfStageProps {
   onToggleAreaHighlightMode: () => void;
   onChangePage: (page: number) => void;
   onChangeTotalPages: (total: number) => void;
-  onChangeFitMode: (mode: 'width' | 'page') => void;
+  onChangeFitMode: (mode: 'width' | 'page' | 'height') => void;
   onChangeZoom: (zoom: number) => void;
   onChangeRotation: (rot: number) => void;
   onScrollRatioChange: (ratio: number) => void;
@@ -77,12 +97,20 @@ interface StudyPdfStageProps {
   onSearchResults: (hits: PdfSearchHit[]) => void;
   onCreateHighlightFromSelection: (
     payload: TextSelectionPayload,
-    color: StudyAnnotationColor
+    color: StudyAnnotationColor,
+    style?: StudyHighlightStyle
   ) => void;
   onCreateNoteFromSelection: (payload: TextSelectionPayload) => void;
   onCreateConceptFromSelection: (payload: TextSelectionPayload) => void;
+  onCreateTaskFromSelection?: (payload: TextSelectionPayload) => void;
+  onSaveFreehandDrawing?: (pageNumber: number, strokes: StudyFreehandStroke[]) => void;
   onQuickBookmarkPage: (page: number) => void;
   onSavePositionNow?: () => void;
+  canGoBackPage?: boolean;
+  onGoBackPage?: () => void;
+  onExportAnnotatedPdf?: () => void;
+  onExportMarkdown?: () => void;
+  onExportJson?: () => void;
   focusMode?: boolean;
   onExitFocusMode?: () => void;
 }
@@ -135,8 +163,15 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
   onCreateHighlightFromSelection,
   onCreateNoteFromSelection,
   onCreateConceptFromSelection,
+  onCreateTaskFromSelection,
+  onSaveFreehandDrawing,
   onQuickBookmarkPage,
   onSavePositionNow,
+  canGoBackPage = false,
+  onGoBackPage,
+  onExportAnnotatedPdf,
+  onExportMarkdown,
+  onExportJson,
   focusMode = false,
   onExitFocusMode,
 }) => {
@@ -167,7 +202,19 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
   const [reloadNonce, setReloadNonce] = useState(0);
   const [toolsExpanded, setToolsExpanded] = useState(false);
   const [pinchPreviewScale, setPinchPreviewScale] = useState(1);
+  const [pinchOrigin, setPinchOrigin] = useState<string>('top center');
   const [pinchZoomBadge, setPinchZoomBadge] = useState<number | null>(null);
+
+  // Desenho livre não-destrutivo (caneta + cor + espessura + desfazer)
+  const [drawMode, setDrawMode] = useState(false);
+  const [penColor, setPenColor] = useState('#006c55');
+  const [penWidth, setPenWidth] = useState(2.5);
+  const [draftStrokes, setDraftStrokes] = useState<StudyFreehandStroke[]>([]);
+  const activeStrokeRef = useRef<StudyFreehandStroke | null>(null);
+
+  // Leitura em voz alta (TTS nativo via Web Speech API)
+  const [ttsSpeaking, setTtsSpeaking] = useState(false);
+  const [ttsRate, setTtsRate] = useState<number>(1.0);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const pageContainerRef = useRef<HTMLDivElement | null>(null);
@@ -179,10 +226,22 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
   const onChangeZoomRef = useRef(onChangeZoom);
   const pinchPreviewScaleRef = useRef(1);
   const pinchBadgeTimerRef = useRef<number | null>(null);
-  const pinchRef = useRef<{ active: boolean; startDist: number; startZoom: number }>({
+  const pinchRef = useRef<{
+    active: boolean;
+    startDist: number;
+    startZoom: number;
+    focalX: number;
+    focalY: number;
+    startScrollLeft: number;
+    startScrollTop: number;
+  }>({
     active: false,
     startDist: 0,
     startZoom: 1,
+    focalX: 0,
+    focalY: 0,
+    startScrollLeft: 0,
+    startScrollTop: 0,
   });
 
   useEffect(() => {
@@ -213,12 +272,24 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
       if (e.touches.length === 2) {
         dragStartRef.current = null;
         setDraftRect(null);
-        const dist = Math.max(10, getTouchDistance(e.touches[0], e.touches[1]));
+        const p1 = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        const p2 = { x: e.touches[1].clientX, y: e.touches[1].clientY };
+        const dist = computeDistance(p1, p2);
+        const rect = el.getBoundingClientRect();
+        const mid = computeMidpoint(
+          { x: p1.x - rect.left, y: p1.y - rect.top },
+          { x: p2.x - rect.left, y: p2.y - rect.top }
+        );
         pinchRef.current = {
           active: true,
           startDist: dist,
           startZoom: zoomRef.current,
+          focalX: mid.x,
+          focalY: mid.y,
+          startScrollLeft: el.scrollLeft,
+          startScrollTop: el.scrollTop,
         };
+        setPinchOrigin(`${Math.round(el.scrollLeft + mid.x)}px ${Math.round(el.scrollTop + mid.y)}px`);
         pinchPreviewScaleRef.current = 1;
         setPinchPreviewScale(1);
       }
@@ -227,9 +298,13 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
     const handleTouchMove = (e: TouchEvent) => {
       if (!pinchRef.current.active || e.touches.length !== 2) return;
       e.preventDefault();
-      const dist = Math.max(10, getTouchDistance(e.touches[0], e.touches[1]));
-      const rawZoom = pinchRef.current.startZoom * (dist / pinchRef.current.startDist);
-      const clampedZoom = Math.max(0.6, Math.min(3.0, rawZoom));
+      const dist = computeDistance(
+        { x: e.touches[0].clientX, y: e.touches[0].clientY },
+        { x: e.touches[1].clientX, y: e.touches[1].clientY }
+      );
+      const clampedZoom = clampZoom(
+        pinchRef.current.startZoom * (dist / Math.max(1, pinchRef.current.startDist))
+      );
       const previewRatio = clampedZoom / Math.max(0.01, zoomRef.current);
       pinchPreviewScaleRef.current = previewRatio;
       setPinchPreviewScale(previewRatio);
@@ -238,15 +313,34 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
 
     const finishPinch = (e: TouchEvent) => {
       if (!pinchRef.current.active || e.touches.length >= 2) return;
-      const finalZoom = Math.max(
-        0.6,
-        Math.min(3.0, +(zoomRef.current * pinchPreviewScaleRef.current).toFixed(2))
-      );
+      const ratio = pinchPreviewScaleRef.current;
+      const targetZoom = clampZoom(zoomRef.current * ratio);
+      const { focalX, focalY, startScrollLeft, startScrollTop } = pinchRef.current;
+      const baseW = (el.scrollWidth || el.clientWidth) / Math.max(0.01, zoomRef.current);
+      const baseH = (el.scrollHeight || el.clientHeight) / Math.max(0.01, zoomRef.current);
+      const focalResult = computeFocalZoomTransform({
+        startZoom: zoomRef.current,
+        targetZoom,
+        focalViewport: { x: focalX, y: focalY },
+        scrollLeft: startScrollLeft,
+        scrollTop: startScrollTop,
+        contentBaseWidth: baseW,
+        contentBaseHeight: baseH,
+        viewportWidth: el.clientWidth,
+        viewportHeight: el.clientHeight,
+      });
+
       pinchRef.current.active = false;
       pinchPreviewScaleRef.current = 1;
       setPinchPreviewScale(1);
-      onChangeZoomRef.current(finalZoom);
-      showBadgeTemporarily(Math.round(finalZoom * 100));
+      setPinchOrigin('top center');
+      onChangeZoomRef.current(focalResult.zoom);
+      window.requestAnimationFrame(() => {
+        if (!stageRef.current) return;
+        stageRef.current.scrollLeft = focalResult.scrollLeft;
+        stageRef.current.scrollTop = focalResult.scrollTop;
+      });
+      showBadgeTemporarily(Math.round(focalResult.zoom * 100));
     };
 
     const handleWheel = (e: WheelEvent) => {
@@ -427,6 +521,8 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
         if (fitMode === 'width') {
           const targetW = isMobile ? availW : Math.min(availW, 920);
           scale = (targetW / Math.max(baseViewport.width, 1)) * zoom;
+        } else if (fitMode === 'height') {
+          scale = (availH / Math.max(baseViewport.height, 1)) * zoom;
         } else {
           const sW = availW / Math.max(baseViewport.width, 1);
           const sH = availH / Math.max(baseViewport.height, 1);
@@ -598,7 +694,16 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
   };
 
   const handleAreaPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!areaHighlightMode || status !== 'ready_pdf') return;
+    if (status !== 'ready_pdf') return;
+    if (drawMode) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const pos = getRelativePos(e);
+      const stroke: StudyFreehandStroke = { color: penColor, width: penWidth, points: [pos] };
+      activeStrokeRef.current = stroke;
+      setDraftStrokes((prev) => [...prev, stroke]);
+      return;
+    }
+    if (!areaHighlightMode) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const pos = getRelativePos(e);
     dragStartRef.current = pos;
@@ -606,6 +711,12 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
   };
 
   const handleAreaPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (drawMode && activeStrokeRef.current) {
+      const pos = getRelativePos(e);
+      activeStrokeRef.current.points.push(pos);
+      setDraftStrokes((prev) => [...prev.slice(0, -1), { ...activeStrokeRef.current! }]);
+      return;
+    }
     if (!areaHighlightMode || !dragStartRef.current) return;
     const pos = getRelativePos(e);
     const start = dragStartRef.current;
@@ -618,6 +729,10 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
   };
 
   const handleAreaPointerUp = () => {
+    if (drawMode && activeStrokeRef.current) {
+      activeStrokeRef.current = null;
+      return;
+    }
     if (!areaHighlightMode || !draftRect) return;
     if (draftRect.width > 1 && draftRect.height > 0.8) {
       onCreateHighlightFromSelection(
@@ -626,12 +741,52 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
           selectedText: `Área destacada na página ${currentPage}`,
           rect: draftRect,
         },
-        areaHighlightColor
+        areaHighlightColor,
+        'highlight'
       );
     }
     setDraftRect(null);
     dragStartRef.current = null;
   };
+
+  // Limpa TTS ao desmontar ou trocar de página
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, [currentPage, material.id]);
+
+  const toggleReadAloud = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      toast.error('Leitura em voz alta não suportada neste navegador.');
+      return;
+    }
+    if (ttsSpeaking) {
+      window.speechSynthesis.cancel();
+      setTtsSpeaking(false);
+      return;
+    }
+    const pageText = textIndexRef.current.get(currentPage) || '';
+    if (!pageText.trim()) {
+      toast.error('Esta página não possui texto extraível para leitura em voz alta.');
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(pageText.slice(0, 3500));
+    utter.lang = 'pt-BR';
+    utter.rate = ttsRate;
+    utter.onend = () => setTtsSpeaking(false);
+    utter.onerror = () => setTtsSpeaking(false);
+    setTtsSpeaking(true);
+    window.speechSynthesis.speak(utter);
+  };
+
+  const pageDrawings = useMemo(
+    () => annotations.filter((a) => a.kind === 'drawing' && a.pageNumber === currentPage),
+    [annotations, currentPage]
+  );
 
   const pageHighlights = useMemo(
     () => annotations.filter((a) => a.kind === 'highlight' && a.pageNumber === currentPage),
@@ -734,6 +889,17 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
               >
                 <ChevronRight size={15} strokeWidth={1.7} />
               </button>
+              {canGoBackPage && onGoBackPage && (
+                <button
+                  type="button"
+                  onClick={onGoBackPage}
+                  title="Voltar à página anterior do histórico"
+                  aria-label="Voltar ponto anterior"
+                  className="w-8 h-8 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-slate-500 dark:text-slate-400 flex items-center justify-center transition-colors"
+                >
+                  <History size={14} strokeWidth={1.7} />
+                </button>
+              )}
             </div>
 
             {/* Direita: zoom resumido + botão expansível de Ferramentas */}
@@ -816,17 +982,67 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
 
               <div className="flex items-center gap-1.5 shrink-0">
                 {status === 'ready_pdf' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onChangeFitMode(fitMode === 'width' ? 'page' : 'width');
-                      onChangeZoom(1);
-                    }}
-                    className="h-8 px-2.5 rounded-xl bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5"
-                  >
-                    {fitMode === 'width' ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-                    <span>{fitMode === 'width' ? 'Página' : 'Largura'}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawMode((v) => !v);
+                        if (areaHighlightMode) onToggleAreaHighlightMode();
+                      }}
+                      aria-pressed={drawMode}
+                      className={`h-8 px-2.5 rounded-xl text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                        drawMode
+                          ? 'bg-[#006c55] text-white'
+                          : 'bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <Pencil size={12.5} />
+                      <span>Desenhar</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={toggleReadAloud}
+                      aria-pressed={ttsSpeaking}
+                      title="Leitura em voz alta da página atual"
+                      className={`h-8 px-2.5 rounded-xl text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                        ttsSpeaking
+                          ? 'bg-[#006c55] text-white'
+                          : 'bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {ttsSpeaking ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                      <span>{ttsSpeaking ? 'Parar' : 'Ouvir'}</span>
+                    </button>
+
+                    {ttsSpeaking && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rates = [0.8, 1.0, 1.25, 1.5];
+                          const next = rates[(rates.indexOf(ttsRate) + 1) % rates.length];
+                          setTtsRate(next);
+                        }}
+                        className="h-8 px-2 rounded-xl bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 text-[10.5px] font-mono text-slate-600 dark:text-slate-300"
+                      >
+                        {ttsRate}x
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const order: Array<'width' | 'page' | 'height'> = ['width', 'page', 'height'];
+                        const next = order[(order.indexOf(fitMode) + 1) % order.length];
+                        onChangeFitMode(next);
+                        onChangeZoom(1);
+                      }}
+                      className="h-8 px-2.5 rounded-xl bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5"
+                    >
+                      {fitMode === 'width' ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                      <span>{fitMode === 'width' ? 'Largura' : fitMode === 'page' ? 'Página' : 'Altura'}</span>
+                    </button>
+                  </>
                 )}
 
                 {(status === 'ready_pdf' || status === 'ready_image') && (
@@ -860,6 +1076,88 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
                     <RotateCw size={13.5} />
                   </button>
                 )}
+
+                {onExportAnnotatedPdf && (
+                  <button
+                    type="button"
+                    onClick={onExportAnnotatedPdf}
+                    title="Exportar PDF anotado (sem alterar o original)"
+                    className="h-8 px-2.5 rounded-xl bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 text-[11px] font-medium text-[#006c55] dark:text-emerald-400 inline-flex items-center gap-1"
+                  >
+                    <Download size={12.5} />
+                    <span>PDF Anotado</span>
+                  </button>
+                )}
+                {onExportMarkdown && (
+                  <button
+                    type="button"
+                    onClick={onExportMarkdown}
+                    title="Exportar anotações em Markdown"
+                    className="h-8 px-2 rounded-xl bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-slate-300"
+                  >
+                    .md
+                  </button>
+                )}
+                {onExportJson && (
+                  <button
+                    type="button"
+                    onClick={onExportJson}
+                    title="Exportar backup JSON estruturado"
+                    className="h-8 px-2 rounded-xl bg-white dark:bg-[#1C212C] border border-black/[0.07] dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-slate-300"
+                  >
+                    .json
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Mini barra de desenho livre (aparece apenas quando drawMode está ativo) */}
+          {drawMode && (
+            <div className="px-3 py-1.5 border-t border-black/[0.05] dark:border-white/[0.07] bg-emerald-50/70 dark:bg-emerald-950/35 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1.5">
+                {['#006c55', '#E5484D', '#2563EB', '#D97706', '#111827'].map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-label={`Cor da caneta ${c}`}
+                    onClick={() => setPenColor(c)}
+                    style={{ backgroundColor: c }}
+                    className={`w-5 h-5 rounded-full border-2 ${penColor === c ? 'border-white ring-2 ring-[#006c55]' : 'border-transparent'}`}
+                  />
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setPenWidth((w) => (w === 2.5 ? 5 : 2.5))}
+                  className="h-7 px-2 rounded-lg bg-white dark:bg-slate-800 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 border border-black/[0.08]"
+                >
+                  {penWidth === 2.5 ? 'Fino' : 'Grosso'}
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={draftStrokes.length === 0}
+                  onClick={() => setDraftStrokes((prev) => prev.slice(0, -1))}
+                  className="h-7 px-2 rounded-lg bg-white dark:bg-slate-800 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 disabled:opacity-40"
+                >
+                  <Undo2 size={12} />
+                  <span>Desfazer</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={draftStrokes.length === 0}
+                  onClick={() => {
+                    if (onSaveFreehandDrawing && draftStrokes.length > 0) {
+                      onSaveFreehandDrawing(currentPage, draftStrokes);
+                      setDraftStrokes([]);
+                      setDrawMode(false);
+                    }
+                  }}
+                  className="h-7 px-2.5 rounded-lg bg-[#006c55] text-white text-[10.5px] font-semibold disabled:opacity-40"
+                >
+                  Salvar desenho
+                </button>
               </div>
             </div>
           )}
@@ -876,11 +1174,11 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
         </div>
       )}
 
-      {/* Aviso explícito para PDF escaneado / sem texto selecionável */}
-      {status === 'ready_pdf' && isScannedPdf && (
-        <div className="px-3 py-1.5 bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200/80 dark:border-amber-500/20 text-[11px] text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
+      {/* Aviso honesto para PDF sem camada textual (leitura visual continua disponível) */}
+      {status === 'ready_pdf' && isScannedPdf && !focusMode && (
+        <div className="px-3 py-1.5 bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200/80 dark:border-amber-500/20 text-[11px] text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2 flex-wrap shrink-0">
           <span>
-            Esta página não possui texto selecionável (PDF escaneado). Use <strong>Grifar área</strong> ou anotações por página.
+            Este arquivo não possui texto selecionável. A leitura visual continua disponível.
           </span>
           {!areaHighlightMode && (
             <button
@@ -978,34 +1276,93 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
             onPointerMove={handleAreaPointerMove}
             onPointerUp={handleAreaPointerUp}
             style={{
-              touchAction: areaHighlightMode ? 'none' : 'pan-x pan-y',
+              touchAction: areaHighlightMode || drawMode ? 'none' : 'pan-x pan-y',
               transform: pinchPreviewScale !== 1 ? `scale(${pinchPreviewScale})` : undefined,
-              transformOrigin: 'top center',
+              transformOrigin: pinchOrigin,
               willChange: pinchPreviewScale !== 1 ? 'transform' : undefined,
             }}
             className={`relative bg-white shadow-[0_8px_30px_rgba(0,0,0,0.08)] border border-black/[0.06] rounded-[10px] overflow-hidden my-auto ${
-              areaHighlightMode ? 'cursor-crosshair ring-2 ring-[#006c55]' : ''
+              areaHighlightMode || drawMode ? 'cursor-crosshair ring-2 ring-[#006c55]' : ''
             }`}
           >
             <canvas ref={canvasRef} className="block" style={{ filter: pageFilterStyle }} />
 
-            {/* Camada de marcações salvas nesta página */}
+            {/* Camada não-destrutiva de highlights, sublinhados, tachados e desenhos livres */}
             <div className="absolute inset-0 pointer-events-none z-10">
               {pageHighlights.map((h) =>
-                (h.anchor?.rects || []).map((rect, idx) => (
-                  <div
-                    key={`${h.id}_${idx}`}
-                    title={h.selectedText || h.content || 'Marcação'}
-                    style={{
-                      left: `${rect.x}%`,
-                      top: `${rect.y}%`,
-                      width: `${rect.width}%`,
-                      height: `${rect.height}%`,
-                      backgroundColor: HIGHLIGHT_SEMANTICS[h.color || 'yellow'].overlayBg,
-                    }}
-                    className="absolute rounded-[2px] mix-blend-multiply"
-                  />
-                ))
+                (h.anchor?.rects || []).map((rect, idx) => {
+                  const styleKind = h.style || 'highlight';
+                  if (styleKind === 'underline') {
+                    return (
+                      <div
+                        key={`${h.id}_${idx}`}
+                        title={h.selectedText || 'Sublinhado'}
+                        style={{
+                          left: `${rect.x}%`,
+                          top: `${rect.y}%`,
+                          width: `${rect.width}%`,
+                          height: `${rect.height}%`,
+                          borderBottom: `2.5px solid ${HIGHLIGHT_SEMANTICS[h.color || 'blue'].overlayBg}`,
+                        }}
+                        className="absolute"
+                      />
+                    );
+                  }
+                  if (styleKind === 'strikethrough') {
+                    return (
+                      <div
+                        key={`${h.id}_${idx}`}
+                        title={h.selectedText || 'Tachado'}
+                        style={{
+                          left: `${rect.x}%`,
+                          top: `${rect.y + rect.height / 2}%`,
+                          width: `${rect.width}%`,
+                          height: '2px',
+                          backgroundColor: HIGHLIGHT_SEMANTICS[h.color || 'rose'].overlayBg,
+                        }}
+                        className="absolute"
+                      />
+                    );
+                  }
+                  return (
+                    <div
+                      key={`${h.id}_${idx}`}
+                      title={h.selectedText || h.content || 'Marcação'}
+                      style={{
+                        left: `${rect.x}%`,
+                        top: `${rect.y}%`,
+                        width: `${rect.width}%`,
+                        height: `${rect.height}%`,
+                        backgroundColor: HIGHLIGHT_SEMANTICS[h.color || 'yellow'].overlayBg,
+                      }}
+                      className="absolute rounded-[2px] mix-blend-multiply"
+                    />
+                  );
+                })
+              )}
+
+              {/* Desenhos livres salvos + rascunho atual (SVG escalável em 0..100) */}
+              {(pageDrawings.length > 0 || draftStrokes.length > 0) && (
+                <svg
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                  className="absolute inset-0 w-full h-full pointer-events-none"
+                >
+                  {[
+                    ...pageDrawings.flatMap((d) => d.strokes || []),
+                    ...draftStrokes,
+                  ].map((stroke, idx) => (
+                    <polyline
+                      key={idx}
+                      fill="none"
+                      stroke={stroke.color || '#006c55'}
+                      strokeWidth={Math.max(0.25, (stroke.width || 2.5) * 0.14)}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={(stroke.points || []).map((p) => `${p.x},${p.y}`).join(' ')}
+                    />
+                  ))}
+                </svg>
               )}
               {draftRect && (
                 <div
@@ -1072,14 +1429,82 @@ const StudyPdfStage: React.FC<StudyPdfStageProps> = ({
                     title={`${HIGHLIGHT_SEMANTICS[col].label}: ${HIGHLIGHT_SEMANTICS[col].meaning}`}
                     aria-label={`Marcar como ${HIGHLIGHT_SEMANTICS[col].label}`}
                     onClick={() => {
-                      onCreateHighlightFromSelection(selectionPopover, col);
+                      onCreateHighlightFromSelection(selectionPopover, col, 'highlight');
                       setSelectionPopover(null);
                       window.getSelection()?.removeAllRanges();
                     }}
-                    className={`w-7 h-7 rounded-full ${HIGHLIGHT_SEMANTICS[col].dotClass} ring-2 ring-white/30 hover:scale-110 transition-transform shrink-0`}
+                    className={`w-6 h-6 rounded-full ${HIGHLIGHT_SEMANTICS[col].dotClass} ring-2 ring-white/30 hover:scale-110 transition-transform shrink-0`}
                   />
                 ))}
+                <button
+                  type="button"
+                  title="Sublinhar trecho"
+                  aria-label="Sublinhar trecho"
+                  onClick={() => {
+                    onCreateHighlightFromSelection(selectionPopover, 'blue', 'underline');
+                    setSelectionPopover(null);
+                    window.getSelection()?.removeAllRanges();
+                  }}
+                  className="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center shrink-0"
+                >
+                  <Underline size={13.5} />
+                </button>
+                <button
+                  type="button"
+                  title="Tachar trecho"
+                  aria-label="Tachar trecho"
+                  onClick={() => {
+                    onCreateHighlightFromSelection(selectionPopover, 'rose', 'strikethrough');
+                    setSelectionPopover(null);
+                    window.getSelection()?.removeAllRanges();
+                  }}
+                  className="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center shrink-0"
+                >
+                  <Strikethrough size={13.5} />
+                </button>
                 <span className="w-px h-5 bg-white/20 mx-0.5 shrink-0" />
+                <button
+                  type="button"
+                  title="Copiar trecho"
+                  aria-label="Copiar trecho"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(selectionPopover.selectedText).catch(() => {});
+                    toast.success('Trecho copiado!');
+                    setSelectionPopover(null);
+                  }}
+                  className="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center shrink-0"
+                >
+                  <Copy size={13} />
+                </button>
+                <button
+                  type="button"
+                  title="Copiar citação acadêmica com página"
+                  aria-label="Citar trecho"
+                  onClick={() => {
+                    const citation = `"${selectionPopover.selectedText}" (${material.name}, p. ${selectionPopover.pageNumber})`;
+                    navigator.clipboard?.writeText(citation).catch(() => {});
+                    toast.success('Citação copiada com página!');
+                    setSelectionPopover(null);
+                  }}
+                  className="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center shrink-0"
+                >
+                  <Quote size={13} />
+                </button>
+                {onCreateTaskFromSelection && (
+                  <button
+                    type="button"
+                    title="Criar tarefa ancorada a esta página"
+                    onClick={() => {
+                      onCreateTaskFromSelection(selectionPopover);
+                      setSelectionPopover(null);
+                      window.getSelection()?.removeAllRanges();
+                    }}
+                    className="h-8 px-2 rounded-xl hover:bg-white/15 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+                  >
+                    <CheckSquare size={12.5} />
+                    <span className="hidden sm:inline">Tarefa</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {

@@ -4,11 +4,13 @@ import {
   Archive,
   ArrowLeft,
   BookOpen,
+  Calendar,
   CheckCircle2,
   CheckSquare,
   ChevronDown,
   ChevronRight,
   Clock3,
+  Columns3,
   Compass,
   Download,
   Filter,
@@ -19,6 +21,7 @@ import {
   List,
   Loader2,
   Lock,
+  Network,
   Pin,
   Plus,
   RotateCcw,
@@ -29,9 +32,12 @@ import {
   Tag,
   Trash2,
   Undo2,
+  Users,
   X,
 } from 'lucide-react';
 import { StudySegmentedControl } from '../../../components/study/StudyDesignSystem';
+import SpatialNotesCanvas from './SpatialNotesCanvas';
+import SharedWorkspaceBar from './SharedWorkspaceBar';
 import { toast } from 'sonner';
 import { useAuth } from '../../../contexts/AuthContext';
 import {
@@ -61,7 +67,7 @@ import {
   SUGGESTED_GROUPS,
 } from './study-notes.tokens';
 
-type ViewMode = 'canvas' | 'list' | 'syllabus';
+type ViewMode = 'canvas' | 'spatial' | 'list' | 'kanban' | 'calendar' | 'syllabus';
 type ListGrouping = 'recent' | 'status' | 'source' | 'group';
 
 const VIEW_PREF_KEY = 'thoth_minhas_notas_view_mode';
@@ -94,7 +100,16 @@ const StudyNotesWorkspacePage: React.FC = () => {
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     try {
       const saved = localStorage.getItem(VIEW_PREF_KEY) as ViewMode | null;
-      if (saved === 'canvas' || saved === 'list' || saved === 'syllabus') return saved;
+      if (
+        saved === 'canvas' ||
+        saved === 'spatial' ||
+        saved === 'list' ||
+        saved === 'kanban' ||
+        saved === 'calendar' ||
+        saved === 'syllabus'
+      ) {
+        return saved;
+      }
     } catch {
       // ignore
     }
@@ -107,6 +122,9 @@ const StudyNotesWorkspacePage: React.FC = () => {
   const [disciplineFilter, setDisciplineFilter] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [headerOptionsOpen, setHeaderOptionsOpen] = useState(false);
+  const [sharedWorkspaceOpen, setSharedWorkspaceOpen] = useState(() =>
+    Boolean(searchParams.get('workspaceId'))
+  );
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StudyNoteStatus | ''>('');
   const [sourceFilter, setSourceFilter] = useState<StudyNoteSourceType | ''>('');
@@ -868,7 +886,10 @@ const StudyNotesWorkspacePage: React.FC = () => {
                   >
                     {[
                       { id: 'canvas' as ViewMode, label: 'Canvas', icon: LayoutGrid },
+                      { id: 'spatial' as ViewMode, label: 'Mapa', icon: Network },
                       { id: 'list' as ViewMode, label: 'Lista', icon: List },
+                      { id: 'kanban' as ViewMode, label: 'Kanban', icon: Columns3 },
+                      { id: 'calendar' as ViewMode, label: 'Calendário', icon: Calendar },
                       ...(!isGlobalMode
                         ? [{ id: 'syllabus' as ViewMode, label: 'Ementa', icon: GitBranch }]
                         : []),
@@ -906,6 +927,20 @@ const StudyNotesWorkspacePage: React.FC = () => {
                   >
                     <Clock3 size={13} />
                     <span>Revisar agora</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSharedWorkspaceOpen((v) => !v)}
+                    aria-pressed={sharedWorkspaceOpen}
+                    className={`h-8 px-2.5 rounded-xl border text-[11.5px] font-medium inline-flex items-center gap-1 ${
+                      sharedWorkspaceOpen
+                        ? 'bg-[#006c55] border-[#006c55] text-white'
+                        : 'bg-white dark:bg-white/[0.06] border-black/[0.07] dark:border-white/10 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <Users size={13} />
+                    <span>Compartilhado</span>
                   </button>
 
                   <button
@@ -1156,6 +1191,17 @@ const StudyNotesWorkspacePage: React.FC = () => {
       {/* CORPO PRINCIPAL: WORKSPACE + EDITOR LATERAL AMPLO */}
       <div className="flex-1 min-h-0 flex overflow-hidden max-w-[1440px] w-full mx-auto">
         <main className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {/* N38 & N42: Espaço Compartilhado e Presença Temporária (100% oculto em notas privadas!) */}
+          {sharedWorkspaceOpen && user?.uid && (
+            <SharedWorkspaceBar
+              userId={user.uid}
+              userName={user.displayName || user.email || 'Estudante'}
+              disciplineId={disciplineId}
+              initialWorkspaceId={searchParams.get('workspaceId')}
+              onClose={() => setSharedWorkspaceOpen(false)}
+            />
+          )}
+
           {/* Barra de desfazer movimentação no Canvas */}
           {lastMoveUndo && (
             <div className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold flex items-center justify-between gap-2">
@@ -1313,6 +1359,149 @@ const StudyNotesWorkspacePage: React.FC = () => {
                   );
                 })}
               </div>
+            </div>
+          ) : viewMode === 'spatial' && user?.uid ? (
+            /* VISÃO MAPA ESPACIAL INFINITO */
+            <SpatialNotesCanvas
+              userId={user.uid}
+              scopeKey={disciplineId || 'global'}
+              notes={filteredNotes}
+              selectedNoteId={selectedNoteId}
+              onSelectNote={(id) => setSelectedNoteId(id)}
+            />
+          ) : viewMode === 'kanban' ? (
+            /* VISÃO KANBAN POR ETAPA DE ESTUDO */
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+              {(
+                [
+                  { id: 'to_study', label: 'A estudar' },
+                  { id: 'in_progress', label: 'Em andamento' },
+                  { id: 'reviewing', label: 'Revisando' },
+                  { id: 'mastered', label: 'Dominado' },
+                ] as Array<{ id: StudyNoteStatus; label: string }>
+              ).map((col) => {
+                const colNotes = filteredNotes.filter((n) => (n.status || 'to_study') === col.id);
+                return (
+                  <div
+                    key={col.id}
+                    className="rounded-2xl bg-white/85 dark:bg-slate-900/70 border border-black/[0.07] dark:border-white/10 p-3 space-y-2.5 min-h-[260px]"
+                  >
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold text-slate-700 dark:text-slate-200">{col.label}</h3>
+                      <span className="px-2 py-0.5 rounded-full bg-[#F5F5F7] dark:bg-white/10 text-[10.5px] font-mono text-slate-500">
+                        {colNotes.length}
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {colNotes.map((note) => (
+                        <div
+                          key={note.id}
+                          onClick={() => setSelectedNoteId(note.id)}
+                          className={`p-3 rounded-xl border bg-white dark:bg-[#1C212C] border-black/[0.07] dark:border-white/10 cursor-pointer space-y-1.5 hover:border-[#006c55]/50 transition-colors ${
+                            selectedNoteId === note.id ? 'ring-2 ring-[#006c55]' : ''
+                          }`}
+                        >
+                          <p className="text-[12.5px] font-semibold text-slate-900 dark:text-white line-clamp-2">
+                            {note.title || 'Nota sem título'}
+                          </p>
+                          {note.content && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                              {note.content}
+                            </p>
+                          )}
+                          <div className="flex items-center justify-between pt-1 gap-1">
+                            <span className="text-[10px] text-slate-400 truncate">
+                              {note.source?.itemTitle || 'Sem fonte vinculada'}
+                            </span>
+                            <select
+                              aria-label={`Mover ${note.title} para etapa`}
+                              value={note.status}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={async (e) => {
+                                const nextStatus = e.target.value as StudyNoteStatus;
+                                setNotes((prev) =>
+                                  prev.map((x) => (x.id === note.id ? { ...x, status: nextStatus } : x))
+                                );
+                                if (user?.uid) {
+                                  await StudyNotesService.updateNote(user.uid, note.disciplineId, note.id, {
+                                    status: nextStatus,
+                                  });
+                                }
+                              }}
+                              className="h-6 px-1.5 rounded bg-[#F5F5F7] dark:bg-slate-800 text-[10px] font-medium"
+                            >
+                              <option value="to_study">A estudar</option>
+                              <option value="in_progress">Em andamento</option>
+                              <option value="reviewing">Revisando</option>
+                              <option value="mastered">Dominado</option>
+                            </select>
+                          </div>
+                        </div>
+                      ))}
+                      {colNotes.length === 0 && (
+                        <p className="text-[11px] text-slate-400 text-center py-6">Nenhuma nota nesta etapa.</p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : viewMode === 'calendar' ? (
+            /* VISÃO CALENDÁRIO DE REVISÕES E ATUALIZAÇÕES */
+            <div className="space-y-3">
+              {(() => {
+                const dated = [...filteredNotes].sort(
+                  (a, b) => (a.reviewAt || a.updatedAt || 0) - (b.reviewAt || b.updatedAt || 0)
+                );
+                const byDay = new Map<string, StudyNote[]>();
+                for (const n of dated) {
+                  const ts = n.reviewAt || n.updatedAt || Date.now();
+                  const key = new Date(ts).toLocaleDateString('pt-BR', {
+                    weekday: 'short',
+                    day: '2-digit',
+                    month: 'short',
+                  });
+                  byDay.set(key, [...(byDay.get(key) || []), n]);
+                }
+                const entries = Array.from(byDay.entries());
+                if (entries.length === 0) {
+                  return <p className="text-xs text-slate-500 text-center py-10">Nenhuma nota para exibir no calendário.</p>;
+                }
+                return entries.map(([dayLabel, dayNotes]) => (
+                  <div
+                    key={dayLabel}
+                    className="rounded-2xl bg-white dark:bg-[#141821] border border-black/[0.07] dark:border-white/10 p-3.5 space-y-2"
+                  >
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#006c55] dark:text-emerald-400">
+                      {dayLabel} ({dayNotes.length})
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {dayNotes.map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => setSelectedNoteId(n.id)}
+                          className="p-2.5 rounded-xl bg-[#F5F5F7] dark:bg-white/[0.04] hover:border-[#006c55]/40 border border-transparent text-left space-y-1 transition-colors"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                              {n.title || 'Nota sem título'}
+                            </span>
+                            {n.reviewAt && (
+                              <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
+                                Revisão
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {n.source?.itemTitle || 'Sem fonte vinculada'}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ));
+              })()}
             </div>
           ) : viewMode === 'list' ? (
             /* VISÃO 2: MODO LISTA / CADERNO EFICIENTE PARA REVISÃO */
@@ -1597,6 +1786,8 @@ const StudyNotesWorkspacePage: React.FC = () => {
           <StudyNoteEditor
             note={selectedNote}
             groups={groups}
+            allNotes={notes}
+            onSelectLinkedNote={(id) => setSelectedNoteId(id)}
             saveState={editorSaveState}
             onChange={handleUpdateSelectedNote}
             onManualSave={handleManualSave}

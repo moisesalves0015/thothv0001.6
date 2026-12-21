@@ -396,9 +396,18 @@ export type StudyAnnotationKind =
   | 'bookmark'
   | 'question'
   | 'concept'
-  | 'review';
+  | 'review'
+  | 'drawing';
+
+export type StudyHighlightStyle = 'highlight' | 'underline' | 'strikethrough';
 
 export type StudyAnnotationColor = 'yellow' | 'green' | 'blue' | 'rose';
+
+export interface StudyFreehandStroke {
+  color: string;
+  width: number;
+  points: Array<{ x: number; y: number }>;
+}
 
 export type StudyBookmarkTag = 'important' | 'review_later' | 'doubt' | 'mastered' | 'exam';
 
@@ -411,9 +420,12 @@ export interface StudyDocumentAnnotation {
   materialId: string;
   pageNumber: number;
   kind: StudyAnnotationKind;
+  style?: StudyHighlightStyle;
   color?: StudyAnnotationColor;
   bookmarkTag?: StudyBookmarkTag;
   selectedText?: string;
+  strokes?: StudyFreehandStroke[];
+  docVersion?: string;
   anchor?: {
     startOffset?: number;
     endOffset?: number;
@@ -427,6 +439,26 @@ export interface StudyDocumentAnnotation {
   reviewState?: StudyReviewState;
   isResolved?: boolean;
   archived?: boolean;
+  history?: Array<{ content?: string; updatedAt: number }>;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StudyAnchoredTask {
+  id: string;
+  userId: string;
+  disciplineId: string;
+  materialId: string;
+  materialName?: string;
+  pageNumber: number;
+  title: string;
+  selectedText?: string;
+  status: 'todo' | 'doing' | 'done';
+  priority: 'low' | 'medium' | 'high';
+  energyLevel?: 'light' | 'medium' | 'deep';
+  dueDate?: string;
+  recurrence?: 'none' | 'daily' | 'weekly';
+  dependsOnId?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -452,12 +484,35 @@ export interface StudySession {
 
 export interface StudyReadingPreferences {
   uiFontScale: 'sm' | 'md' | 'lg';
-  defaultFitMode: 'width' | 'page';
+  defaultFitMode: 'width' | 'page' | 'height';
   viewMode: 'single' | 'continuous';
   contrastMode: 'normal' | 'sepia' | 'high';
   reducedMotion: boolean;
   lastOpenRailTab?: string | null;
   updatedAt?: number;
+}
+
+export type StudyNoteRelationLabel =
+  | 'apoia'
+  | 'contrasta'
+  | 'é exemplo de'
+  | 'causa'
+  | 'depende de';
+
+export interface StudyNoteConnection {
+  id: string;
+  fromNoteId: string;
+  toNoteId: string;
+  label: StudyNoteRelationLabel;
+  style?: 'solid' | 'dashed';
+}
+
+export interface StudyNoteSnapshot {
+  id: string;
+  name: string;
+  title: string;
+  content: string;
+  savedAt: number;
 }
 
 export type StudyNoteStatus = 'to_study' | 'in_progress' | 'reviewing' | 'mastered' | 'paused';
@@ -675,4 +730,21 @@ export interface ResearchResponse {
   respondentCourse?: string | null;
   answers: Record<string, string | string[] | number>;
   submittedAt: any;
+}
+
+/**
+ * Cópia pessoal de um material acadêmico na Minha Biblioteca do estudante.
+ * Permite grifar, anotar e manter o arquivo mesmo se o professor remover o original da disciplina.
+ */
+export interface PersonalLibraryItem extends DisciplineMaterial {
+  id: string;
+  userId: string;
+  sourceDisciplineId: string;
+  sourceDisciplineName: string;
+  sourceMaterialId: string;
+  duplicatedAt: number;
+  updatedAt: number;
+  folder?: string;
+  tags?: string[];
+  isPersonalCopy: true;
 }

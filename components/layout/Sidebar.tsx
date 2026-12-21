@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import {
     LayoutDashboard,
     BookOpen,
+    Library,
     Users,
     Calendar,
     Search,
@@ -37,6 +38,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, setIsCollapsed }) => {
     const menuItems = [
         { icon: LayoutDashboard, label: 'Página Inicial', path: '/home' },
         { icon: BookOpen, label: 'Disciplinas', path: '/disciplinas' },
+        { icon: Library, label: 'Minha Biblioteca', path: '/biblioteca' },
         { icon: Users, label: 'Conexões', path: '/conexoes' },
         { icon: Calendar, label: 'Eventos', path: '/eventos' },
         { icon: Search, label: 'Pesquisas', path: '/pesquisas' },

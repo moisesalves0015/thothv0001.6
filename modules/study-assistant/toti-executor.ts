@@ -763,6 +763,88 @@ export async function executeTotiCommand(
       };
     }
 
+    case 'global_search': {
+      const q = normalizeSearch(String(parsed.slots.query || ''));
+      const matchedMats = env.materials.filter(
+        (m) => normalizeSearch(m.name).includes(q) || normalizeSearch(m.disciplineName).includes(q)
+      );
+      const matchedNotes = env.notes.filter(
+        (n) =>
+          normalizeSearch(n.title).includes(q) ||
+          normalizeSearch(n.content).includes(q) ||
+          (n.tags || []).some((t) => normalizeSearch(t).includes(q))
+      );
+      const matchedAnns = env.annotations.filter(
+        (a) =>
+          normalizeSearch(a.selectedText || '').includes(q) ||
+          normalizeSearch(a.content || '').includes(q) ||
+          normalizeSearch(a.title || '').includes(q)
+      );
+
+      const options: NonNullable<TotiResponseMessage['disambiguationOptions']> = [
+        ...matchedMats.slice(0, 3).map((m) => ({
+          id: `mat_${m.id}`,
+          label: `📄 ${m.name}`,
+          subtitle: `Material · ${m.disciplineName}`,
+          action: {
+            label: 'Abrir',
+            kind: 'navigate' as const,
+            route: `/disciplinas/${m.disciplineId}/estudar/${m.id}`,
+          },
+        })),
+        ...matchedNotes.slice(0, 3).map((n) => ({
+          id: `note_${n.id}`,
+          label: `📝 ${n.title || 'Nota sem título'}`,
+          subtitle: `Minhas Notas · ${n.disciplineName || 'Geral'}`,
+          action: {
+            label: 'Abrir',
+            kind: 'navigate' as const,
+            route:
+              n.disciplineId && n.disciplineId !== 'geral'
+                ? `/disciplinas/${n.disciplineId}/notas?noteId=${encodeURIComponent(n.id)}`
+                : `/notas?noteId=${encodeURIComponent(n.id)}`,
+          },
+        })),
+        ...matchedAnns.slice(0, 2).map((a) => ({
+          id: `ann_${a.id}`,
+          label: `🔖 Pág. ${a.pageNumber}: ${(a.title || a.selectedText || a.content || '').slice(0, 50)}`,
+          subtitle: `Anotação (${a.kind})`,
+          action: {
+            label: 'Abrir',
+            kind: 'navigate' as const,
+            route: `/disciplinas/${a.disciplineId}/estudar/${a.materialId}`,
+          },
+        })),
+      ];
+
+      const total = matchedMats.length + matchedNotes.length + matchedAnns.length;
+      return {
+        id: makeMsgId(),
+        role: 'assistant',
+        title:
+          total > 0
+            ? `Encontrei ${total} resultado(s) para "${parsed.slots.query}"`
+            : `Nenhum resultado encontrado para "${parsed.slots.query}"`,
+        body:
+          total > 0
+            ? `Cruzei ${matchedMats.length} material(is), ${matchedNotes.length} nota(s) privada(s) e ${matchedAnns.length} anotação(ões) de documento.`
+            : 'Tente outro termo presente nos títulos dos materiais, notas, tags ou marcações.',
+        disambiguationOptions: options.length > 0 ? options : undefined,
+        primaryAction:
+          total === 0
+            ? { label: 'Abrir Minhas Notas', kind: 'navigate', route: '/notas' }
+            : undefined,
+        explainability: baseExplain(
+          ['Materiais', 'Minhas Notas', 'Anotações de documentos'],
+          `busca_global="${q}"`,
+          'Busca textual determinística sobre os dados carregados do usuário.'
+        ),
+        nextState: 'showing_result',
+        templateId: 'tpl.global_search',
+        createdAt: now,
+      };
+    }
+
     case 'help': {
       return {
         id: makeMsgId(),

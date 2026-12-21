@@ -44,6 +44,8 @@ export type EditorSaveState = 'saved' | 'saving' | 'pending' | 'local';
 interface StudyNoteEditorProps {
   note: StudyNote;
   groups: StudyNoteGroup[];
+  allNotes?: StudyNote[];
+  onSelectLinkedNote?: (noteId: string) => void;
   saveState: EditorSaveState;
   onChange: (patch: Partial<StudyNote>) => void;
   onManualSave: () => void;
@@ -64,6 +66,8 @@ interface StudyNoteEditorProps {
 const StudyNoteEditor: React.FC<StudyNoteEditorProps> = ({
   note,
   groups,
+  allNotes = [],
+  onSelectLinkedNote,
   saveState,
   onChange,
   onManualSave,
@@ -77,11 +81,57 @@ const StudyNoteEditor: React.FC<StudyNoteEditorProps> = ({
   const [newTag, setNewTag] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [snapshots, setSnapshots] = useState<Array<{ id: string; name: string; title: string; content: string; savedAt: number }>>(() => {
+    try {
+      const raw = localStorage.getItem(`thoth_note_snapshots_${note.id}`);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     setConfirmDelete(false);
+    try {
+      const raw = localStorage.getItem(`thoth_note_snapshots_${note.id}`);
+      setSnapshots(raw ? JSON.parse(raw) : []);
+    } catch {
+      setSnapshots([]);
+    }
   }, [note.id]);
+
+  // Backlinks clicáveis: encontra outras notas que citam [[Título]] desta nota
+  const backlinks = React.useMemo(() => {
+    const myTitle = (note.title || '').trim().toLowerCase();
+    if (!myTitle || myTitle.length < 2) return [];
+    return allNotes.filter(
+      (other) =>
+        other.id !== note.id &&
+        !other.isArchived &&
+        ((other.content || '').toLowerCase().includes(`[[${myTitle}]]`) ||
+          (note.source?.materialId &&
+            other.source?.materialId === note.source.materialId))
+    );
+  }, [allNotes, note.id, note.title, note.source?.materialId]);
+
+  const handleSaveSnapshot = () => {
+    const snap = {
+      id: `snap_${Date.now()}`,
+      name: `Versão ${snapshots.length + 1}`,
+      title: note.title,
+      content: note.content,
+      savedAt: Date.now(),
+    };
+    const next = [snap, ...snapshots].slice(0, 8);
+    setSnapshots(next);
+    try {
+      localStorage.setItem(`thoth_note_snapshots_${note.id}`, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    toast.success(`${snap.name} salva! Você pode restaurar a qualquer momento.`);
+  };
 
   const colorMeta = NOTE_COLOR_META[note.color || 'cream'];
 
@@ -509,22 +559,78 @@ const StudyNoteEditor: React.FC<StudyNoteEditorProps> = ({
           </div>
         </div>
 
-        {/* Conexões manuais explícitas (nunca inferidas automaticamente) */}
-        <div className="space-y-1.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
-          <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
-            Inserir vínculo explícito (backlink manual):
-          </span>
-          <div className="flex flex-wrap gap-1">
-            {['apoia', 'contrasta', 'é exemplo de', 'causa', 'depende de'].map((rel) => (
-              <button
-                key={rel}
-                type="button"
-                onClick={() => insertSnippet(`\n- ${rel}: [[Outra nota ou fonte]]`)}
-                className="h-6 px-2 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[10.5px] font-medium text-slate-600 dark:text-slate-300 hover:border-[#006c55]/50 hover:text-[#006c55]"
+        {/* Conexões manuais explícitas + Backlinks clicáveis + Snapshots nomeados */}
+        <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-white/10">
+          <div className="space-y-1">
+            <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+              Inserir vínculo explícito (backlink manual):
+            </span>
+            <div className="flex flex-wrap gap-1">
+              {['apoia', 'contrasta', 'é exemplo de', 'causa', 'depende de'].map((rel) => (
+                <button
+                  key={rel}
+                  type="button"
+                  onClick={() => insertSnippet(`\n- ${rel}: [[Outra nota ou fonte]]`)}
+                  className="h-6 px-2 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[10.5px] font-medium text-slate-600 dark:text-slate-300 hover:border-[#006c55]/50 hover:text-[#006c55]"
+                >
+                  + {rel}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {backlinks.length > 0 && onSelectLinkedNote && (
+            <div className="space-y-1">
+              <span className="text-[10.5px] font-semibold text-[#006c55] dark:text-emerald-400">
+                Backlinks e notas relacionadas ({backlinks.length}):
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {backlinks.slice(0, 6).map((bl) => (
+                  <button
+                    key={bl.id}
+                    type="button"
+                    onClick={() => onSelectLinkedNote(bl.id)}
+                    className="h-6 px-2 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10.5px] font-medium text-[#006c55] dark:text-emerald-300 hover:underline truncate max-w-[180px]"
+                  >
+                    ↗ {bl.title || 'Nota'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Snapshots de versão nomeados */}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={handleSaveSnapshot}
+              className="h-7 px-2.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 hover:border-[#006c55]/40"
+            >
+              Salvar snapshot ({snapshots.length})
+            </button>
+            {snapshots.length > 0 && (
+              <select
+                aria-label="Restaurar snapshot salvo"
+                defaultValue=""
+                onChange={(e) => {
+                  const snap = snapshots.find((s) => s.id === e.target.value);
+                  if (!snap) return;
+                  if (window.confirm(`Restaurar "${snap.name}"?`)) {
+                    onChange({ title: snap.title, content: snap.content });
+                    toast.success(`${snap.name} restaurada!`);
+                  }
+                  e.target.value = '';
+                }}
+                className="h-7 px-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[10.5px] text-slate-600 dark:text-slate-300"
               >
-                + {rel}
-              </button>
-            ))}
+                <option value="">Restaurar versão...</option>
+                {snapshots.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} · {new Date(s.savedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
 

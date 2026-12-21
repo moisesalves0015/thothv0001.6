@@ -3,10 +3,12 @@ import {
   ArrowLeft,
   Check,
   CloudOff,
+  CopyPlus,
   Download,
   ExternalLink,
   Focus,
   Keyboard,
+  Library,
   Loader2,
   MoreVertical,
   Minimize2,
@@ -24,6 +26,12 @@ interface StudyTopBarProps {
   saveState: SaveIndicatorState;
   focusMode: boolean;
   materialUrl?: string;
+  backLabel?: string;
+  isPersonalCopy?: boolean;
+  hasPersonalCopy?: boolean;
+  duplicatingToLibrary?: boolean;
+  onDuplicateToLibrary?: () => void;
+  onOpenMyLibrary?: () => void;
   onBack: () => void;
   onToggleFocusMode: () => void;
   onOpenShortcuts: () => void;
@@ -45,6 +53,12 @@ const StudyTopBar: React.FC<StudyTopBarProps> = ({
   saveState,
   focusMode,
   materialUrl,
+  backLabel = 'Disciplina',
+  isPersonalCopy = false,
+  hasPersonalCopy = false,
+  duplicatingToLibrary = false,
+  onDuplicateToLibrary,
+  onOpenMyLibrary,
   onBack,
   onToggleFocusMode,
   onOpenShortcuts,
@@ -84,11 +98,11 @@ const StudyTopBar: React.FC<StudyTopBarProps> = ({
         <button
           type="button"
           onClick={onBack}
-          aria-label="Voltar para a disciplina"
+          aria-label={`Voltar para ${backLabel}`}
           className="h-8 min-w-[34px] px-2 sm:px-2.5 rounded-xl bg-[#F5F5F7] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/[0.08] hover:bg-[#ECECEE] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006c55]"
         >
           <ArrowLeft size={15} strokeWidth={1.75} />
-          <span className="hidden md:inline">Disciplina</span>
+          <span className="hidden md:inline">{backLabel}</span>
         </button>
 
         <span className="h-4 w-px bg-black/[0.08] dark:bg-white/10 shrink-0 hidden sm:block" />
@@ -133,8 +147,43 @@ const StudyTopBar: React.FC<StudyTopBarProps> = ({
         </span>
       </div>
 
-      {/* Direita: Salvamento + Modo Foco + Mais ações */}
+      {/* Direita: Biblioteca + Salvamento + Modo Foco + Mais ações */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {!focusMode && isPersonalCopy && (
+          <button
+            type="button"
+            onClick={onOpenMyLibrary}
+            title="Cópia salva na sua Minha Biblioteca"
+            className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[11px] font-semibold text-[#006c55] dark:text-emerald-300 hover:bg-emerald-100/80 dark:hover:bg-emerald-500/20 transition-colors"
+          >
+            <Library size={13} strokeWidth={1.85} />
+            <span>Minha Biblioteca</span>
+          </button>
+        )}
+
+        {!focusMode && !isPersonalCopy && onDuplicateToLibrary && (
+          <button
+            type="button"
+            disabled={duplicatingToLibrary}
+            onClick={onDuplicateToLibrary}
+            title={
+              hasPersonalCopy
+                ? 'Abrir sua cópia salva na Minha Biblioteca'
+                : 'Duplicar este arquivo para a sua Minha Biblioteca'
+            }
+            className="h-8 px-2.5 rounded-xl bg-[#006c55] hover:bg-[#005845] disabled:opacity-60 text-white text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition-colors shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+          >
+            {duplicatingToLibrary ? (
+              <Loader2 size={13} className="animate-spin" />
+            ) : (
+              <CopyPlus size={13.5} strokeWidth={1.85} />
+            )}
+            <span className="hidden sm:inline">
+              {hasPersonalCopy ? 'Abrir minha cópia' : 'Duplicar p/ Biblioteca'}
+            </span>
+          </button>
+        )}
+
         {!focusMode && (
           <span
             role="status"
@@ -196,6 +245,38 @@ const StudyTopBar: React.FC<StudyTopBarProps> = ({
                   <Keyboard size={14} />
                   <span>Atalhos de teclado</span>
                 </button>
+                {onOpenMyLibrary && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenMyLibrary();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-2"
+                  >
+                    <Library size={14} />
+                    <span>Ir para Minha Biblioteca</span>
+                  </button>
+                )}
+                {!isPersonalCopy && onDuplicateToLibrary && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onDuplicateToLibrary();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-[#006c55] dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 inline-flex items-center gap-2"
+                  >
+                    <CopyPlus size={14} />
+                    <span>
+                      {hasPersonalCopy
+                        ? 'Abrir minha cópia na Biblioteca'
+                        : 'Duplicar para Minha Biblioteca'}
+                    </span>
+                  </button>
+                )}
                 {onOpenInMyNotes && (
                   <button
                     type="button"

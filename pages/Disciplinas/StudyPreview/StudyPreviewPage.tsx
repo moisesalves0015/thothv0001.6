@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, BookOpen, Loader2, Play, RotateCcw } from 'lucide-react';
+import { AlertCircle, ArrowLeft, BookOpen, CopyPlus, Library, Loader2, Play, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../../contexts/AuthContext';
 import {
   Discipline,
   DisciplineMaterial,
+  PersonalLibraryItem,
   StudyAnnotationColor,
   StudyDocumentAnnotation,
   StudyDocumentProgress,
@@ -18,6 +19,16 @@ import {
   DEFAULT_READING_PREFERENCES,
   StudyPreviewService,
 } from '../../../modules/study-preview/study-preview.service';
+import { PersonalLibraryService } from '../../../modules/study-preview/personal-library.service';
+import { requiresLibraryDuplicationToAnnotate } from '../../../modules/study-preview/personal-library.utils';
+import {
+  exportAnnotatedPdfBytes,
+  exportStudyAnnotationsJson,
+  exportStudyAnnotationsMarkdown,
+  triggerFileDownload,
+} from '../../../modules/study-preview/study-export.utils';
+import { fetchPdfBytesWithFallback } from '../../../modules/discipline/pdf-cover.utils';
+import { StudyTasksService } from '../../../modules/study-preview/study-tasks.service';
 import StudyTopBar, { SaveIndicatorState } from './StudyTopBar';
 import StudyTabsBar from './StudyTabsBar';
 import StudyPdfStage, {
@@ -72,7 +83,8 @@ const StudyPreviewPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const state = (location.state || {}) as LocationState;
-  const disciplineId = params.disciplineId || searchParams.get('disciplineId') || state.disciplineId || '';
+  const isLibraryRoute = location.pathname.startsWith('/biblioteca');
+  const routeDisciplineId = params.disciplineId || searchParams.get('disciplineId') || state.disciplineId || '';
   const materialId = params.materialId || '';
   const { user, userProfile } = useAuth();
 
@@ -80,6 +92,13 @@ const StudyPreviewPage: React.FC = () => {
   const [material, setMaterial] = useState<DisciplineMaterial | null>(
     state.material?.id === materialId ? state.material : null
   );
+  const [isPersonalCopy, setIsPersonalCopy] = useState<boolean>(
+    isLibraryRoute || materialId.startsWith('lib__') || Boolean((state.material as any)?.isPersonalCopy)
+  );
+  const [existingLibraryCopy, setExistingLibraryCopy] = useState<PersonalLibraryItem | null>(null);
+  const [duplicatingToLibrary, setDuplicatingToLibrary] = useState(false);
+  const [resolvedDisciplineId, setResolvedDisciplineId] = useState<string>(routeDisciplineId);
+  const disciplineId = resolvedDisciplineId || routeDisciplineId || 'biblioteca';
   const [discipline, setDiscipline] = useState<Discipline | null>(null);
   const [disciplineMaterials, setDisciplineMaterials] = useState<DisciplineMaterial[]>([]);
   const [disciplineProgressMap, setDisciplineProgressMap] = useState<
@@ -106,10 +125,11 @@ const StudyPreviewPage: React.FC = () => {
   );
 
   // Controles do leitor
-  const [fitMode, setFitMode] = useState<'width' | 'page'>('width');
+  const [fitMode, setFitMode] = useState<'width' | 'page' | 'height'>('width');
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
   const [focusMode, setFocusMode] = useState(false);
+  const [pageHistory, setPageHistory] = useState<number[]>([]);
   const [activeTab, setActiveTab] = useState<StudyRailTab | null>(null);
   const [preferences, setPreferences] = useState<StudyReadingPreferences>(
     DEFAULT_READING_PREFERENCES
@@ -141,7 +161,7 @@ const StudyPreviewPage: React.FC = () => {
   const sessionFocusedRef = useRef(0);
   const fichamentoDirtyRef = useRef(false);
   const tabViewStateRef = useRef<
-    Record<string, { zoom: number; rotation: number; fitMode: 'width' | 'page' }>
+    Record<string, { zoom: number; rotation: number; fitMode: 'width' | 'page' | 'height' }>
   >({});
   const latestProgressRef = useRef<{
     lastPage: number;
@@ -168,35 +188,52 @@ const StudyPreviewPage: React.FC = () => {
     };
   }, [currentPage, totalPages, progressPercent, studyStatus, totalFocusedSeconds]);
 
-  // 0. Carrega lista de materiais da disciplina e restaura abas abertas salvas
+  // 0. Carrega lista de materiais da disciplina (ou da Minha Biblioteca) e restaura abas abertas salvas
   useEffect(() => {
-    if (!disciplineId || !user?.uid) return;
+    if (!user?.uid) return;
+    if (!isLibraryRoute && !routeDisciplineId) return;
     let mounted = true;
+    const scopeKey = isLibraryRoute ? 'biblioteca' : routeDisciplineId;
 
-    const stored = readStoredOpenTabs(user.uid, disciplineId);
+    const stored = readStoredOpenTabs(user.uid, scopeKey);
     if (stored.length > 0) {
       setOpenTabs((prev) => (prev.length > 0 ? prev : stored));
     }
 
-    Promise.all([
-      StudyPreviewService.listStudyMaterials(disciplineId).catch(() => [] as DisciplineMaterial[]),
-      StudyPreviewService.listDisciplineProgress(user.uid, disciplineId).catch(
-        () => ({} as Record<string, StudyDocumentProgress>)
-      ),
-    ]).then(([mats, progMap]) => {
-      if (!mounted) return;
-      setDisciplineMaterials(mats);
-      setDisciplineProgressMap(progMap);
-    });
+    if (isLibraryRoute) {
+      Promise.all([
+        PersonalLibraryService.listItems(user.uid).catch(() => [] as PersonalLibraryItem[]),
+        StudyPreviewService.listAllUserProgress(user.uid).catch(() => [] as StudyDocumentProgress[]),
+      ]).then(([libItems, allProg]) => {
+        if (!mounted) return;
+        setDisciplineMaterials(libItems);
+        const map: Record<string, StudyDocumentProgress> = {};
+        allProg.forEach((p) => {
+          map[p.materialId] = p;
+        });
+        setDisciplineProgressMap(map);
+      });
+    } else {
+      Promise.all([
+        StudyPreviewService.listStudyMaterials(routeDisciplineId).catch(() => [] as DisciplineMaterial[]),
+        StudyPreviewService.listDisciplineProgress(user.uid, routeDisciplineId).catch(
+          () => ({} as Record<string, StudyDocumentProgress>)
+        ),
+      ]).then(([mats, progMap]) => {
+        if (!mounted) return;
+        setDisciplineMaterials(mats);
+        setDisciplineProgressMap(progMap);
+      });
+    }
 
     return () => {
       mounted = false;
     };
-  }, [disciplineId, user?.uid]);
+  }, [isLibraryRoute, routeDisciplineId, user?.uid]);
 
-  // 1. Carrega material, disciplina, progresso, anotações, fichamento e preferências
+  // 1. Carrega material (disciplina ou Minha Biblioteca), progresso, anotações, fichamento e preferências
   useEffect(() => {
-    if (!disciplineId || !materialId || !user?.uid) return;
+    if (!materialId || !user?.uid) return;
     let mounted = true;
 
     const hydrate = async () => {
@@ -205,6 +242,7 @@ const StudyPreviewPage: React.FC = () => {
       setResumeBanner(null);
       setOutline([]);
       setSearchHits([]);
+      setExistingLibraryCopy(null);
       fichamentoDirtyRef.current = false;
 
       // Restaura zoom/rotação da aba caso já tenha sido aberta nesta sessão
@@ -219,23 +257,30 @@ const StudyPreviewPage: React.FC = () => {
       }
 
       try {
-        const storedTabs = readStoredOpenTabs(user.uid, disciplineId);
+        const tabScope = isLibraryRoute ? 'biblioteca' : routeDisciplineId || 'biblioteca';
+        const storedTabs = readStoredOpenTabs(user.uid, tabScope);
         const cachedTabMat = storedTabs.find((t) => t.id === materialId) || null;
         const matchedStateMaterial =
           (state.material && state.material.id === materialId ? state.material : null) ||
           cachedTabMat;
-        const [mat, disc, prog, anns, prefs, allNotes] = await Promise.all([
-          matchedStateMaterial
-            ? Promise.resolve(matchedStateMaterial)
-            : StudyPreviewService.getStudyMaterial(disciplineId, materialId),
-          DisciplineService.getDiscipline(disciplineId).catch(() => null),
-          StudyPreviewService.getDocumentProgress(user.uid, disciplineId, materialId),
-          StudyPreviewService.listAnnotations(user.uid, materialId),
-          StudyPreviewService.getReadingPreferences(user.uid),
-          DisciplineService.getAllPersonalNotesForUser(disciplineId, user.uid).catch(
-            () => ({} as Record<string, any>)
-          ),
-        ]);
+
+        let mat: DisciplineMaterial | null = null;
+        let personalCopyItem: PersonalLibraryItem | null = null;
+
+        if (isLibraryRoute || materialId.startsWith('lib__')) {
+          personalCopyItem = await PersonalLibraryService.getItem(user.uid, materialId);
+          mat = personalCopyItem || matchedStateMaterial;
+        } else {
+          mat = matchedStateMaterial
+            ? matchedStateMaterial
+            : routeDisciplineId
+            ? await StudyPreviewService.getStudyMaterial(routeDisciplineId, materialId)
+            : null;
+          if (!mat) {
+            personalCopyItem = await PersonalLibraryService.getItem(user.uid, materialId);
+            if (personalCopyItem) mat = personalCopyItem;
+          }
+        }
 
         if (!mounted) return;
 
@@ -245,10 +290,42 @@ const StudyPreviewPage: React.FC = () => {
           return;
         }
 
+        const effectiveIsPersonal = Boolean(
+          personalCopyItem || (mat as any).isPersonalCopy || isLibraryRoute || materialId.startsWith('lib__')
+        );
+        const effectiveDisciplineId =
+          personalCopyItem?.sourceDisciplineId ||
+          (mat as any)?.sourceDisciplineId ||
+          routeDisciplineId ||
+          'biblioteca';
+
+        setIsPersonalCopy(effectiveIsPersonal);
+        setResolvedDisciplineId(effectiveDisciplineId);
+
+        const [disc, prog, anns, prefs, allNotes, existingCopy] = await Promise.all([
+          effectiveDisciplineId && effectiveDisciplineId !== 'biblioteca'
+            ? DisciplineService.getDiscipline(effectiveDisciplineId).catch(() => null)
+            : Promise.resolve(null),
+          StudyPreviewService.getDocumentProgress(user.uid, effectiveDisciplineId, materialId),
+          StudyPreviewService.listAnnotations(user.uid, materialId),
+          StudyPreviewService.getReadingPreferences(user.uid),
+          effectiveDisciplineId && effectiveDisciplineId !== 'biblioteca'
+            ? DisciplineService.getAllPersonalNotesForUser(effectiveDisciplineId, user.uid).catch(
+                () => ({} as Record<string, any>)
+              )
+            : Promise.resolve({} as Record<string, any>),
+          !effectiveIsPersonal
+            ? PersonalLibraryService.findBySource(user.uid, effectiveDisciplineId, mat.id).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+
+        if (!mounted) return;
+
         setMaterial(mat);
         setDiscipline(disc);
         setAnnotations(anns);
         setPreferences(prefs);
+        setExistingLibraryCopy(existingCopy);
         if (!cachedView) {
           setFitMode(prefs.defaultFitMode || 'width');
         }
@@ -258,12 +335,12 @@ const StudyPreviewPage: React.FC = () => {
 
         // Garante que o material atual esteja nas abas abertas e persiste localmente
         setOpenTabs((prev) => {
-          const base = prev.length > 0 ? prev : readStoredOpenTabs(user.uid, disciplineId);
-          const exists = base.some((t) => t.id === mat.id);
+          const base = prev.length > 0 ? prev : readStoredOpenTabs(user.uid, tabScope);
+          const exists = base.some((t) => t.id === mat!.id);
           const next = exists
-            ? base.map((t) => (t.id === mat.id ? mat : t))
-            : [...base, mat];
-          writeStoredOpenTabs(user.uid, disciplineId, next);
+            ? base.map((t) => (t.id === mat!.id ? mat! : t))
+            : [...base, mat!];
+          writeStoredOpenTabs(user.uid, tabScope, next);
           return next;
         });
 
@@ -296,8 +373,12 @@ const StudyPreviewPage: React.FC = () => {
         // Inicia sessão de estudo real vinculada ao material e disciplina
         const session = await StudyPreviewService.createStudySession({
           userId: user.uid,
-          disciplineId,
-          disciplineName: disc?.name || state.disciplineName,
+          disciplineId: effectiveDisciplineId,
+          disciplineName:
+            disc?.name ||
+            personalCopyItem?.sourceDisciplineName ||
+            state.disciplineName ||
+            'Minha Biblioteca',
           materialId,
           materialName: mat.name,
           startedAt: Date.now(),
@@ -318,7 +399,7 @@ const StudyPreviewPage: React.FC = () => {
     return () => {
       mounted = false;
     };
-  }, [disciplineId, materialId, user?.uid]);
+  }, [isLibraryRoute, routeDisciplineId, materialId, user?.uid]);
 
   // 2. Relógio de tempo efetivo focado (NUNCA conta tempo com aba em segundo plano!)
   useEffect(() => {
@@ -405,8 +486,11 @@ const StudyPreviewPage: React.FC = () => {
   }, [persistProgressNow, user?.uid]);
 
   const handleChangePage = useCallback(
-    (nextPage: number) => {
+    (nextPage: number, recordHistory = true) => {
       const clamped = Math.max(1, Math.min(Math.max(1, totalPages), nextPage));
+      if (recordHistory && clamped !== currentPage) {
+        setPageHistory((prev) => [...prev.slice(-19), currentPage]);
+      }
       setCurrentPage(clamped);
       setVisitedPages((prev) => (prev.includes(clamped) ? prev : [...prev, clamped]));
       setProgressPercent((prev) => computeStudyProgressPercent(clamped, totalPages, prev));
@@ -414,8 +498,59 @@ const StudyPreviewPage: React.FC = () => {
         setStudyStatus((st) => (st === 'review' ? 'review' : 'completed'));
       }
     },
-    [totalPages]
+    [totalPages, currentPage]
   );
+
+  const handleGoBackPage = useCallback(() => {
+    setPageHistory((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setCurrentPage(last);
+      return prev.slice(0, -1);
+    });
+  }, []);
+
+  const handleExportAnnotatedPdf = useCallback(async () => {
+    if (!material) return;
+    toast.info('Gerando PDF anotado...');
+    try {
+      const originalBytes = material.url
+        ? await fetchPdfBytesWithFallback(material.url, 12000).catch(() => null)
+        : null;
+      const bytes = await exportAnnotatedPdfBytes(originalBytes, material, annotations);
+      triggerFileDownload(
+        new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' }),
+        `${material.name.replace(/\.pdf$/i, '')}_anotado.pdf`
+      );
+      toast.success('PDF anotado exportado sem alterar o original!');
+    } catch {
+      toast.error('Não foi possível gerar o PDF anotado agora.');
+    }
+  }, [material, annotations]);
+
+  const handleExportMarkdown = useCallback(() => {
+    if (!material) return;
+    const md = exportStudyAnnotationsMarkdown(
+      material,
+      discipline?.name || state.disciplineName || 'Disciplina',
+      annotations
+    );
+    triggerFileDownload(
+      new Blob([md], { type: 'text/markdown;charset=utf-8' }),
+      `${material.name.replace(/[^a-z0-9\-_]+/gi, '_')}_notas.md`
+    );
+    toast.success('Markdown exportado com links de página!');
+  }, [material, discipline?.name, state.disciplineName, annotations]);
+
+  const handleExportJson = useCallback(() => {
+    if (!material) return;
+    const json = exportStudyAnnotationsJson(material, disciplineId, annotations);
+    triggerFileDownload(
+      new Blob([json], { type: 'application/json;charset=utf-8' }),
+      `${material.name.replace(/[^a-z0-9\-_]+/gi, '_')}_backup.json`
+    );
+    toast.success('JSON estruturado exportado!');
+  }, [material, disciplineId, annotations]);
 
   const handleSelectTab = useCallback(
     (tab: StudyRailTab | null) => {
@@ -438,6 +573,75 @@ const StudyPreviewPage: React.FC = () => {
     [user?.uid]
   );
 
+  // Duplica o arquivo da disciplina para a Minha Biblioteca e abre a cópia pessoal
+  const handleDuplicateToLibrary = useCallback(async () => {
+    if (!user?.uid || !material || duplicatingToLibrary) return;
+
+    if (existingLibraryCopy) {
+      navigate(`/biblioteca/estudar/${existingLibraryCopy.id}`, {
+        replace: false,
+        state: {
+          material: existingLibraryCopy,
+          disciplineId: existingLibraryCopy.sourceDisciplineId,
+          disciplineName: existingLibraryCopy.sourceDisciplineName,
+        },
+      });
+      return;
+    }
+
+    setDuplicatingToLibrary(true);
+    try {
+      const res = await PersonalLibraryService.duplicateFromDiscipline(user.uid, {
+        disciplineId,
+        disciplineName: discipline?.name || state.disciplineName || 'Disciplina',
+        material,
+      });
+      setExistingLibraryCopy(res.item);
+      toast.success(
+        res.alreadyExisted
+          ? 'Abrindo sua cópia na Minha Biblioteca!'
+          : 'Arquivo duplicado para a sua Minha Biblioteca!'
+      );
+      navigate(`/biblioteca/estudar/${res.item.id}`, {
+        replace: false,
+        state: {
+          material: res.item,
+          disciplineId: res.item.sourceDisciplineId,
+          disciplineName: res.item.sourceDisciplineName,
+        },
+      });
+    } catch {
+      toast.error('Não foi possível duplicar o arquivo para a sua biblioteca agora.');
+    } finally {
+      setDuplicatingToLibrary(false);
+    }
+  }, [
+    user?.uid,
+    material,
+    duplicatingToLibrary,
+    existingLibraryCopy,
+    disciplineId,
+    discipline?.name,
+    state.disciplineName,
+    navigate,
+  ]);
+
+  // Exige duplicação para a Minha Biblioteca antes de gravar grifos, notas ou marcações pessoais
+  const ensurePersonalCopyBeforeWrite = useCallback((): boolean => {
+    if (!requiresLibraryDuplicationToAnnotate({ isPersonalCopy })) {
+      return true;
+    }
+    toast.info('Duplique este arquivo para a sua biblioteca para salvar grifos, notas e marcações.', {
+      action: {
+        label: existingLibraryCopy ? 'Abrir minha cópia' : 'Duplicar agora',
+        onClick: () => {
+          handleDuplicateToLibrary();
+        },
+      },
+    });
+    return false;
+  }, [isPersonalCopy, existingLibraryCopy, handleDuplicateToLibrary]);
+
   // CRUD de anotações privadas
   const handleCreateAnnotation = useCallback(
     async (
@@ -447,6 +651,7 @@ const StudyPreviewPage: React.FC = () => {
       >
     ) => {
       if (!user?.uid) return;
+      if (!ensurePersonalCopyBeforeWrite()) return;
       setSaveState(navigator.onLine ? 'saving' : 'offline');
       const res = await StudyPreviewService.createAnnotation({
         ...payload,
@@ -457,7 +662,7 @@ const StudyPreviewPage: React.FC = () => {
       setAnnotations((prev) => [res.annotation, ...prev]);
       setSaveState(res.synced ? 'saved' : 'pending');
     },
-    [user?.uid, disciplineId, materialId]
+    [user?.uid, disciplineId, materialId, ensurePersonalCopyBeforeWrite]
   );
 
   const handleUpdateAnnotation = useCallback(
@@ -489,6 +694,7 @@ const StudyPreviewPage: React.FC = () => {
 
   const handleSaveFichamento = useCallback(async () => {
     if (!user?.uid || !material) return;
+    if (!ensurePersonalCopyBeforeWrite()) return;
     setSavingFichamento(true);
     setSaveState(navigator.onLine ? 'saving' : 'offline');
     try {
@@ -668,26 +874,43 @@ const StudyPreviewPage: React.FC = () => {
 
   const handleSelectDocumentTab = useCallback(
     async (nextMat: DisciplineMaterial) => {
+      if (!nextMat || typeof nextMat !== 'object' || !nextMat.id) return;
       if (nextMat.id === materialId) return;
       await flushCurrentTabState();
-      navigate(`/disciplinas/${disciplineId}/estudar/${nextMat.id}`, {
+      const targetRoute =
+        isLibraryRoute || (nextMat as any).isPersonalCopy || nextMat.id.startsWith('lib__')
+          ? `/biblioteca/estudar/${nextMat.id}`
+          : `/disciplinas/${disciplineId}/estudar/${nextMat.id}`;
+      navigate(targetRoute, {
         replace: false,
         state: {
           material: nextMat,
-          disciplineName: discipline?.name || state.disciplineName,
+          disciplineId: (nextMat as any).sourceDisciplineId || disciplineId,
+          disciplineName:
+            (nextMat as any).sourceDisciplineName || discipline?.name || state.disciplineName,
         },
       });
     },
-    [flushCurrentTabState, materialId, navigate, disciplineId, discipline?.name, state.disciplineName]
+    [
+      flushCurrentTabState,
+      materialId,
+      isLibraryRoute,
+      navigate,
+      disciplineId,
+      discipline?.name,
+      state.disciplineName,
+    ]
   );
 
   const handleOpenNewTab = useCallback(
     async (nextMat: DisciplineMaterial) => {
+      if (!nextMat || !nextMat.id) return;
+      const tabScope = isLibraryRoute ? 'biblioteca' : disciplineId;
       if (user?.uid) {
         setOpenTabs((prev) => {
           const exists = prev.some((t) => t.id === nextMat.id);
           const next = exists ? prev : [...prev, nextMat];
-          writeStoredOpenTabs(user.uid, disciplineId, next);
+          writeStoredOpenTabs(user.uid, tabScope, next);
           return next;
         });
       }
@@ -695,15 +918,16 @@ const StudyPreviewPage: React.FC = () => {
         await handleSelectDocumentTab(nextMat);
       }
     },
-    [user?.uid, disciplineId, materialId, handleSelectDocumentTab]
+    [user?.uid, isLibraryRoute, disciplineId, materialId, handleSelectDocumentTab]
   );
 
   const handleCloseTab = useCallback(
     async (closingId: string) => {
+      const tabScope = isLibraryRoute ? 'biblioteca' : disciplineId;
       const idx = openTabs.findIndex((t) => t.id === closingId);
       const remaining = openTabs.filter((t) => t.id !== closingId);
       if (user?.uid) {
-        writeStoredOpenTabs(user.uid, disciplineId, remaining);
+        writeStoredOpenTabs(user.uid, tabScope, remaining);
       }
       setOpenTabs(remaining);
 
@@ -711,21 +935,28 @@ const StudyPreviewPage: React.FC = () => {
         await flushCurrentTabState();
         if (remaining.length > 0) {
           const nextTab = remaining[Math.min(Math.max(0, idx), remaining.length - 1)];
-          navigate(`/disciplinas/${disciplineId}/estudar/${nextTab.id}`, {
+          const targetRoute =
+            isLibraryRoute || (nextTab as any).isPersonalCopy || nextTab.id.startsWith('lib__')
+              ? `/biblioteca/estudar/${nextTab.id}`
+              : `/disciplinas/${disciplineId}/estudar/${nextTab.id}`;
+          navigate(targetRoute, {
             replace: true,
             state: {
               material: nextTab,
-              disciplineName: discipline?.name || state.disciplineName,
+              disciplineId: (nextTab as any).sourceDisciplineId || disciplineId,
+              disciplineName:
+                (nextTab as any).sourceDisciplineName || discipline?.name || state.disciplineName,
             },
           });
         } else {
-          navigate(`/disciplinas/${disciplineId}`, { replace: true });
+          navigate(isLibraryRoute ? '/biblioteca' : `/disciplinas/${disciplineId}`, { replace: true });
         }
       }
     },
     [
       openTabs,
       user?.uid,
+      isLibraryRoute,
       disciplineId,
       materialId,
       flushCurrentTabState,
@@ -737,6 +968,10 @@ const StudyPreviewPage: React.FC = () => {
 
   const handleBackToDiscipline = async () => {
     await flushCurrentTabState();
+    if (isLibraryRoute) {
+      navigate('/biblioteca', { replace: false });
+      return;
+    }
     navigate(`/disciplinas/${disciplineId}`, { replace: false });
   };
 
@@ -768,11 +1003,11 @@ const StudyPreviewPage: React.FC = () => {
           </p>
           <button
             type="button"
-            onClick={() => navigate(`/disciplinas/${disciplineId}`)}
+            onClick={() => navigate(isLibraryRoute ? '/biblioteca' : `/disciplinas/${disciplineId}`)}
             className="h-10 px-4 rounded-xl bg-[#006c55] text-white text-xs font-semibold inline-flex items-center gap-1.5"
           >
             <ArrowLeft size={14} />
-            <span>Voltar para a disciplina</span>
+            <span>{isLibraryRoute ? 'Voltar para Minha Biblioteca' : 'Voltar para a disciplina'}</span>
           </button>
         </div>
       </div>
@@ -785,14 +1020,28 @@ const StudyPreviewPage: React.FC = () => {
       {!focusMode && (
         <StudyTopBar
           materialName={material.name}
-          disciplineName={discipline?.name || state.disciplineName || 'Disciplina'}
-          sectionLabel={material.section}
+          disciplineName={
+            discipline?.name ||
+            (material as any)?.sourceDisciplineName ||
+            state.disciplineName ||
+            'Minha Biblioteca'
+          }
+          sectionLabel={isPersonalCopy ? 'Minha Biblioteca' : material.section}
           currentPage={currentPage}
           totalPages={totalPages}
           progressPercent={progressPercent}
           saveState={saveState}
           focusMode={focusMode}
           materialUrl={material.url}
+          backLabel={isLibraryRoute ? 'Biblioteca' : 'Disciplina'}
+          isPersonalCopy={isPersonalCopy}
+          hasPersonalCopy={Boolean(existingLibraryCopy)}
+          duplicatingToLibrary={duplicatingToLibrary}
+          onDuplicateToLibrary={handleDuplicateToLibrary}
+          onOpenMyLibrary={async () => {
+            await flushCurrentTabState();
+            navigate('/biblioteca');
+          }}
           onBack={handleBackToDiscipline}
           onToggleFocusMode={() => setFocusMode((v) => !v)}
           onOpenShortcuts={() => handleSelectTab('settings')}
@@ -804,7 +1053,11 @@ const StudyPreviewPage: React.FC = () => {
               itemTitle: material.name,
               page: String(currentPage),
             });
-            navigate(`/disciplinas/${disciplineId}/notas?${params.toString()}`);
+            const notesRoute =
+              disciplineId && disciplineId !== 'biblioteca'
+                ? `/disciplinas/${disciplineId}/notas?${params.toString()}`
+                : `/notas?${params.toString()}`;
+            navigate(notesRoute);
           }}
         />
       )}
@@ -820,6 +1073,35 @@ const StudyPreviewPage: React.FC = () => {
           onCloseTab={handleCloseTab}
           onOpenNewTab={handleOpenNewTab}
         />
+      )}
+
+      {/* Aviso de cópia pessoal obrigatória para editar/grifar arquivos originais da disciplina */}
+      {!isPersonalCopy && !focusMode && (
+        <div className="px-3 sm:px-4 py-2 bg-amber-50/95 dark:bg-amber-950/40 border-b border-amber-200/80 dark:border-amber-500/25 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 text-xs text-amber-950 dark:text-amber-100 min-w-0">
+            <Library size={14} className="text-amber-700 dark:text-amber-300 shrink-0" />
+            <span className="truncate sm:whitespace-normal">
+              {existingLibraryCopy
+                ? 'Você está vendo o arquivo original da disciplina. Abra sua cópia na Minha Biblioteca para grifar e anotar.'
+                : 'Arquivo original da disciplina (somente leitura). Duplique para a sua Minha Biblioteca para grifar, anotar e manter sua cópia.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={duplicatingToLibrary}
+            onClick={handleDuplicateToLibrary}
+            className="h-7 px-3 rounded-lg bg-[#006c55] hover:bg-[#005845] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0"
+          >
+            {duplicatingToLibrary ? (
+              <Loader2 size={11} className="animate-spin" />
+            ) : (
+              <CopyPlus size={12} />
+            )}
+            <span>
+              {existingLibraryCopy ? 'Abrir minha cópia' : 'Duplicar para Minha Biblioteca'}
+            </span>
+          </button>
+        </div>
       )}
 
       {/* Cartão "Continuar de onde você parou" ao reabrir o material */}
@@ -874,7 +1156,10 @@ const StudyPreviewPage: React.FC = () => {
           searchQuery={searchQuery}
           areaHighlightMode={areaHighlightMode}
           areaHighlightColor={areaHighlightColor}
-          onToggleAreaHighlightMode={() => setAreaHighlightMode((v) => !v)}
+          onToggleAreaHighlightMode={() => {
+            if (!areaHighlightMode && !ensurePersonalCopyBeforeWrite()) return;
+            setAreaHighlightMode((v) => !v);
+          }}
           onChangePage={handleChangePage}
           onChangeTotalPages={(t) => setTotalPages(Math.max(1, t))}
           onChangeFitMode={(m) => {
@@ -888,19 +1173,28 @@ const StudyPreviewPage: React.FC = () => {
           }}
           onOutlineLoaded={setOutline}
           onSearchResults={setSearchHits}
-          onCreateHighlightFromSelection={(payload: TextSelectionPayload, color) => {
+          onCreateHighlightFromSelection={(payload: TextSelectionPayload, color, style = 'highlight') => {
+            if (!ensurePersonalCopyBeforeWrite()) return;
             handleCreateAnnotation({
               pageNumber: payload.pageNumber,
               kind: 'highlight',
+              style,
               color,
               selectedText: payload.selectedText,
               anchor: payload.rect
                 ? { rects: [payload.rect], quote: payload.selectedText }
                 : { quote: payload.selectedText },
             });
-            toast.success('Marcação salva!');
+            toast.success(
+              style === 'underline'
+                ? 'Trecho sublinhado!'
+                : style === 'strikethrough'
+                ? 'Trecho tachado!'
+                : 'Marcação salva!'
+            );
           }}
           onCreateNoteFromSelection={(payload) => {
+            if (!ensurePersonalCopyBeforeWrite()) return;
             setPendingNoteDraft({
               pageNumber: payload.pageNumber,
               selectedText: payload.selectedText,
@@ -908,13 +1202,47 @@ const StudyPreviewPage: React.FC = () => {
             handleSelectTab('notes');
           }}
           onCreateConceptFromSelection={(payload) => {
+            if (!ensurePersonalCopyBeforeWrite()) return;
             setPendingConceptDraft({
               pageNumber: payload.pageNumber,
               selectedText: payload.selectedText,
             });
             handleSelectTab('notes');
           }}
+          onCreateTaskFromSelection={(payload) => {
+            if (!user?.uid || !material) return;
+            if (!ensurePersonalCopyBeforeWrite()) return;
+            StudyTasksService.create({
+              userId: user.uid,
+              disciplineId,
+              materialId: material.id,
+              materialName: material.name,
+              pageNumber: payload.pageNumber,
+              title: `Revisar trecho (pág. ${payload.pageNumber}): ${payload.selectedText.slice(0, 60)}`,
+              selectedText: payload.selectedText,
+              status: 'todo',
+              priority: 'medium',
+              energyLevel: 'medium',
+            });
+            toast.success(`Tarefa criada e ancorada à página ${payload.pageNumber}!`);
+          }}
+          onSaveFreehandDrawing={(pageNum, strokes) => {
+            if (!ensurePersonalCopyBeforeWrite()) return;
+            handleCreateAnnotation({
+              pageNumber: pageNum,
+              kind: 'drawing',
+              strokes,
+              title: `Desenho livre na página ${pageNum}`,
+            });
+            toast.success('Desenho salvo na página!');
+          }}
+          canGoBackPage={pageHistory.length > 0}
+          onGoBackPage={handleGoBackPage}
+          onExportAnnotatedPdf={handleExportAnnotatedPdf}
+          onExportMarkdown={handleExportMarkdown}
+          onExportJson={handleExportJson}
           onQuickBookmarkPage={(p) => {
+            if (!ensurePersonalCopyBeforeWrite()) return;
             handleCreateAnnotation({
               pageNumber: p,
               kind: 'bookmark',
@@ -934,7 +1262,7 @@ const StudyPreviewPage: React.FC = () => {
         {!focusMode && (
           <StudyRailAndPanels
             activeTab={activeTab}
-            onSelectTab={handleSelectDocumentTab}
+            onSelectTab={handleSelectTab}
             currentPage={currentPage}
             totalPages={totalPages}
             resumePage={resumePage}
@@ -967,6 +1295,11 @@ const StudyPreviewPage: React.FC = () => {
             totalFocusedSeconds={totalFocusedSeconds}
             preferences={preferences}
             onUpdatePreferences={handleUpdatePreferences}
+            areaHighlightMode={areaHighlightMode}
+            onToggleAreaHighlightMode={() => {
+              if (!areaHighlightMode && !ensurePersonalCopyBeforeWrite()) return;
+              setAreaHighlightMode((v) => !v);
+            }}
             areaHighlightColor={areaHighlightColor}
             onChangeAreaHighlightColor={setAreaHighlightColor}
           />

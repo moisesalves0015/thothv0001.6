@@ -28,6 +28,7 @@ const Disciplinas = lazy(() => import('./pages/Disciplinas/Disciplinas'));
 const SubjectDetail = lazy(() => import('./pages/Disciplinas/SubjectDetail'));
 const StudyPreviewPage = lazy(() => import('./pages/Disciplinas/StudyPreview/StudyPreviewPage'));
 const StudyNotesWorkspacePage = lazy(() => import('./pages/Disciplinas/StudyNotes/StudyNotesWorkspacePage'));
+const MinhaBibliotecaPage = lazy(() => import('./pages/Biblioteca/MinhaBibliotecaPage'));
 const Conexoes = lazy(() => import('./pages/Conexoes/Conexoes'));
 const SearchPage = lazy(() => import('./pages/Search/SearchPage'));
 const Eventos = lazy(() => import('./pages/Eventos/Eventos'));
@@ -214,6 +215,14 @@ const AppRoutes: React.FC = () => {
               }
             />
             <Route
+              path="/biblioteca/estudar/:materialId"
+              element={
+                <ProtectedRoute>
+                  <StudyPreviewPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/disciplinas/:disciplineId/estudar/:materialId"
               element={
                 <ProtectedRoute>
@@ -272,6 +281,7 @@ const AppRoutes: React.FC = () => {
             <Route element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
               <Route path="/home" element={<Home />} />
               <Route path="/estudos" element={<Estudos />} />
+              <Route path="/biblioteca" element={<MinhaBibliotecaPage />} />
               <Route path="/disciplinas" element={<Disciplinas />} />
               <Route path="/disciplinas/:id" element={<SubjectDetail />} />
               <Route path="/explorar" element={<SearchPage />} />

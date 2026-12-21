@@ -28,6 +28,7 @@ export type StudyIntent =
   | 'plan_week'
   | 'show_metrics'
   | 'correct_data'
+  | 'global_search'
   | 'help'
   | 'cancel'
   | 'unknown';
@@ -424,6 +425,20 @@ export function parseTotiCommand(
       slots: { materialQuery: openMatMatch[1].trim() },
       matchType: 'pattern',
       matchedRuleId: 'pattern.open_material',
+      grammarVersion: TOTI_GRAMMAR_VERSION,
+      rawText,
+      normalizedText,
+    };
+  }
+
+  // 3h. Busca global cruzada: buscar <termo> | procurar <termo>
+  const globalSearchMatch = normalizedText.match(/^(?:buscar|procurar|pesquisar)(?:\s+por)?\s+(.+)$/);
+  if (globalSearchMatch && globalSearchMatch[1]?.trim()) {
+    return {
+      intent: 'global_search',
+      slots: { query: globalSearchMatch[1].trim() },
+      matchType: 'pattern',
+      matchedRuleId: 'pattern.global_search',
       grammarVersion: TOTI_GRAMMAR_VERSION,
       rawText,
       normalizedText,

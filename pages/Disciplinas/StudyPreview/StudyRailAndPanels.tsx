@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import {
   BarChart3,
   Bookmark,
@@ -88,6 +89,8 @@ interface StudyRailAndPanelsProps {
   onUpdatePreferences: (patch: Partial<StudyReadingPreferences>) => void;
 
   // Controle de modo marcação por área
+  areaHighlightMode?: boolean;
+  onToggleAreaHighlightMode?: () => void;
   areaHighlightColor: StudyAnnotationColor;
   onChangeAreaHighlightColor: (color: StudyAnnotationColor) => void;
 }
@@ -95,14 +98,15 @@ interface StudyRailAndPanelsProps {
 const RAIL_ITEMS: Array<{
   id: StudyRailTab;
   label: string;
+  mobileLabel: string;
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
 }> = [
-  { id: 'navigation', label: 'Navegação', icon: Compass },
-  { id: 'highlights', label: 'Marcações', icon: Highlighter },
-  { id: 'notes', label: 'Notas', icon: NotebookPen },
-  { id: 'review', label: 'Revisão', icon: Brain },
-  { id: 'progress', label: 'Progresso', icon: BarChart3 },
-  { id: 'settings', label: 'Configurações de leitura', icon: Settings2 },
+  { id: 'navigation', label: 'Navegação', mobileLabel: 'Navegar', icon: Compass },
+  { id: 'highlights', label: 'Marcações', mobileLabel: 'Grifos', icon: Highlighter },
+  { id: 'notes', label: 'Notas', mobileLabel: 'Notas', icon: NotebookPen },
+  { id: 'review', label: 'Revisão', mobileLabel: 'Revisão', icon: Brain },
+  { id: 'progress', label: 'Progresso', mobileLabel: 'Progresso', icon: BarChart3 },
+  { id: 'settings', label: 'Configurações de leitura', mobileLabel: 'Ajustes', icon: Settings2 },
 ];
 
 function formatDuration(seconds: number): string {
@@ -166,6 +170,8 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
   totalFocusedSeconds,
   preferences,
   onUpdatePreferences,
+  areaHighlightMode = false,
+  onToggleAreaHighlightMode,
   areaHighlightColor,
   onChangeAreaHighlightColor,
 }) => {
@@ -292,6 +298,13 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
       ? 'text-[11.5px]'
       : 'text-[12.5px]';
 
+  const jumpAndCloseOnMobile = (page: number) => {
+    onJumpToPage(page);
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      onSelectTab(null);
+    }
+  };
+
   const handleSaveQuickNote = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = quickNoteText.trim();
@@ -306,6 +319,7 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
     setQuickNoteText('');
     setQuickNoteTag('');
     onClearPendingNoteDraft();
+    toast.success(`Nota salva na página ${pendingNoteDraft?.pageNumber || currentPage}!`);
   };
 
   const handleSaveConcept = (e: React.FormEvent) => {
@@ -327,6 +341,7 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
     setConceptDef('');
     setConceptTags('');
     onClearPendingConceptDraft();
+    toast.success('Conceito salvo no glossário!');
   };
 
   const handleCreateReviewCard = (e: React.FormEvent) => {
@@ -341,6 +356,7 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
     });
     setNewQuestion('');
     setNewAnswer('');
+    toast.success('Cartão de revisão adicionado!');
   };
 
   const renderPanelBody = () => {
@@ -352,7 +368,7 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
             onSubmit={(e) => {
               e.preventDefault();
               const num = parseInt(jumpInput, 10);
-              if (!Number.isNaN(num)) onJumpToPage(Math.max(1, Math.min(totalPages, num)));
+              if (!Number.isNaN(num)) jumpAndCloseOnMobile(Math.max(1, Math.min(totalPages, num)));
             }}
             className="flex items-center gap-2"
           >
@@ -403,7 +419,7 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
                     <button
                       key={`${hit.pageNumber}_${idx}`}
                       type="button"
-                      onClick={() => onJumpToPage(hit.pageNumber)}
+                      onClick={() => jumpAndCloseOnMobile(hit.pageNumber)}
                       className="w-full p-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 border border-slate-200/70 dark:border-white/10 text-left transition-colors"
                     >
                       <span className="text-[10px] font-bold uppercase text-[#006c55] dark:text-emerald-400">
@@ -526,9 +542,29 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
         <div className={`space-y-3.5 ${uiTextClass}`}>
           {/* Legenda e cor ativa para marcação */}
           <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-white/10 space-y-2">
-            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Significado das cores
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Significado das cores
+              </span>
+              {onToggleAreaHighlightMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleAreaHighlightMode();
+                    if (!areaHighlightMode && typeof window !== 'undefined' && window.innerWidth < 768) {
+                      onSelectTab(null);
+                    }
+                  }}
+                  className={`h-7 px-2.5 rounded-lg text-[10.5px] font-semibold transition-colors ${
+                    areaHighlightMode
+                      ? 'bg-[#006c55] text-white'
+                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  {areaHighlightMode ? 'Grifar área: ON' : 'Ativar grifar área'}
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-1.5">
               {(['yellow', 'green', 'blue', 'rose'] as StudyAnnotationColor[]).map((col) => (
                 <button
@@ -1452,38 +1488,60 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
         </nav>
       </div>
 
-      {/* MOBILE: Bottom Sheet contextual + Bottom Bar (>= 44px de toque + safe-area-inset-bottom) */}
-      <div className="md:hidden shrink-0">
+      {/* MOBILE: Backdrop + Bottom Sheet contextual + Bottom Bar (>= 44px de toque + safe-area-inset-bottom) */}
+      <div className="md:hidden shrink-0 relative z-[70]">
         {activeTab && (
-          <div
-            style={{ bottom: 'calc(56px + env(safe-area-inset-bottom))' }}
-            className="fixed inset-x-0 z-40 max-h-[62dvh] bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-white/15 rounded-t-2xl shadow-2xl flex flex-col overflow-hidden"
-          >
-            <div className="h-11 px-4 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between shrink-0">
-              <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-700 dark:text-slate-200">
-                {activeItemMeta?.label}
-              </h2>
-              <button
-                type="button"
-                onClick={() => onSelectTab(null)}
-                aria-label="Fechar painel"
-                className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
-              >
-                <X size={16} />
-              </button>
+          <>
+            <div
+              aria-hidden="true"
+              onClick={() => onSelectTab(null)}
+              className="fixed inset-0 z-[55] bg-black/25 backdrop-blur-[1px]"
+            />
+            <div
+              role="dialog"
+              aria-label={`Painel ${activeItemMeta?.label || ''}`}
+              style={{ bottom: 'calc(58px + env(safe-area-inset-bottom))' }}
+              className="fixed inset-x-0 z-[60] max-h-[68dvh] bg-white dark:bg-[#141821] border-t border-black/[0.08] dark:border-white/15 rounded-t-2xl shadow-2xl flex flex-col overflow-hidden"
+            >
+              <div className="pt-2 pb-1 flex justify-center shrink-0">
+                <span className="w-9 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+              </div>
+              <div className="h-10 px-4 border-b border-black/[0.06] dark:border-white/10 flex items-center justify-between shrink-0">
+                <h2 className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-slate-700 dark:text-slate-200">
+                  {activeItemMeta?.label}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onSelectTab(null)}
+                  aria-label="Fechar painel"
+                  className="w-8 h-8 rounded-xl bg-[#F5F5F7] dark:bg-white/10 text-slate-600 dark:text-slate-300 flex items-center justify-center"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto p-3.5 overscroll-contain">
+                {renderPanelBody()}
+              </div>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto p-3.5">{renderPanelBody()}</div>
-          </div>
+          </>
         )}
 
         <nav
           aria-label="Barra de instrumentos de estudo"
           style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
-          className="min-h-[56px] px-1 bg-white dark:bg-slate-900 border-t border-slate-200/80 dark:border-white/10 grid grid-cols-6 items-center"
+          className="relative z-[70] min-h-[58px] px-1.5 pt-1 bg-white dark:bg-[#141821] border-t border-black/[0.08] dark:border-white/10 grid grid-cols-6 items-center gap-0.5"
         >
           {RAIL_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
+            const badgeCount =
+              item.id === 'highlights'
+                ? highlights.length
+                : item.id === 'notes'
+                ? quickNotes.length + concepts.length
+                : item.id === 'review'
+                ? reviewCards.length
+                : 0;
             return (
               <button
                 key={item.id}
@@ -1491,16 +1549,21 @@ const StudyRailAndPanels: React.FC<StudyRailAndPanelsProps> = ({
                 aria-label={item.label}
                 aria-pressed={active}
                 onClick={() => onSelectTab(active ? null : item.id)}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors ${
+                className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors ${
                   active
-                    ? 'text-[#006c55] dark:text-emerald-400 font-bold'
-                    : 'text-slate-500 dark:text-slate-400'
+                    ? 'bg-[#006c55]/10 dark:bg-emerald-500/15 text-[#006c55] dark:text-emerald-400 font-semibold'
+                    : 'text-slate-500 dark:text-slate-400 active:bg-black/[0.04]'
                 }`}
               >
-                <Icon size={18} strokeWidth={2} />
+                <Icon size={17} strokeWidth={active ? 2.1 : 1.7} />
                 <span className="text-[9.5px] leading-none truncate max-w-full px-0.5">
-                  {item.label.split(' ')[0]}
+                  {item.mobileLabel}
                 </span>
+                {badgeCount > 0 && (
+                  <span className="absolute top-1 right-1.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[#006c55] text-white text-[8.5px] font-bold flex items-center justify-center tabular-nums">
+                    {badgeCount > 9 ? '9+' : badgeCount}
+                  </span>
+                )}
               </button>
             );
           })}

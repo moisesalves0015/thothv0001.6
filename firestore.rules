@@ -143,6 +143,54 @@ service cloud.firestore {
       match /studyNoteGroups/{groupId} {
         allow read, write: if isOwner(userId);
       }
+      match /studyTasks/{taskId} {
+        allow read, write: if isOwner(userId);
+      }
+      match /studyCanvas/{canvasId} {
+        allow read, write: if isOwner(userId);
+      }
+      match /personalLibrary/{itemId} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    // N38 & N42 — Workspaces Compartilhados de Notas e Presença Temporária (RBAC estrito no backend)
+    match /studySharedWorkspaces/{workspaceId} {
+      function isWorkspaceMember() {
+        return isAuthenticated() &&
+          (request.auth.uid in get(/databases/$(database)/documents/studySharedWorkspaces/$(workspaceId)).data.memberIds);
+      }
+      function workspaceRole() {
+        return get(/databases/$(database)/documents/studySharedWorkspaces/$(workspaceId)).data.memberRoles[request.auth.uid];
+      }
+      function canEditWorkspace() {
+        return isWorkspaceMember() && (workspaceRole() == 'owner' || workspaceRole() == 'editor');
+      }
+
+      allow read: if isAuthenticated() && (request.auth.uid in resource.data.memberIds);
+      allow create: if isAuthenticated() && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+
+      match /cards/{cardId} {
+        allow read: if isWorkspaceMember();
+        allow create, update, delete: if canEditWorkspace();
+      }
+
+      match /connections/{connId} {
+        allow read: if isWorkspaceMember();
+        allow create, update, delete: if canEditWorkspace();
+      }
+
+      match /presence/{presenceUid} {
+        allow read: if isWorkspaceMember();
+        allow create, update, delete: if isOwner(presenceUid) && isWorkspaceMember();
+      }
+
+      match /auditLogs/{logId} {
+        allow read: if isWorkspaceMember();
+        allow create: if isWorkspaceMember() && request.resource.data.actorId == request.auth.uid;
+        allow update, delete: if false;
+      }
     }
 
     // Coleção de Conexões (Raiz)
